@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import QpChart from './qpchart.jsx';
-import { registerFocus } from './chartview.js';
+import { registerFocus, candleFacts } from './chartview.js';
 
 const COLORS = ['--cyan', '--yellow', '--purple', '--orange', '--green', '--blue'];
 const TFS = [['D', 'Daily'], ['1', '1m'], ['5', '5m'], ['15', '15m']];
@@ -94,6 +94,8 @@ export function RegisterView() {
   const curDay = days.find((d) => d.day === day);
   const curScreen = screens.find((s) => s.screen === screen);
   const focus = registerFocus(bars, pick, tf);
+  const facts = pick && tf !== 'D' && !loading ? candleFacts(bars, pick.day) : null;
+  const usd = (v) => (v == null ? '—' : '$' + v.toFixed(2));
 
   return (
     <div className="reg">
@@ -146,6 +148,9 @@ export function RegisterView() {
               <button onClick={addInd} disabled={!addKey}>+ Add</button>
             </span>
           </div>
+          {facts && (facts.wrongDay
+            ? <p className="err reg-facts">⚠ These candles are from {facts.date}, not {pick.day}. Do not use them.</p>
+            : <p className="reg-facts"><b>{facts.date}</b>, {facts.from} to {facts.to} New York time. In market hours: open {usd(facts.open)}, high {usd(facts.high)}, low {usd(facts.low)}, close {usd(facts.close)}. Shaded parts are before the open and after the close.</p>)}
           {bars.length ? <QpChart bars={bars} priceOverlays={priceOverlays} oscOverlays={oscOverlays} height={430} intraday={tf !== 'D'} focus={focus} initialCount={tf === 'D' ? 120 : tf === '1' ? 180 : 0} />
             : <div className="reg-chart-empty muted">{loading ? 'Loading…' : (msg || 'No data.')}</div>}
           <div className="muted small reg-foot">
