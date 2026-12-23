@@ -15,7 +15,9 @@ export function registerFocus(bars, pick, tf) {
   }
   // the same anchor in every minute view; with no recorded first-seen time, the day's 09:30 open
   const known = pick.firstSeenMin != null;
-  const i = bars.findIndex((b) => etDayOf(b.t) === pick.day && etMinOf(b.t) >= (known ? pick.firstSeenMin : 0));
+  let i = -1;
+  if (known) bars.forEach((b, k) => { if (etDayOf(b.t) === pick.day && etMinOf(b.t) <= pick.firstSeenMin) i = k; });   // the candle that CONTAINS the minute (09:36 is in the 09:30 candle at 15m)
+  if (i < 0) i = bars.findIndex((b) => etDayOf(b.t) === pick.day && etMinOf(b.t) >= (known ? pick.firstSeenMin : 0));
   if (i < 0) return null;
   return { index: i, label: known ? `▼ first seen ${pick.firstSeen || ''} ET` : `▼ ${pick.day} open (first-seen time not recorded)` };
 }
@@ -26,4 +28,16 @@ export function initialView(len, focusIndex = null, count = 0) {
   const n = count > 0 ? Math.min(count, len) : len;
   if (focusIndex == null || focusIndex < 0) return { start: Math.max(0, len - n), count: n };
   return { start: clamp(focusIndex - Math.floor(n * 0.6), 0, Math.max(0, len - n)), count: n };
+}
+
+// What the candles themselves say: the date and hours they cover and the regular-hours
+// open/high/low/close, read from their own timestamps, never from what was asked for.
+// `wrongDay` is set if they are not from the day the chart is about.
+export function candleFacts(bars, day) {
+  if (!bars.length) return null;
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' });
+  const a = bars[0], z = bars.at(-1), reg = bars.filter((b) => etMinOf(b.t) >= 0 && etMinOf(b.t) < 390);
+  const date = new Date(a.t * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  return { date, from: hm(a.t), to: hm(z.t), wrongDay: [a, z].some((b) => etDayOf(b.t) !== day),
+    open: reg[0]?.o ?? null, high: reg.length ? Math.max(...reg.map((b) => b.h)) : null, low: reg.length ? Math.min(...reg.map((b) => b.l)) : null, close: reg.at(-1)?.c ?? null };
 }

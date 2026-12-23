@@ -325,3 +325,16 @@ test('register chart: the opening window shows the focus bar, a little right of 
   assert.deepEqual(initialView(500, null, 120), { start: 380, count: 120 }, 'no focus: the latest bars');
   assert.deepEqual(initialView(50, 10, 0), { start: 0, count: 50 });
 });
+
+import { candleFacts } from '../ui-radar/src/chartview.js';
+test('register chart: the marker sits on the candle that contains the first-seen minute', () => {
+  const at = (step) => Array.from({ length: Math.ceil(60 / step) }, (_, i) => ({ ...dayBar('2026-06-29T13:15:00Z'), t: Date.parse('2026-06-29T13:15:00Z') / 1000 + i * step * 60 }));
+  const hm = (bars, step) => { const f = registerFocus(bars, { day: '2026-06-29', firstSeenMin: 6, firstSeen: '09:36' }, String(step)); return new Date(bars[f.index].t * 1000).toISOString().slice(11, 16); };
+  assert.deepEqual([1, 5, 15].map((s) => hm(at(s), s)), ['13:36', '13:35', '13:30'], '09:36, 09:35 and 09:30 New York time');
+});
+test('register chart: the date shown comes from the candles, and a wrong day is caught', () => {
+  const bars = [['12:00', 5, 5], ['13:30', 88.69, 90], ['19:59', 90, 91], ['20:15', 200, 200]].map(([t, o, h]) => ({ ...dayBar(`2026-06-29T${t}:00Z`), o, h, l: 4, c: o }));
+  const f = candleFacts(bars, '2026-06-29');
+  assert.deepEqual([f.date, f.from, f.to, f.wrongDay, f.open, f.high, f.close], ['Monday, June 29, 2026', '08:00', '16:15', false, 88.69, 91, 90], 'pre-market and after-hours prices stay out of the day’s figures');
+  assert.equal(candleFacts(bars, '2026-12-23').wrongDay, true); assert.equal(candleFacts([], 'x'), null);
+});

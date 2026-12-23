@@ -6,7 +6,7 @@
 // up on a register, or the minute it was first seen). The parent computes the series.
 // This file is shared by Radar and Lab (ui-radar/src and ui-lab/src hold the same copy).
 import React, { useRef, useEffect, useState, useLayoutEffect } from 'react';
-import { initialView } from './chartview.js';
+import { initialView, etMinOf } from './chartview.js';
 
 const PAD = { l: 8, r: 56, t: 10, b: 20 };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#888';
@@ -99,6 +99,8 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
     if (!viewBars.length) return;
     const G = geom(); const { n, bw, x, y, vy, oy } = G;
     const line = css('--line'), muted = css('--muted'), green = css('--green'), red = css('--red'), accent = css('--yellow') || '#f5c542';
+    // before the open and after the close are shaded
+    if (intraday) { g.fillStyle = muted; g.globalAlpha = 0.13; for (let i = 0; i < n; i++) { const m = etMinOf(viewBars[i].t); if (m < 0 || m >= 390) g.fillRect(x(i) - bw / 2, PAD.t, bw + 0.5, G.oscBot - PAD.t); } g.globalAlpha = 1; }
     // focus: a band behind the bar the chart is about, with its label
     if (focusIndex != null && focusIndex >= s0 && focusIndex < s1) {
       const fx = x(focusIndex - s0);
