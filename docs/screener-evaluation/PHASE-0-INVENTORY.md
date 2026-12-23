@@ -1,6 +1,6 @@
 # Screener Evaluation: Phase 0 inventory and baseline
 
-23 December 2026. Taken from `main` at e8ba86c and read-only counts from the live database.
+23 December 2026. Approved by the owner as the baseline, with corrections (section 11). Taken from `main` at e8ba86c and read-only counts from the live database.
 Nothing was replaced, deleted or migrated.
 
 ## 1. In short
@@ -10,7 +10,7 @@ Nothing was replaced, deleted or migrated.
 - Two things are missing, and both are data, not code:
   1. **Older intraday prices.** The free source keeps 60 sessions of 5-minute prices and 8 days of 1-minute prices. The spec wants 120 sessions *before* each find.
   2. **Stocks the screeners did not pick.** Radar never recorded them, so there is no control group yet.
-- Swing can be built on data we can already get. Intraday needs a paid or slower source first.
+- Swing can be built on data we can already get. Intraday needs a paid or slower source first. **Corrected in phase 1: Swing also needs older minute prices, because the entry is at 09:35 or at the minute of the find. See PHASE-1-RESULTS.md.**
 - No screener can get a "Good candidates" verdict yet. That needs new days nobody has looked at: mid-February 2027 at the earliest.
 
 ## 2. The finds we have (main account)
@@ -117,3 +117,12 @@ The spec holds back the last 30% of days. Here that is about 13 days, and their 
 3. Swing data and controls, in new tables, running quietly beside today's Research.
 4. Intraday, when its prices are settled.
 5. The report, hidden behind a switch until you approve it.
+
+## 11. Owner's decisions, 23 December 2026
+
+1. Swing first; Intraday stays a separate track with its full history requirement. No data is bought before needs and costs are confirmed. The Polygon plan is free.
+2. Found before the open: 09:35. Found during the market: the next one-minute bar. The same for the stock's past and for the controls.
+3. At least 5 percentage points over matched controls, and never enough alone. The 100 / 30 / 30 gate allows a preliminary report only.
+4. Controls come from a list as it was that day. Unknown rules stay labelled unknown. Accounts are never mixed.
+5. Backup and restore are proven before any database change.
+6. One phase per pull request. No merge, activation, destructive change or retirement without the owner's yes.
