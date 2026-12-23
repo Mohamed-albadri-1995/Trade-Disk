@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fakeDb } from './helpers.mjs';
 import { sideBps, dollarVolBefore } from '../core/costs.mjs';
 import { signalOutcome, episodes, research, reach, atrBefore, finalVerdict } from '../core/research.mjs';
-import { updateOutcomes, finished, minuteOf } from '../core/outcomes.mjs';
+import { updateOutcomes, finished, minuteOf, wholeDaily, recentSessions } from '../core/outcomes.mjs';
 import { needT } from '../core/scorecard.mjs';
 import { checkPeriod } from '../core/lab/report.mjs';
 import { simulate } from '../core/lab/evaluate.mjs';
@@ -96,7 +96,7 @@ test('a chosen period changes the numbers but never the final answer', () => {
 
 test('nightly job: works each signal out once a session, then leaves it alone when finished', async () => {
   const now = new Date(`${D[25]}T21:30:00Z`), asBars = (list) => list.map((b) => ({ ...b, t: sec(b.day, '09:30') }));
-  const chart = async (s, { interval }) => { if (s === 'BAD') throw new Error('404'); return { bars: interval === '1d' ? asBars(flat()).filter((b) => b.t * 1000 < now) : base().bars }; };
+  const chart = async (s, { interval }) => { if (s === 'BAD') throw new Error('404'); return { bars: interval === '1d' ? asBars(flat()) : base().bars }; };
   const saved = (ticker) => ({ owner_id: 'u', day: DAY, ticker, close: 100, bars: base().bars });
   const reg = (ticker) => ({ owner_id: 'u', day: DAY, screener: 's', ticker, sym: 'NYSE:' + ticker, first_seen: new Date(sec(DAY, '09:42') * 1000).toISOString(), rules: 'r1' });
   const db = fakeDb({ radar_register: [reg('AAA'), reg('BAD'), reg('NOB')], radar_snapshot_label: [saved('AAA'), saved('BAD'), saved('SPY')] });
@@ -127,4 +127,12 @@ test('backtest: a cost per stock is taken off that trade, both ways', () => {
   const strat = { side: 'long', entry: { logic: 'AND', rules: [{ left: { kind: 'price', source: 'close' }, op: 'cross_above', right: { kind: 'const', value: 100 } }] }, risk: { tp: { type: 'points', value: 2 } } };
   const run = (costBps) => simulate(bars, strat, { fill: 'desk', costBps }).trades[0], free = run(0), paid = run((i) => (i === 2 ? 50 : 999));
   assert.equal(+(free.ret - paid.ret).toFixed(4), 1); assert.equal(paid.cost, 1);
+});
+test('a session missing from the daily feed is rebuilt, so later sessions keep their place', async () => {
+  const now = new Date('2026-12-23T21:30:00Z'), at = (d, hm = '09:30') => Date.parse(`${d}T${hm}:00-05:00`) / 1000, bar = (t, c) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 5 });
+  const chart = (five) => async (s, { interval }) => ({ bars: interval === '1d' ? [bar(at('2026-12-18'), 1), bar(at('2026-12-21'), 2), bar(at('2026-12-23'), 4)] : five });
+  const s = recentSessions(now); assert.deepEqual(s.slice(-4), ['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23']); assert.ok(!recentSessions(new Date('2026-12-23T20:00:00Z')).includes('2026-12-23')); assert.ok(!s.includes('2026-11-26'), 'Thanksgiving');
+  const a = await wholeDaily('X', s, { now, chart: chart([bar(at('2026-12-22'), 7), bar(at('2026-12-22', '15:55'), 3)]) });
+  assert.deepEqual(a.map((d) => d.c), [1, 2, 3, 4]); assert.deepEqual([a[2].h, a[2].l, a[2].v], [8, 2, 10]);
+  assert.deepEqual((await wholeDaily('X', s, { now, chart: chart([]) })).map((d) => d.c), [1, 2, 2, 4], 'no trades that day: last price kept');
 });
