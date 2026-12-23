@@ -26,6 +26,8 @@ import { shownFill, strategyRef, runRecord } from '../core/lab/run.mjs';
 import { findsOf, nameOfScreen } from '../core/finds.mjs';
 import { screens as recorded } from './registers.mjs';
 import { etDay } from '../core/register.mjs';
+import { joinBars } from '../core/lab/prices.mjs';
+import { summaryOf } from '../core/lab/summary.mjs';
 import { allRows } from '../lib/pages.mjs';
 import { getPolygonKey, polygonKeyStatus, savePolygonKey } from '../core/polygonKey.mjs';
 
@@ -46,12 +48,7 @@ export async function screens(sb) {
 
 // Radar already saves the day's 5-minute prices of every stock its screeners find, so a
 // 5-minute test (and a 15-minute one, three candles joined) needs no other source.
-export function joinBars(bars, n) {
-  if (n === 1) return bars;
-  const out = new Map();
-  for (const b of bars) { const k = Math.floor(b.t / (n * 300)) * n * 300, x = out.get(k); if (!x) out.set(k, { ...b, t: k }); else { x.h = Math.max(x.h, b.h); x.l = Math.min(x.l, b.l); x.c = b.c; x.v = (x.v || 0) + (b.v || 0); } }
-  return [...out.values()];
-}
+export { joinBars };
 async function radarBars(sb, pairs, cache, interval) {
   const need = pairs.filter((p) => !cache.get(pairKey(p))?.length); if (!need.length || interval === '1') return 0;
   const want = new Set(need.map(pairKey)), days = [...new Set(need.map((p) => p.day))], ticks = [...new Set(need.map((p) => p.ticker))]; let n = 0;
@@ -149,18 +146,29 @@ export async function runIntraday(sb, uid, spec = {}) {
   };
 
   const tf = interval === '1' ? '1m' : `${interval}m`;
-  const id = 'id-' + Date.now().toString(36);
+  const id = 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const name = `${catName} · ${tf} · ${start}→${end}${pick.parts > 1 ? ` · part ${pick.part}/${pick.parts}` : ''}`;
   const run = runRecord({ screener: { id: screen, name: catName, versions: [...new Set(done.map((f) => f.rules).filter(Boolean))], finds: done.length, days: new Set(done.map((f) => f.day)).size, sources }, universe: { kind: 'screener', symbols: new Set(all.map((p) => p.ticker)).size, stockDays: all.length }, strategy: await strategyRef(sb, strategy), timeframe: tf, start, end, eligibility,
     provider: [own && 'Radar’s saved 5-minute prices', cached > own && 'Polygon'].filter(Boolean).join(' and '), fill: opts.fill, cost: { model: spec.costModel === 'auto' ? 'auto' : 'fixed', bps: costSaved === 'auto' ? null : costSaved }, accounting: { mode: 'per trade' }, part: pick.part, parts: pick.parts, complete: !missing && pick.parts === 1 });
   report.run = run;
+  await addSpy(sb, trades, interval);
+  report.summary = summaryOf(trades, { intraday: true });
   chk(await sb.from('lab_backtest').insert({
     owner_id: uid, id, name, status: 'done',
-    spec: { kind: 'intraday', part: pick.part, screen, screenName: catName, start, end, interval, fill: opts.fill, costBps: costSaved, eligibility, strategy, run },
+    spec: { kind: 'intraday', ...(spec.batch && pick.parts > 1 ? { batch: String(spec.batch).slice(0, 40) } : {}), part: pick.part, screen, screenName: catName, start, end, interval, fill: opts.fill, costBps: costSaved, eligibility, strategy, run },
     report, trades,
   }));
   return { id, name, report, trades, spec: { kind: 'intraday', screen, start, end, interval, fill: opts.fill, costBps: costSaved } };
 }
+
+// What SPY did between the same two candles, from the 5-minute SPY prices Radar saves each day.
+async function addSpy(sb, trades, interval) {
+  if (interval === '1' || !trades.length) return;
+  const days = [...new Set(trades.map((t) => t.day))], by = new Map();
+  for (const r of await allRows(() => sb.from('radar_snapshot_label').select('day,bars').eq('ticker', 'SPY').in('day', days).order('day'), 100)) by.set(r.day, joinBars((r.bars || []).filter((b) => b.c != null), +interval / 5));
+  for (const t of trades) { const b = by.get(t.day), i = b?.find((x) => x.t === t.entry_ts), o = b?.find((x) => x.t === t.exit_ts); if (i && o) t.spy = r2((o.c - i.o) / i.o * 100); }
+}
+const r2 = (x) => Math.round(x * 100) / 100;
 
 export async function listIntraday(sb) {
   const rows = chk(await sb.from('lab_backtest').select('id,name,status,created_at,report,spec')

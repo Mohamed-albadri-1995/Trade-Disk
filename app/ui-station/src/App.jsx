@@ -29,15 +29,15 @@ export default function App({ session, onSignOut } = {}) {
 
       <section className="st-hero">
         <div>
-          <div className="st-eyebrow">ANALYZE · PLAN · EXECUTE · IMPROVE</div>
+          <div className="st-eyebrow">FIND · TEST · DECIDE · REVIEW</div>
           <h1>Your trading.<br /><span className="b2">One station.</span></h1>
-          <p className="lede">Four tools to find, test, trade and review — on web and Android. Journal, Radar and TradeLab are live now; TradePilot is on the way.</p>
+          <p className="lede">Find stocks, test your ideas on what your screeners really found, keep what works, and review your real trades. You place every trade yourself.</p>
           <div className="st-actions"><a className="st-cta" href="#tools">Explore the tools <span className="ar">→</span></a><a className="st-ghost" href="#workflow">See the workflow</a></div>
           <div className="st-proof"><span>Web and Android</span><span>Use tools independently</span><span>Built for active traders</span></div>
         </div>
         <div className="st-visual" aria-label="Illustration of the Trade-Disk Journal">
           <div className="st-screen">
-            <div className="sv-top"><span className="d"></span> TRADE-DISK <span className="sv-tabs">Journal · Radar · TradeLab · TradePilot</span><span className="sv-live">● DEMO</span></div>
+            <div className="sv-top"><span className="d"></span> TRADE-DISK <span className="sv-tabs">Radar · Lab · Playbooks · Journal</span><span className="sv-live">● DEMO</span></div>
             <div className="sv-body">
               <aside className="sv-side"><b>◧ Overview</b><span>▦ Calendar</span><span>∑ Stats</span><span>≡ Trades</span><span>↑ Import</span></aside>
               <div>
@@ -51,7 +51,7 @@ export default function App({ session, onSignOut } = {}) {
       </section>
 
       <section className="st-tools" id="tools">
-        <div className="st-sec"><h2>Four tools. One complete trading station.</h2><p>Use any one on its own, or run the whole station together. Journal, Radar and TradeLab are live now — TradePilot is on the way.</p></div>
+        <div className="st-sec"><h2>Four tools. One complete trading station.</h2><p>Radar finds, the Lab tests, a Playbook remembers, the Journal reviews.</p></div>
         <div className="st-grid4">
           <a className="st-tool journal" href="/journal/">
             <div className="tool-head"><div className="ti">▤</div><span className="badge">Available now</span></div>
@@ -77,25 +77,26 @@ export default function App({ session, onSignOut } = {}) {
           </a>
           <a className="st-tool lab" href="/lab/">
             <div className="tool-head"><div className="ti">▥</div><span className="badge">Live now</span></div>
-            <h3>TradeLab</h3>
-            <p>Charting, a click-built strategy engine and an honest backtest on free daily data.</p>
+            <h3>Lab</h3>
+            <p>Build a strategy by tapping, and test it on the stocks your screeners found, from the moment they were found.</p>
             <div className="tmini">
               <div className="trow"><span>Charting</span><b>Candles + 29 ind.</b></div>
-              <div className="trow"><span>Backtesting</span><b>Desk-fill engine</b></div>
+              <div className="trow"><span>Backtesting</span><b>Daily, 15, 5 and 1 minute</b></div>
               <div className="trow"><span>Strategies</span><b>Build + save</b></div>
             </div>
-            <span className="st-cta tool-cta">Open TradeLab <span className="ar">→</span></span>
+            <span className="st-cta tool-cta">Open the Lab <span className="ar">→</span></span>
           </a>
-          <div className="st-tool pilot">
-            <div className="tool-head"><div className="ti">✦</div><span className="soon">Coming soon</span></div>
-            <h3>TradePilot</h3>
-            <p>Algorithmic trading, strategy automation and execution controls.</p>
+          <a className="st-tool pilot" href="/lab/#/playbooks">
+            <div className="tool-head"><div className="ti">✦</div><span className="badge">New</span></div>
+            <h3>Playbooks</h3>
+            <p>One screener and one tested strategy, kept together. Radar shows you when a stock fits it.</p>
             <div className="tmini">
-              <div className="trow"><span>Automation</span><b>Rule-based</b></div>
-              <div className="trow"><span>Execution</span><b>Broker API</b></div>
-              <div className="trow"><span>Risk</span><b>Guardrails</b></div>
+              <div className="trow"><span>Evidence</span><b>Your own tests</b></div>
+              <div className="trow"><span>Checks</span><b>You set them</b></div>
+              <div className="trow"><span>Trading</span><b>Always by you</b></div>
             </div>
-          </div>
+            <span className="st-cta tool-cta">Open Playbooks <span className="ar">→</span></span>
+          </a>
         </div>
       </section>
 
@@ -103,7 +104,7 @@ export default function App({ session, onSignOut } = {}) {
         <div className="st-sec"><h2>A complete workflow.</h2><p>From finding a setup to reviewing the result — Trade-Disk supports every step.</p></div>
         <div className="flowrow">
           <div className="flowstep"><div className="fi">1</div><span className="fl">RADAR</span><b>Find</b><small>Discover opportunities with screeners and watchlists.</small></div>
-          <div className="flowstep"><div className="fi">2</div><span className="fl">TRADELAB</span><b>Analyze</b><small>Chart, test and develop your strategies.</small></div>
+          <div className="flowstep"><div className="fi">2</div><span className="fl">LAB</span><b>Analyze</b><small>Chart, test and develop your strategies.</small></div>
           <div className="flowstep"><div className="fi">3</div><span className="fl">YOUR BROKER</span><b>Trade</b><small>Execute at your broker, then record it in the Journal.</small></div>
           <div className="flowstep"><div className="fi">4</div><span className="fl">JOURNAL</span><b>Improve</b><small>Review performance and refine your edge.</small></div>
         </div>

@@ -285,3 +285,22 @@ create policy source_group_read on public.source_group for select to authenticat
 create policy source_group_admin on public.source_group for all to authenticated
   using (exists (select 1 from public.profile p where p.id = (select auth.uid()) and p.role = any (array['owner','admin'])))
   with check (exists (select 1 from public.profile p where p.id = (select auth.uid()) and p.role = any (array['owner','admin'])));
+
+-- ===== Playbooks and Journal links (2026-12-23) =====
+  owner_id uuid not null references public.profile(id) on delete cascade,
+  id text not null, name text not null, description text not null default '',
+  status text not null default 'draft' check (status in ('draft','testing','paper','proven','retired')),
+  config jsonb not null,                             -- pinned screener rules + strategy version + settings
+  runs jsonb not null default '[]',                  -- ids of the supporting tests
+  criteria jsonb not null default '{}', history jsonb not null default '[]',
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  primary key (owner_id, id)
+);
+alter table public.lab_playbook enable row level security;
+drop policy if exists lab_playbook_own on public.lab_playbook;
+create policy lab_playbook_own on public.lab_playbook for all to authenticated using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+revoke all on public.lab_playbook from anon;
+grant select, insert, update, delete on public.lab_playbook to authenticated;
+alter table public.lab_strategy_version add column if not exists note text;
+alter table public.trade add column if not exists links jsonb, add column if not exists entry_time text,
+  add column if not exists exit_date text, add column if not exists exit_time text, add column if not exists exit_reason text;

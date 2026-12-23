@@ -21,6 +21,7 @@ function mapTrade(r) {
     tags: Array.isArray(r.tags) ? r.tags : [], thesis: r.thesis, notes: r.notes, stop: r.stop, target: r.target,
     plannedRR: r.planned_rr, initialRisk: r.initial_risk, emotions: r.emotions, batch: r.batch,
     createdAt: r.created_at, updatedAt: r.updated_at, entrySnapshot: null,
+    links: r.links || null, entryTime: r.entry_time || null, exitDate: r.exit_date || null, exitTime: r.exit_time || null, exitReason: r.exit_reason || null,
   };
 }
 
@@ -33,7 +34,26 @@ const toRow = (t, uid) => ({
   tags: t.tags || [], thesis: t.thesis, notes: t.notes, stop: t.stop, target: t.target,
   planned_rr: t.plannedRR, initial_risk: t.initialRisk, emotions: t.emotions, batch: t.batch,
   created_at: t.createdAt, updated_at: t.updatedAt,
+  links: t.links || null, entry_time: t.entryTime || null, exit_date: t.exitDate || null, exit_time: t.exitTime || null, exit_reason: t.exitReason || null,
 });
+
+// What the trade was based on. The plan's prices are kept apart from the trade's own prices:
+// a plan is never recorded as a fill.
+function cleanLinks(l) {
+  if (!l || typeof l !== 'object') return null;
+  const s = (x, n = 120) => (x == null ? null : String(x).slice(0, n)), num = (x) => (x == null || x === '' || !Number.isFinite(+x) ? null : +x), ref = (x) => (x?.id ? { id: s(x.id), name: s(x.name), ...(x.version != null ? { version: num(x.version) } : {}) } : null), p = l.plan;
+  const out = { playbook: ref(l.playbook), strategy: ref(l.strategy), screener: ref(l.screener), event: s(l.event), plan: p && typeof p === 'object' ? { at: num(p.at), reference: num(p.reference), stop: num(p.stop), targets: (Array.isArray(p.targets) ? p.targets : []).slice(0, 5).map((t) => ({ fraction: num(t.fraction), price: num(t.price) })) } : null };
+  return Object.values(out).some(Boolean) ? out : null;
+}
+const DATE = /^\d{4}-\d\d-\d\d$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+// checked times, and the minutes held when both ends are known
+function times(t, x) {
+  for (const [k, re, name] of [['entryTime', TIME, 'entry time'], ['exitTime', TIME, 'exit time'], ['exitDate', DATE, 'exit date']]) if (x[k] !== undefined) { const v = x[k] || null; if (v && !re.test(v)) throw new Error(`the ${name} is not valid`); t[k] = v; }
+  if (x.exitReason !== undefined) t.exitReason = x.exitReason ? String(x.exitReason).slice(0, 60) : null;
+  if (t.exitDate && (t.exitDate < t.date || (t.exitDate === t.date && t.entryTime && t.exitTime && t.exitTime < t.entryTime))) throw new Error('the exit is before the entry');
+  if (t.entryTime && t.exitTime) t.duration = Math.round((Date.parse(`${t.exitDate || t.date}T${t.exitTime}:00Z`) - Date.parse(`${t.date}T${t.entryTime}:00Z`)) / 60000);
+  return t;
+}
 
 /* ---------- reads ---------- */
 export async function trades(sb) {
@@ -74,6 +94,7 @@ export async function addTrade(sb, uid, input) {
   return mapTrade(chk(await sb.from('trade').insert(toRow(full, uid)).select().single()));
 }
 
+const rr = (entry, stop, target) => (+stop > 0 && +target > 0 && +stop !== +entry ? round(Math.abs(target - entry) / Math.abs(entry - stop), 2) : null);
 // An input row → a complete trade. Throws on a row that is not a trade.
 function buildTrade(input, number) {
   if (!String(input.symbol || '').trim()) throw new Error('a symbol is required');
@@ -92,13 +113,16 @@ function buildTrade(input, number) {
     date: input.date || now.slice(0, 10), status: input.exit == null || input.exit === '' ? 'Open' : 'Closed',
     adherence: input.adherence || 'Unknown',
   });
-  return {
-    ...t, id: tradeId(number), plannedRR: input.plannedRR != null ? Number(input.plannedRR) : 2,
+  return times({
+    ...t, id: tradeId(number),
+    // a target or a planned reward the trader did not give stays unknown, never guessed
+    target: input.target != null && input.target !== '' ? Number(input.target) : null,
+    plannedRR: input.plannedRR != null ? Number(input.plannedRR) : rr(t.entry, input.stop, input.target),
     account: input.account || 'Manual / CSV', source: input.source || 'Manual entry',
     duration: input.duration != null ? Number(input.duration) : null, tags: input.tags || [],
     thesis: input.thesis || '', notes: input.notes || '', emotions: input.emotions || 'Unknown',
-    batch: input.batch || null, createdAt: now, updatedAt: now,
-  };
+    batch: input.batch || null, createdAt: now, updatedAt: now, links: cleanLinks(input.links),
+  }, { entryTime: input.entryTime, exitDate: input.exitDate, exitTime: input.exitTime, exitReason: input.exitReason });
 }
 
 export async function updateTrade(sb, id, patch) {
@@ -118,16 +142,21 @@ export async function updateTrade(sb, id, patch) {
     if (x != null && !(x >= 0)) throw new Error('exit price must be a number');
     t.exit = x; t.status = x == null ? 'Open' : 'Closed';
   }
+  if (patch.links !== undefined) t.links = cleanLinks(patch.links);
+  if (t.status === 'Open') { t.exitDate = null; t.exitTime = null; t.exitReason = null; }
+  times(t, t.status === 'Open' ? { entryTime: patch.entryTime } : patch);
   const dir = t.side === 'Long' ? 1 : -1, mult = t.mult || 1;
   t.movePct = t.status === 'Closed' ? round(((t.exit - t.entry) / t.entry) * 100 * dir, 4) : null;
   if (t.status === 'Open') { t.gross = null; t.net = null; }
   if (t.status === 'Closed') { t.gross = round((t.exit - t.entry) * t.qty * mult * dir); t.net = round(t.gross - t.fees); }
   t.initialRisk = t.stop != null ? round(Math.abs(t.entry - t.stop) * t.qty * mult) : null;
   t.r = t.initialRisk && t.status === 'Closed' ? round(t.net / t.initialRisk, 4) : null;
+  if (patch.stop !== undefined || patch.target !== undefined) t.plannedRR = rr(t.entry, t.stop, t.target);
   t.updatedAt = new Date().toISOString();
   const upd = {
     setup: t.setup, adherence: t.adherence, emotions: t.emotions, notes: t.notes, stop: t.stop, target: t.target,
-    exit: t.exit, status: t.status, move_pct: t.movePct, fees: t.fees, net: t.net, gross: t.gross, initial_risk: t.initialRisk, r: t.r, updated_at: t.updatedAt,
+    exit: t.exit, status: t.status, move_pct: t.movePct, fees: t.fees, net: t.net, gross: t.gross, initial_risk: t.initialRisk, r: t.r, updated_at: t.updatedAt, duration: t.duration, planned_rr: t.plannedRR,
+    links: t.links, entry_time: t.entryTime, exit_date: t.exitDate, exit_time: t.exitTime, exit_reason: t.exitReason,
   };
   return mapTrade(chk(await sb.from('trade').update(upd).eq('id', id).select().single()));
 }

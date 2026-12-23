@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram } from './lib.js';
+import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram, slippage, booksIn } from './lib.js';
 import { parseCsvTrades } from './csv.js';
 import { Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
 
@@ -11,10 +11,10 @@ const CONNECTORS = [
   { kind: 'Tradovate / NinjaTrader', auth: '—', transport: 'A local file the desk watches', cadence: 'Near real-time', note: 'Futures / prop platforms' },
 ];
 
-const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} />;
+const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} books={booksIn(ctx.data.trades)} />;
 
 // Export the currently-shown trades as a CSV the user can keep or re-import.
-const CSV_COLS = ['id', 'date', 'symbol', 'side', 'assetType', 'setup', 'qty', 'entry', 'exit', 'stop', 'target', 'fees', 'gross', 'net', 'r', 'status', 'account', 'duration', 'notes', 'tags'];
+const CSV_COLS = ['id', 'date', 'symbol', 'side', 'assetType', 'setup', 'qty', 'entry', 'exit', 'stop', 'target', 'fees', 'gross', 'net', 'r', 'status', 'account', 'duration', 'notes', 'tags', 'entryTime', 'exitDate', 'exitTime', 'exitReason'];
 function exportTradesCsv(list) {
   const cell = (v) => { if (v == null) return ''; const s = Array.isArray(v) ? v.join('|') : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const lines = [CSV_COLS.join(',')];
@@ -123,6 +123,17 @@ export function Stats({ ctx }) {
 }
 
 /* ------------------------------------------------------------------ SETUPS */
+// Real trades only, grouped by what they were based on. Never mixed with test results.
+function ByLink({ list, ctx }) {
+  const linked = list.filter(t => t.links); if (!linked.length) return null;
+  const GROUPS = [['Playbook', t => t.links?.playbook?.name], ['Strategy', t => t.links?.strategy && `${t.links.strategy.name}${t.links.strategy.version ? ` v${t.links.strategy.version}` : ''}`], ['Screener', t => t.links?.screener?.name], ['Side', t => t.side], ['Followed the plan', t => t.adherence || 'Unknown']];
+  return <Panel title="Your real trades by what they were based on" desc="Closed trades that came from a Playbook. Real results, not test results.">
+    <div className="tablewrap"><table className="table"><thead><tr><th></th><th>Closed</th><th>Win rate</th><th>Average R</th><th>Net P&L</th><th>Entry against plan</th></tr></thead><tbody>
+      {GROUPS.map(([name, of]) => { const m = new Map(); for (const t of linked) { const k = of(t); if (k) m.set(k, [...(m.get(k) || []), t]); } return [...m].map(([k, l], i) => { const st = stats(l), sl = l.map(slippage).filter(x => x != null), av = sl.length ? sl.reduce((a, b) => a + b, 0) / sl.length : null;
+        return <tr key={name + k}><td>{i === 0 && <small className="muted">{name}<br /></small>}<b>{k}</b></td><td className="n">{st.c.length}</td><td className="n">{st.c.length ? pct(st.winRate) : '—'}</td><td className="n">{st.avgR === null ? '—' : fmt(st.avgR, 2) + 'R'}</td><td className={'n ' + (st.sum >= 0 ? 'positive' : 'negative')}>{money(st.sum)}</td><td className="n">{av == null ? '—' : `${fmt(Math.abs(av), 2)}% ${av > 0 ? 'worse' : 'better'}`}</td></tr>; }); })}
+    </tbody></table></div></Panel>;
+}
+
 export function Setups({ ctx }) {
   const list = filtered(ctx.data.trades, ctx.filters);
   return (
@@ -131,6 +142,7 @@ export function Setups({ ctx }) {
         actions={<Btn cls="ghost" onClick={() => ctx.onNav('trades')}>Review trades</Btn>} />
       <Filters ctx={ctx} />
       <div className="notice"><b>Condition data is not fabricated.</b> Entry-time condition snapshots aren't captured yet, so alignment shows as unknown, never assumed. Setups with fewer than three closed trades are flagged as small samples.</div>
+      <ByLink list={list} ctx={ctx} />
       <div className="grid twocol">
         {ctx.data.setups.map((name, i) => {
           const sl = list.filter(t => t.setup === name), st = stats(sl), small = st.c.length < 3;
@@ -224,16 +236,16 @@ export function Time({ ctx }) {
   closed.forEach(t => { wk[new Date(t.date + 'T12:00:00').getDay()].value += t.net; });
   const priceBuckets = [['<$50', 0, 50], ['$50–150', 50, 150], ['$150–400', 150, 400], ['≥$400', 400, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.entry >= lo && t.entry < hi).reduce((a, t) => a + t.net, 0) }));
   const sizeBuckets = [['1–10', 1, 10], ['10–50', 10, 50], ['50–150', 50, 150], ['150+', 150, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.qty >= lo && t.qty < hi).reduce((a, t) => a + t.net, 0) }));
-  const winners = closed.filter(t => t.net > 0), losers = closed.filter(t => t.net < 0);
-  const med = arr => { if (!arr.length) return 0; const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const timed = closed.filter(t => t.entryTime), hours = [...new Set(timed.map(t => t.entryTime.slice(0, 2)))].sort().map(h => ({ label: `${h}:00`, value: timed.filter(t => t.entryTime.startsWith(h)).reduce((a, t) => a + t.net, 0), fmt: v => money(v) }));
+  const held = closed.filter(t => t.duration != null), winners = held.filter(t => t.net > 0), losers = held.filter(t => t.net < 0), mins = x => (x == null || !Number.isFinite(x) ? '—' : `${fmt(x, 0)} min`);
+  const med = arr => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
   return (
     <>
       <Head title="When do you trade well?" desc="Net P&L by weekday, entry price and position size; plus hold time." />
       <Filters ctx={ctx} />
-      <div className="notice info"><b>Entry hour &amp; session need timestamps.</b> Trades currently store the date, not the intraday entry time, so hour-of-day and session analysis are shown as unavailable rather than invented. Weekday, price and size use the data on hand.</div>
       <div className="grid twocol">
         <Panel title="Net P&L by weekday" desc="Closed trades"><div className="panelbody"><Html html={hbars(wk.map(w => ({ label: w.label, value: w.value, fmt: v => money(v) })))} /></div></Panel>
-        <Panel title="Entry hour & session" desc="Timezone-aware grouping"><div className="panelbody"><div className="empty"><b>Needs entry timestamps</b>Record an entry time on your trades (or import it) and this fills in — hour-of-day and session, DST-aware.</div></div></Panel>
+        <Panel title="Net P&L by entry hour" desc="New York time · trades with an entry time"><div className="panelbody">{hours.length ? <Html html={hbars(hours)} /> : <div className="empty"><b>No entry times yet</b>Write the entry time when you record a trade, and this fills in.</div>}</div></Panel>
       </div>
       <div className="grid twocol">
         <Panel title="Net P&L by entry price" desc="Closed trades"><div className="panelbody"><Html html={hbars(priceBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
@@ -242,10 +254,10 @@ export function Time({ ctx }) {
       <div className="grid twocol">
         <Panel title="Hold time" desc="Minutes · closed positions"><div className="panelbody">
           <div className="kv">
-            <div><small>Median — winners</small><b className="n">{fmt(med(winners.map(t => t.duration)), 0)} min</b></div>
-            <div><small>Median — losers</small><b className="n">{fmt(med(losers.map(t => t.duration)), 0)} min</b></div>
-            <div><small>Shortest</small><b className="n">{fmt(Math.min(...closed.map(t => t.duration).concat(0)), 0)} min</b></div>
-            <div><small>Longest</small><b className="n">{fmt(Math.max(0, ...closed.map(t => t.duration)), 0)} min</b></div>
+            <div><small>Median — winners</small><b className="n">{mins(med(winners.map(t => t.duration)))}</b></div>
+            <div><small>Median — losers</small><b className="n">{mins(med(losers.map(t => t.duration)))}</b></div>
+            <div><small>Shortest</small><b className="n">{mins(Math.min(...held.map(t => t.duration)))}</b></div>
+            <div><small>Longest</small><b className="n">{mins(Math.max(...held.map(t => t.duration)))}</b></div>
           </div><p className="stat-f" style={{ marginTop: 8 }}>Hold time uses the minutes recorded on each trade (blank when none is given).</p>
         </div></Panel>
         <Panel title="Winners vs losers" desc="Closed trades"><div className="panelbody">

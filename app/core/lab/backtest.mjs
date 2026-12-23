@@ -8,7 +8,7 @@
 
 import * as yahoo from '../../providers/yahoo.mjs';
 import { simulate } from './evaluate.mjs';
-import { qpPrims } from './qpprims.mjs';
+import { qpPrims, provenance } from './qpprims.mjs';
 import { report } from './report.mjs';
 import { dailyWindow } from './eligibility.mjs';
 import { sideBps, dollarVolBefore } from '../costs.mjs';
@@ -41,7 +41,7 @@ export async function runBacktest(spec, deps = {}) {
 
   const acct = spec.accounting || { mode: 'unit' };
   const all = [];
-  const coverage = { requested: symbols.length, withBars: 0, empty: [], tooShort: [], failed: [], alreadyTrue: 0, perSymbol: {} };
+  const coverage = { requested: symbols.length, withBars: 0, empty: [], tooShort: [], failed: [], alreadyTrue: 0, perSymbol: {}, indicators: { qp: [], js: [] } }, closes = {};
   // when the screener found each stock (old saved runs: only the first time)
   const findsFor = (sym) => spec.universe?.finds?.[sym] || (spec.universe?.foundAt?.[sym] ? [spec.universe.foundAt[sym]] : null);
 
@@ -59,7 +59,8 @@ export async function runBacktest(spec, deps = {}) {
       try {
         const prims = await qpPrims(usable, spec.strategy);      // the REAL qp library (Python); null → JS fallback
         const sim = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costModel === 'auto' ? stockCost(usable) : spec.costBps, prims, canEnter: window?.canEnter, alreadyTrue: spec.eligibility?.alreadyTrue });
-        trades = sim.trades; coverage.alreadyTrue += sim.alreadyTrue;
+        for (const [k, l] of Object.entries(provenance(spec.strategy, prims))) for (const x of l) if (!coverage.indicators[k].includes(x)) coverage.indicators[k].push(x);
+        trades = sim.trades; if (acct.mode === 'account' && trades.length) closes[sym] = usable; coverage.alreadyTrue += sim.alreadyTrue;
       } catch (e) { coverage.failed.push({ symbol: sym, error: String(e.message || e).slice(0, 200) }); return; }
       const inRange = trades.filter((t) => t.entry_ts >= start && t.entry_ts < end).map((t) => { const f = window?.findFor(t.entryBar, spec.fill === 'close' || spec.fill === 'live' ? t.entryBar : t.entryBar - 1); return { ...t, symbol: sym, ...(f ? { foundDay: f.day, foundMin: f.min } : {}) }; });
       coverage.perSymbol[sym] = inRange.length;
@@ -104,6 +105,26 @@ export async function runBacktest(spec, deps = {}) {
 
   const rep = report(counted, { mode: acct.mode, startEquity: +acct.startEquity || 10000 });
   rep.coverage = coverage;
-  if (acct.mode === 'account') rep.account = accountInfo;
+  if (acct.mode === 'account') { rep.account = accountInfo; rep.equity.daily = dailyValue(counted, closes, +acct.startEquity || 10000, start); }
   return { report: rep, trades: counted, spec: { ...spec, builtAt: new Date().toISOString() } };
+}
+
+// What the account was worth at each day's close, open positions included at that close (the
+// exit-to-exit curve hides a position's bad days). A partly sold position counts whole until
+// its last sale, so a day in between is an estimate.
+function dailyValue(trades, closes, startEquity, start) {
+  if (!trades.length) return null;
+  const days = [...new Set(Object.values(closes).flatMap((b) => b.map((x) => x.t)).filter((t) => t >= Math.max(start, trades[0].entry_ts)))].sort((a, b) => a - b), at = {};
+  for (const [sym, b] of Object.entries(closes)) at[sym] = new Map(b.map((x) => [x.t, x.c]));
+  const last = {}, r2 = (x) => Math.round(x * 100) / 100, curve = []; let peak = startEquity, drop = 0, dropPct = 0;
+  for (const d of days) {
+    let v = startEquity;
+    for (const t of trades) {
+      if (t.entry_ts > d) continue;
+      const c = at[t.symbol]?.get(d); if (c != null) last[t.symbol] = c;
+      if (t.exit_ts <= d) v += t.pnl; else v += t.shares * ((last[t.symbol] ?? t.entry) - t.entry) * (t.side === 'short' ? -1 : 1);
+    }
+    curve.push({ t: d, equity: r2(v) }); if (v > peak) peak = v; else if (peak - v > drop) { drop = peak - v; dropPct = drop / peak * 100; }
+  }
+  return { curve, maxDrawdown: r2(drop), maxDrawdownPct: r2(dropPct) };
 }

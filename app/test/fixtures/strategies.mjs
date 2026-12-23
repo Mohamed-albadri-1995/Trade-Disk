@@ -40,5 +40,6 @@ export const CASES = [
 
 // 400 made-up daily bars: a fixed walk with trends, gaps and volume
 export const BARS = (() => { let s = 7, p = 100; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; return Array.from({ length: 400 }, (_, i) => { const o = p * (1 + (rnd() - 0.5) * 0.02), c = o * (1 + (rnd() - 0.49) * 0.05 + Math.sin(i / 25) * 0.006), r = (n) => +n.toFixed(4); p = c; return { t: 1735828200 + i * 86400, o: r(o), h: r(Math.max(o, c) * (1 + rnd() * 0.015)), l: r(Math.min(o, c) * (1 - rnd() * 0.015)), c: r(c), v: Math.round(1e6 * (0.5 + rnd())) }; }); })();
-export const traded = (doc) => { const { trades, entrySig } = simulate(BARS, doc, { costBps: 5 }); return { trades: trades.length, signals: entrySig.filter(Boolean).length, hash: createHash('sha256').update(JSON.stringify([trades, entrySig])).digest('hex').slice(0, 16) }; };
+// (fields that only describe a trade are left out: they may be added to)
+export const traded = (doc) => { const { trades, entrySig } = simulate(BARS, doc, { costBps: 5 }); return { trades: trades.length, signals: entrySig.filter(Boolean).length, hash: createHash('sha256').update(JSON.stringify([trades.map(({ signal_ts, levelRef, targets, mfe, mae, ...t }) => t), entrySig])).digest('hex').slice(0, 16) }; };
 if (process.argv[1] === new URL(import.meta.url).pathname) console.log(JSON.stringify(Object.fromEntries(CASES.map((d) => [d.name, traded(d)])), null, 1));
