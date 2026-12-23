@@ -269,3 +269,12 @@ automatic tests on GitHub; several server copies would run the schedule twice.
 - `.github/workflows/test.yml` runs every test and builds every screen on each change.
 - Not done: comparison with similar stocks the screener did not pick; sector comparison uses the closest sector fund for TradingView's sector names; market-condition splits.
 - Still open: the old copy of the Polygon key in `app_setting` has not been deleted.
+
+## 23 December 2026: build plan, phases 1 and 2 (Lab foundations)
+
+- Any screener that has recorded finds can be tested in the Lab: built-in, your own, and the old desk's (`core/finds.mjs`). 5 and 15-minute tests use the 5-minute prices Radar already saves, so they need no Polygon key; 1-minute tests still do.
+- `test/fixtures`: 76 strategies covering every builder option, with the trades the engine made from each. A redesign must not change them.
+- `core/lab/validate.mjs`: each problem says which field it is in. `core/lab/eligibility.mjs`: how long a found stock may be bought, chosen for every daily test. `core/lab/run.mjs`: each run keeps a record of what was tested (screener rules, strategy version, period, prices, entry assumption, costs).
+- Old versions of a strategy can be listed, compared and opened. Deleting a strategy asks first.
+- "Fill" is now "Backtest entry assumption". `live` is hidden; it always did the same as the signal candle close, and old strategies with it still work.
+- Next: nested groups and the missing options in the builder screen (phase 4), comparing runs (5), Playbooks (6), Journal links (7).

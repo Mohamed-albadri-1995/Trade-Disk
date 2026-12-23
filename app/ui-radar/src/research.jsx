@@ -101,13 +101,14 @@ export function Research() {
       {view === 'history' ? (!screens ? !err && <div className="empty"><b>Loading…</b></div> : !screens.length ? <div className="empty"><b>Nothing recorded yet</b>Stocks appear here after the first scan.</div>
         : <>{!screen && <p className="subtitle sc-note">Showing {screens[0].name}. Choose another screener above.</p>}<RegisterView screens={screens} screen={screen || screens[0].screen} from={from} to={to} /></>)
         : !data ? !err && <div className="empty"><b>Working it out…</b>Reading every recorded stock and what it did next.</div>
-          : !list.length ? <div className="empty"><b>No results here</b>{old ? 'This screener stopped before results were measured. Open History to see what it found.' : 'Results are worked out after the market closes. Try a longer period.'}</div>
+          : !list.length ? <div className="empty"><b>No results here</b>{old ? 'This screener stopped before results were measured. Open History to see what it found.' : 'Results are worked out after the market closes. Try a longer period.'}{screen && !old && <p><a className="sc-test" href={`/lab/?screen=${encodeURIComponent(screen)}`}>Test a strategy on this →</a></p>}</div>
             : <>
               <p className="subtitle sc-note">{data.from} to {data.to}, {data.sessions} market days. {data.partial ? 'The label on each screener still uses everything recorded, not only this period.' : `A final answer needs ${data.fullSessions}.`}{view === 'day' && data.late ? ` ${data.late} finds after 15:30 are left out.` : ''}</p>
               <div className="sc-list">{list.map((r) => (
                 <section key={r.key} className="card sc-card" data-verdict={r.final.key}>
                   <header><h2>{r.name}</h2><span className={`sc-pill sc-${r.final.key}`}>{r.final.label}</span></header>
                   <Body r={r} />
+                  <a className="sc-test" href={`/lab/?screen=${encodeURIComponent(r.key)}`}>Test a strategy on this →</a>
                 </section>))}</div>
               <p className="subtitle sc-note">{view === 'day' ? `“New days” are market days from ${data.freshFrom}, after these rules were fixed; nothing is called proven without them. Shorting leaves out the fee for borrowing the stock. ` : ''}This tests plain buying with no stop. Test your own entry and exit in the Lab. Past results do not promise future ones.</p>
             </>}

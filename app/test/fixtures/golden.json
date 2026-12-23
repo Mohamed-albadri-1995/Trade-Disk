@@ -1,0 +1,382 @@
+{
+ "template tpl-sma-trend": {
+  "trades": 3,
+  "signals": 3,
+  "hash": "1f86f638c848e852"
+ },
+ "template tpl-rsi2": {
+  "trades": 6,
+  "signals": 16,
+  "hash": "82a348543be7b144"
+ },
+ "template tpl-donchian": {
+  "trades": 6,
+  "signals": 33,
+  "hash": "a1d0df826228a166"
+ },
+ "template tpl-bb-mr": {
+  "trades": 5,
+  "signals": 7,
+  "hash": "97893d0e8849356d"
+ },
+ "operator gt": {
+  "trades": 23,
+  "signals": 253,
+  "hash": "7471dbe52c1479d7"
+ },
+ "operator lt": {
+  "trades": 14,
+  "signals": 138,
+  "hash": "53f34e695bae24ee"
+ },
+ "operator ge": {
+  "trades": 23,
+  "signals": 253,
+  "hash": "7471dbe52c1479d7"
+ },
+ "operator le": {
+  "trades": 14,
+  "signals": 138,
+  "hash": "53f34e695bae24ee"
+ },
+ "operator eq": {
+  "trades": 0,
+  "signals": 0,
+  "hash": "0a008f9840ec1bd3"
+ },
+ "operator neq": {
+  "trades": 1,
+  "signals": 391,
+  "hash": "3ae144ef2fe709a2"
+ },
+ "operator gt_pct": {
+  "trades": 21,
+  "signals": 213,
+  "hash": "3e721ccb476ec965"
+ },
+ "operator lt_pct": {
+  "trades": 16,
+  "signals": 93,
+  "hash": "3c9144497ab36eab"
+ },
+ "operator cross_above": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "e3cb8e098249dc6a"
+ },
+ "operator cross_below": {
+  "trades": 14,
+  "signals": 23,
+  "hash": "ab730f6a41ba2177"
+ },
+ "operator rising": {
+  "trades": 20,
+  "signals": 159,
+  "hash": "c924b5b64a5df538"
+ },
+ "operator falling": {
+  "trades": 16,
+  "signals": 82,
+  "hash": "5da0204ed86fcef0"
+ },
+ "operator bounce_up": {
+  "trades": 19,
+  "signals": 67,
+  "hash": "a1df15002db465ce"
+ },
+ "operator bounce_down": {
+  "trades": 16,
+  "signals": 47,
+  "hash": "0450eb24d8432d83"
+ },
+ "source close": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "e3cb8e098249dc6a"
+ },
+ "source open": {
+  "trades": 17,
+  "signals": 20,
+  "hash": "6a08e3f1c31e5b96"
+ },
+ "source high": {
+  "trades": 17,
+  "signals": 20,
+  "hash": "376770fa064883a9"
+ },
+ "source low": {
+  "trades": 18,
+  "signals": 22,
+  "hash": "2675ece15ea66567"
+ },
+ "source hl2": {
+  "trades": 17,
+  "signals": 19,
+  "hash": "ee5cdaaeac8a876c"
+ },
+ "source hlc3": {
+  "trades": 19,
+  "signals": 19,
+  "hash": "302a2ba21f13c2c4"
+ },
+ "source ohlc4": {
+  "trades": 16,
+  "signals": 17,
+  "hash": "cd2de63ebeb15d7d"
+ },
+ "source volume": {
+  "trades": 23,
+  "signals": 100,
+  "hash": "3e7e26672af556a8"
+ },
+ "fill close": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "0ad00599fa4ead34"
+ },
+ "fill next_open": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "a1c7c0f1b8947293"
+ },
+ "fill desk": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "64eec523a909a0fa"
+ },
+ "fill live": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "3908dcdb622a967f"
+ },
+ "short": {
+  "trades": 23,
+  "signals": 23,
+  "hash": "43b2e8e98ed0fe33"
+ },
+ "or": {
+  "trades": 26,
+  "signals": 58,
+  "hash": "9aecb4b7b8077fd9"
+ },
+ "at least 2 of 3": {
+  "trades": 19,
+  "signals": 251,
+  "hash": "b6d44ee7cca5937a"
+ },
+ "then": {
+  "trades": 9,
+  "signals": 9,
+  "hash": "ca9bd1bbf66e11c7"
+ },
+ "nested groups": {
+  "trades": 18,
+  "signals": 48,
+  "hash": "769c2eb707ef26ea"
+ },
+ "offset, hold and maths": {
+  "trades": 18,
+  "signals": 129,
+  "hash": "2ed7706ac824483e"
+ },
+ "timing on a rule": {
+  "trades": 14,
+  "signals": 76,
+  "hash": "b2e7ff4c09f85a30"
+ },
+ "indicator line": {
+  "trades": 12,
+  "signals": 16,
+  "hash": "6c2d6ae292f4ee63"
+ },
+ "trade values in the exit": {
+  "trades": 17,
+  "signals": 22,
+  "hash": "5f2faa47e0b6c5af"
+ },
+ "no stop": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "4cfc917d409e80fb"
+ },
+ "stop in points": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "8c607434e9998d90"
+ },
+ "trailing indicator stop": {
+  "trades": 21,
+  "signals": 22,
+  "hash": "c720127b7debfb96"
+ },
+ "fixed indicator stop": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "59b0537f955d2edc"
+ },
+ "three targets and a runner": {
+  "trades": 22,
+  "signals": 22,
+  "hash": "e22cbe53fd407a76"
+ },
+ "status, cooldown, minimum hold": {
+  "trades": 18,
+  "signals": 253,
+  "hash": "1af1a40bdc1d2b4a"
+ },
+ "stop limits and entries a day": {
+  "trades": 18,
+  "signals": 22,
+  "hash": "0f00354010eb5fb0"
+ },
+ "indicator sma": {
+  "trades": 13,
+  "signals": 261,
+  "hash": "6b42b11c0aee2be6"
+ },
+ "indicator ema": {
+  "trades": 14,
+  "signals": 258,
+  "hash": "5dbea140a1cc9091"
+ },
+ "indicator wma": {
+  "trades": 15,
+  "signals": 244,
+  "hash": "d4d08ce260f18386"
+ },
+ "indicator rma": {
+  "trades": 12,
+  "signals": 275,
+  "hash": "3bbd6a9dec540100"
+ },
+ "indicator vwma": {
+  "trades": 13,
+  "signals": 257,
+  "hash": "d9946b15e6027e4b"
+ },
+ "indicator hma": {
+  "trades": 19,
+  "signals": 165,
+  "hash": "208cf6b43728a012"
+ },
+ "indicator rsi": {
+  "trades": 1,
+  "signals": 385,
+  "hash": "fb2c222a583ad7a9"
+ },
+ "indicator vwap": {
+  "trades": 24,
+  "signals": 117,
+  "hash": "5069449a4662e482"
+ },
+ "indicator true_range": {
+  "trades": 1,
+  "signals": 399,
+  "hash": "1537dabc4ff3f2ff"
+ },
+ "indicator atr": {
+  "trades": 1,
+  "signals": 386,
+  "hash": "b43b6b0dbd4b176a"
+ },
+ "indicator stdev": {
+  "trades": 1,
+  "signals": 380,
+  "hash": "a7dbf95cb122b456"
+ },
+ "indicator bb": {
+  "trades": 8,
+  "signals": 28,
+  "hash": "60abe4e4a428bf20"
+ },
+ "indicator highest": {
+  "trades": 0,
+  "signals": 0,
+  "hash": "0a008f9840ec1bd3"
+ },
+ "indicator lowest": {
+  "trades": 7,
+  "signals": 336,
+  "hash": "47e5222afcab67c2"
+ },
+ "indicator prev_close": {
+  "trades": 22,
+  "signals": 129,
+  "hash": "39748fee26e53813"
+ },
+ "indicator prev_high": {
+  "trades": 15,
+  "signals": 44,
+  "hash": "1d46bcc3ca018bc8"
+ },
+ "indicator prev_low": {
+  "trades": 24,
+  "signals": 270,
+  "hash": "b15472e66042bba8"
+ },
+ "indicator prev_open": {
+  "trades": 21,
+  "signals": 172,
+  "hash": "46c555d64c8fc270"
+ },
+ "indicator window_high": {
+  "trades": 0,
+  "signals": 0,
+  "hash": "0a008f9840ec1bd3"
+ },
+ "indicator window_low": {
+  "trades": 1,
+  "signals": 380,
+  "hash": "a7dbf95cb122b456"
+ },
+ "indicator floor": {
+  "trades": 22,
+  "signals": 141,
+  "hash": "cac37ac55d1afae7"
+ },
+ "indicator pivot_high": {
+  "trades": 0,
+  "signals": 0,
+  "hash": "0a008f9840ec1bd3"
+ },
+ "indicator pivot_low": {
+  "trades": 0,
+  "signals": 0,
+  "hash": "0a008f9840ec1bd3"
+ },
+ "indicator body": {
+  "trades": 1,
+  "signals": 399,
+  "hash": "1537dabc4ff3f2ff"
+ },
+ "indicator upper_wick": {
+  "trades": 1,
+  "signals": 399,
+  "hash": "1537dabc4ff3f2ff"
+ },
+ "indicator lower_wick": {
+  "trades": 1,
+  "signals": 399,
+  "hash": "1537dabc4ff3f2ff"
+ },
+ "indicator bar_range": {
+  "trades": 1,
+  "signals": 399,
+  "hash": "1537dabc4ff3f2ff"
+ },
+ "indicator slope": {
+  "trades": 1,
+  "signals": 380,
+  "hash": "a7dbf95cb122b456"
+ },
+ "indicator avg_volume": {
+  "trades": 0,
+  "signals": 0,
+  "hash": "0a008f9840ec1bd3"
+ },
+ "indicator rel_volume": {
+  "trades": 1,
+  "signals": 379,
+  "hash": "f2a54dcdef8634fe"
+ }
+}

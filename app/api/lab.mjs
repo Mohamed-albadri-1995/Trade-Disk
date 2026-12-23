@@ -6,7 +6,7 @@
 
 import * as yahoo from '../providers/yahoo.mjs';
 import { catalogue, compute, LIB } from '../core/lab/library.mjs';
-import { simulate, validateStrategy, FILLS, primKey } from '../core/lab/evaluate.mjs';
+import { simulate, FILLS, primKey } from '../core/lab/evaluate.mjs';
 import { qpPrims } from '../core/lab/qpprims.mjs';
 import { runBacktest, stockCost } from '../core/lab/backtest.mjs';
 import { screenReplay } from '../core/replay.mjs';
@@ -14,6 +14,10 @@ import { allRows } from '../lib/pages.mjs';
 import { renameCatalog } from '../core/screenNames.mjs';
 import { takePart } from '../core/sample.mjs';
 import { TEMPLATES } from '../core/lab/templates.mjs';
+import { checkStrategy, diffDocs } from '../core/lab/validate.mjs';
+import { POLICIES, ALREADY, policyOf } from '../core/lab/eligibility.mjs';
+import { ENTRY_ASSUMPTIONS, shownFill, strategyRef, runRecord } from '../core/lab/run.mjs';
+import { findsOf, nameOfScreen } from '../core/finds.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const RANGES = { '6mo': '6mo', '1y': '1y', '2y': '2y', '5y': '5y' };
@@ -27,12 +31,13 @@ export function meta() {
       { op: 'gt', label: 'is above (>)' }, { op: 'lt', label: 'is below (<)' },
       { op: 'ge', label: 'at or above (≥)' }, { op: 'le', label: 'at or below (≤)' },
       { op: 'cross_above', label: 'crosses above' }, { op: 'cross_below', label: 'crosses below' },
+      { op: 'eq', label: 'equals (=)' }, { op: 'neq', label: 'is not equal to (≠)' },
       { op: 'gt_pct', label: 'is above by ≥ %', pct: true }, { op: 'lt_pct', label: 'is below by ≥ %', pct: true },
       { op: 'rising', label: 'is rising', solo: true }, { op: 'falling', label: 'is falling', solo: true },
       { op: 'bounce_up', label: 'bounces up off' }, { op: 'bounce_down', label: 'bounces down off' },
     ],
     groups: ['AND', 'OR', 'ATLEAST', 'THEN'],
-    fills: FILLS,
+    fills: FILLS, entryAssumptions: ENTRY_ASSUMPTIONS, eligibility: { policies: POLICIES, already: ALREADY },
     stopTypes: ['pct', 'atr', 'points', 'prim'],
     templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, side: t.side, about: t.about, doc: t.doc })),
   };
@@ -54,7 +59,7 @@ export async function chartData(symbol, range = '1y', overlays = []) {
 // Run one strategy over one symbol for the chart drawer: the trades it would have
 // taken, the bars where entry is true, and the indicator overlays it references.
 export async function preview(symbol, strategy, opts = {}) {
-  const v = validateStrategy(strategy);
+  const v = checkStrategy(strategy, { draft: true });   // an unfinished strategy may still be looked at
   if (!v.ok) return { error: v.errors.join('; '), validation: v };
   const { meta: m, bars } = await yahoo.chart(symbol, { range: RANGES[opts.range] || '1y', interval: '1d' });
   // One source of truth: the REAL qp library (Python) computes the indicators; the
@@ -102,7 +107,7 @@ export async function getStrategy(sb, id) {
 }
 export async function saveStrategy(sb, uid, body) {
   const doc = body?.doc || body;
-  const v = validateStrategy(doc);
+  const v = checkStrategy(doc);
   if (!v.ok) throw new Error('invalid strategy: ' + v.errors.join('; '));
   const id = body.id || doc.id || ('str-' + Date.now().toString(36));
   const existing = chk(await sb.from('lab_strategy').select('version').eq('id', id).limit(1))[0];
@@ -117,6 +122,16 @@ export async function saveStrategy(sb, uid, body) {
   chk(await sb.from('lab_strategy_version').insert({ owner_id: uid, strategy_id: id, version, name, doc: { ...doc, id, name } }));
   return { id, version, name };
 }
+// Every version ever saved stays as it was; opening an old one and saving makes a new version.
+export const validate = (doc) => checkStrategy(doc);
+export async function listVersions(sb, id) {
+  const rows = chk(await sb.from('lab_strategy_version').select('version,name,created_at,doc').eq('strategy_id', id).order('version', { ascending: false }));
+  return rows.map((r, i) => ({ version: r.version, name: r.name, created_at: r.created_at, doc: r.doc, changed: rows[i + 1] ? diffDocs(rows[i + 1].doc, r.doc).map((d) => d.path) : [] }));
+}
+export async function compareVersions(sb, id, a, b) {
+  const rows = chk(await sb.from('lab_strategy_version').select('version,doc').eq('strategy_id', id)), doc = (v) => { const r = rows.find((x) => x.version === +v); if (!r) throw new Error(`there is no version ${v}`); return r.doc; };
+  return { a: +a, b: +b, changes: diffDocs(doc(a), doc(b)) };
+}
 export async function deleteStrategy(sb, id) {
   chk(await sb.from('lab_strategy').delete().eq('id', id));
   chk(await sb.from('lab_strategy_version').delete().eq('strategy_id', id));
@@ -126,8 +141,8 @@ export async function deleteStrategy(sb, id) {
 // ── backtests (per account) ──
 const MAX_SYMBOLS = 60;
 
-// → { symbols, foundAt? }. For a screener, foundAt says when it first found each stock in the
-// period: the test may not trade a stock before that, or it would use future knowledge.
+// → { symbols, finds? }. For a screener, finds says every day it found each stock: the test may
+// not trade a stock before that, or it would use future knowledge (core/lab/eligibility.mjs).
 async function resolveUniverse(sb, universe) {
   if (universe?.kind === 'shortlist') {
     const rows = chk(await sb.from('radar_shortlist').select('ticker').order('added_at'));
@@ -135,16 +150,11 @@ async function resolveUniverse(sb, universe) {
   }
   if (universe?.kind === 'screener') {
     const screen = String(universe.screen || '').trim();
-    if (!screen) throw new Error('pick a screen');
-    const rows = await allRows(() => {
-      let q = sb.from('radar_history').select('ticker,day,first_seen_min').eq('screen', screen);
-      if (universe.start) q = q.gte('day', universe.start);
-      if (universe.end) q = q.lte('day', universe.end);
-      return q.order('day').order('ticker');
-    });
-    const foundAt = {};
-    for (const r of rows) foundAt[r.ticker] ||= { day: r.day, min: r.first_seen_min };
-    return { symbols: Object.keys(foundAt), foundAt };
+    if (!screen) throw new Error('pick a screener');
+    const list = await findsOf(sb, screen, universe), finds = {}, versions = new Set(), src = {};
+    for (const f of list) { (finds[f.ticker] ||= []).push({ day: f.day, min: f.min }); if (f.rules) versions.add(f.rules); src[f.src] = (src[f.src] || 0) + 1; }
+    if (!list.length) throw new Error('this screener has not recorded any stocks in this period yet. Give it a schedule in Radar, and test it after its next scan');
+    return { symbols: Object.keys(finds), finds, screener: { id: screen, name: await nameOfScreen(sb, screen), versions: [...versions], finds: list.length, days: new Set(list.map((f) => f.day)).size, sources: src } };
   }
   return { symbols: [...new Set((universe?.symbols || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean))] };
 }
@@ -152,16 +162,19 @@ async function resolveUniverse(sb, universe) {
 export async function runBacktestApi(sb, uid, spec, deps = {}) {
   const uni = await resolveUniverse(sb, spec.universe);
   const pick = takePart(uni.symbols, (s) => s, MAX_SYMBOLS, spec.part), symbols = pick.items;
-  if (!symbols.length) throw new Error('the universe is empty — add symbols or save a shortlist in Radar first');
-  const v = validateStrategy(spec.strategy);
+  if (!symbols.length) throw new Error('the universe is empty — add symbols, or save stocks to your watchlist in Radar first');
+  const v = checkStrategy(spec.strategy);
   if (!v.ok) throw new Error('invalid strategy: ' + v.errors.join('; '));
   const id = 'bt-' + Date.now().toString(36);
-  const foundAt = uni.foundAt && Object.fromEntries(symbols.map((s) => [s, uni.foundAt[s]]));
-  const runSpec = { ...spec, universe: { kind: spec.universe?.kind || 'symbols', ...(spec.universe?.screen ? { screen: spec.universe.screen } : {}), symbols, ...(foundAt ? { foundAt } : {}) } };
+  const finds = uni.finds && Object.fromEntries(symbols.map((s) => [s, uni.finds[s]])), eligibility = uni.finds ? policyOf(spec.eligibility) : null;
+  const runSpec = { ...spec, fill: shownFill(spec.fill || spec.strategy.fill), eligibility, universe: { kind: spec.universe?.kind || 'symbols', ...(spec.universe?.screen ? { screen: spec.universe.screen } : {}), symbols, ...(finds ? { finds } : {}) } };
+  runSpec.run = runRecord({ screener: uni.screener, universe: { kind: runSpec.universe.kind, symbols: pick.total }, strategy: await strategyRef(sb, spec.strategy), timeframe: 'daily', start: spec.start || null, end: spec.end || null, eligibility,
+    provider: 'Yahoo daily', fill: runSpec.fill, cost: { model: spec.costModel === 'auto' ? 'auto' : 'fixed', bps: spec.costModel === 'auto' ? null : +spec.costBps || 0, feePerShare: +spec.feePerShare || 0, feeMin: +spec.feeMin || 0 }, accounting: spec.accounting || { mode: 'unit' }, part: pick.part, parts: pick.parts, complete: pick.parts === 1 });
   let out;
   try {
     out = await runBacktest(runSpec, deps);
-    Object.assign(out.report.coverage, { found: pick.total, part: pick.part, parts: pick.parts, pointInTime: !!foundAt });
+    Object.assign(out.report.coverage, { found: pick.total, part: pick.part, parts: pick.parts, pointInTime: !!finds });
+    out.report.run = runSpec.run;
   } catch (e) {
     chk(await sb.from('lab_backtest').insert({ owner_id: uid, id, name: spec.name || spec.strategy?.name || 'Backtest', status: 'error', spec: runSpec, error: String(e.message || e) }));
     throw e;

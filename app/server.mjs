@@ -139,6 +139,7 @@ async function api(req, res, url) {
       const sub = seg[2];
       if (m === 'GET') {
         if (sub === 'meta') return json(res, lab.meta());
+        if (sub === 'strategies' && seg[4] === 'versions') return json(res, url.searchParams.get('a') ? await lab.compareVersions(sb, decodeURIComponent(seg[3]), url.searchParams.get('a'), url.searchParams.get('b')) : await lab.listVersions(sb, decodeURIComponent(seg[3])));
         if (sub === 'strategies' && seg[3]) return json(res, await lab.getStrategy(sb, decodeURIComponent(seg[3])));
         if (sub === 'strategies') return json(res, await lab.listStrategies(sb));
         if (sub === 'backtests' && seg[3]) return json(res, await lab.getBacktest(sb, decodeURIComponent(seg[3])));
@@ -151,6 +152,7 @@ async function api(req, res, url) {
         if (m === 'POST') {
           const body = await readBody(req);
           if (sub === 'strategies') return json(res, await lab.saveStrategy(sb, uid, body), 201);
+          if (sub === 'validate') return json(res, lab.validate(body.strategy));
           if (sub === 'chart') return json(res, await lab.chartData(body.symbol, body.range, body.overlays));
           if (sub === 'compute') return json(res, await qpc.compute(body.bars, body.overlays));   // qp library on provided bars
           if (sub === 'preview') return json(res, await lab.preview(body.symbol, body.strategy, body.opts || {}));

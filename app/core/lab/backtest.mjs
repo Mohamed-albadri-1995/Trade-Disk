@@ -10,12 +10,8 @@ import * as yahoo from '../../providers/yahoo.mjs';
 import { simulate } from './evaluate.mjs';
 import { qpPrims } from './qpprims.mjs';
 import { report } from './report.mjs';
+import { dailyWindow } from './eligibility.mjs';
 import { sideBps, dollarVolBefore } from '../costs.mjs';
-
-const etDate = (sec) => new Date(sec * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-// `from` = { day, min }: when the screener first found the stock. A signal counts from that
-// day's close; a fill AT that close needs the stock to have been found before it (min < 390).
-export const eligible = (bars, from) => (!from ? null : (entryBar, signalBar) => { const d = etDate(bars[signalBar].t); return d > from.day || (d === from.day && (entryBar > signalBar || (from.min ?? 0) < 390)); });
 
 // Costs that follow the stock: its price and what it traded over the 20 days before.
 export const stockCost = (bars) => (i) => sideBps({ price: bars[i].o, dollarVol: dollarVolBefore(bars, i) });
@@ -45,7 +41,9 @@ export async function runBacktest(spec, deps = {}) {
 
   const acct = spec.accounting || { mode: 'unit' };
   const all = [];
-  const coverage = { requested: symbols.length, withBars: 0, empty: [], tooShort: [], failed: [], perSymbol: {} };
+  const coverage = { requested: symbols.length, withBars: 0, empty: [], tooShort: [], failed: [], alreadyTrue: 0, perSymbol: {} };
+  // when the screener found each stock (old saved runs: only the first time)
+  const findsFor = (sym) => spec.universe?.finds?.[sym] || (spec.universe?.foundAt?.[sym] ? [spec.universe.foundAt[sym]] : null);
 
   let done = 0;
   for (let i = 0; i < symbols.length; i += 8) {                 // small chunks keep Yahoo happy
@@ -57,12 +55,13 @@ export async function runBacktest(spec, deps = {}) {
       coverage.withBars++;
       const usable = bars.filter((b) => b.t <= end);
       if (usable.length < 60) { coverage.tooShort.push(sym); return; }                            // need warm-up + range
-      let trades;
+      let trades; const window = dailyWindow(usable, findsFor(sym), spec.eligibility);
       try {
         const prims = await qpPrims(usable, spec.strategy);      // the REAL qp library (Python); null → JS fallback
-        ({ trades } = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costModel === 'auto' ? stockCost(usable) : spec.costBps, prims, canEnter: eligible(usable, spec.universe?.foundAt?.[sym]) }));
+        const sim = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costModel === 'auto' ? stockCost(usable) : spec.costBps, prims, canEnter: window?.canEnter, alreadyTrue: spec.eligibility?.alreadyTrue });
+        trades = sim.trades; coverage.alreadyTrue += sim.alreadyTrue;
       } catch (e) { coverage.failed.push({ symbol: sym, error: String(e.message || e).slice(0, 200) }); return; }
-      const inRange = trades.filter((t) => t.entry_ts >= start && t.entry_ts < end).map((t) => ({ ...t, symbol: sym }));
+      const inRange = trades.filter((t) => t.entry_ts >= start && t.entry_ts < end).map((t) => { const f = window?.findFor(t.entryBar, spec.fill === 'close' || spec.fill === 'live' ? t.entryBar : t.entryBar - 1); return { ...t, symbol: sym, ...(f ? { foundDay: f.day, foundMin: f.min } : {}) }; });
       coverage.perSymbol[sym] = inRange.length;
       all.push(...inRange);
     }));

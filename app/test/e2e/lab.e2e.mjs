@@ -44,6 +44,16 @@ await step('backtest', async () => {
   out('backtest · result', await text('body', 1600));
   await shot('2-backtest');
 });
+await step('own screener, from Radar', async () => {
+  await page.goto(`${base}/lab/?screen=mine-1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => /My First Screener/.test(document.body.innerText) || [...document.querySelectorAll('option')].some((o) => o.selected && /My First Screener/.test(o.textContent)), null, { timeout: 20000 });
+  await page.locator('button', { hasText: 'Run backtest' }).click();
+  await page.waitForResponse((r) => r.url().includes('/api/lab/backtest') && r.request().method() === 'POST', { timeout: 90000 }); await page.waitForTimeout(1000);
+  await page.locator('.run-card summary').click(); out('own screener · daily', await text('.run-card', 900)); await shot('3-own-daily');
+  await page.locator('.range', { hasText: /^5-min$/ }).click(); await page.locator('button', { hasText: 'Run backtest' }).click();
+  await page.waitForResponse((r) => r.url().includes('/api/intraday/run'), { timeout: 90000 }); await page.waitForTimeout(1000);
+  await page.locator('.run-card summary').click(); out('own screener · 5 minutes', await text('.run-card', 900)); await shot('4-own-5min');
+});
 await step('register', async () => {
   await page.locator('.tab', { hasText: 'Register' }).click(); await page.waitForTimeout(1500);
   out('register', await text('body', 600));
