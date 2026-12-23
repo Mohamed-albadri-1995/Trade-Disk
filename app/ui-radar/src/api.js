@@ -58,8 +58,9 @@ export const api = {
 
   // ── Database viewer (read-only, owner-scoped browse + export) ──
   dataTables: () => j('/api/data/tables'),
-  dataRows: (table, page, size) => j(`/api/data/rows/${encodeURIComponent(table)}?page=${page || 1}&size=${size || 50}`),
-  dataExport: (table, format) => j(`/api/data/export/${encodeURIComponent(table)}?format=${format || 'csv'}`),
+  dataRows: (table, f = {}) => j(`/api/data/rows/${encodeURIComponent(table)}?${new URLSearchParams(f)}`),
+  dataRecord: (table, key) => j(`/api/data/record/${encodeURIComponent(table)}?key=${encodeURIComponent(JSON.stringify(key))}`),
+  dataExport: (table, format, f = {}) => j(`/api/data/export/${encodeURIComponent(table)}?${new URLSearchParams({ format, ...f })}`),
 
   // ── Registers (a screener's picks by day, charted on that exact day) ──
   // the real qp library (Python qp-compute, via the token-guarded proxy)
