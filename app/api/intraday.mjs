@@ -17,6 +17,7 @@
 import { bars as fetchBars, hasKey } from '../providers/polygon.mjs';
 import { run as runEngine } from '../core/intradayBacktest.mjs';
 import { validateStrategy } from '../core/lab/evaluate.mjs';
+import { renameCatalog, oldScreen } from '../core/screenNames.mjs';
 import { getPolygonKey, polygonKeyStatus, savePolygonKey } from '../core/polygonKey.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -30,9 +31,9 @@ export const saveKey = (sb, key) => savePolygonKey(sb, key);
 
 // ── the pickable screens (the migrated daily record's catalog) ──
 export async function screens(sb) {
-  return chk(await sb.from('radar_screen_catalog')
+  return renameCatalog(chk(await sb.from('radar_screen_catalog')
     .select('screen,name,src,status,first_day,last_day,days,members')
-    .order('members', { ascending: false }));
+    .order('members', { ascending: false })));
 }
 
 // Every stock a screen surfaced in [start,end] → [{day, ticker, firstSeenMin}].
@@ -103,6 +104,7 @@ export async function runIntraday(sb, uid, spec = {}) {
 
   const cat = chk(await sb.from('radar_screen_catalog').select('*').eq('screen', screen).limit(1))[0];
   if (!cat) throw new Error(`unknown screen "${screen}"`);
+  cat.name = oldScreen(screen, cat.name).name;
   const start = spec.start || cat.first_day;
   const end = spec.end || cat.last_day;
 

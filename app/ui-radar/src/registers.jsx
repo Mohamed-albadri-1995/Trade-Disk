@@ -92,6 +92,7 @@ export function RegisterView() {
   if (!screens) return <div className="muted pad">{err ? <span className="err">⚠ {err}</span> : 'Loading registers…'}</div>;
   if (!screens.length) return <div className="muted pad">No screeners with recorded history yet.</div>;
   const curDay = days.find((d) => d.day === day);
+  const curScreen = screens.find((s) => s.screen === screen);
   const focus = registerFocus(bars, pick, tf);
 
   return (
@@ -99,7 +100,8 @@ export function RegisterView() {
       <div className="reg-controls">
         <label>Screener
           <select className="sel" value={screen} onChange={(e) => pickScreen(e.target.value)}>
-            {screens.map((s) => <option key={s.screen} value={s.screen}>{s.name} — {s.members} picks · {s.days}d</option>)}
+            {[['now', 'Your screeners'], ['old', 'Old desk (stopped)']].map(([g, title]) => (screens.some((s) => s.group === g) ? (
+              <optgroup key={g} label={title}>{screens.filter((s) => s.group === g).map((s) => <option key={s.screen} value={s.screen}>{s.name}</option>)}</optgroup>) : null))}
           </select>
         </label>
         <label>Day
@@ -111,6 +113,7 @@ export function RegisterView() {
         {curDay && <span className="muted small">{curDay.n} stock{curDay.n === 1 ? '' : 's'} on {day}</span>}
       </div>
 
+      {curScreen && <p className="muted small reg-note"><b>{curScreen.name}:</b> {curScreen.note} Found {curScreen.members.toLocaleString('en-US')} stocks on {curScreen.days} days, {curScreen.first_day} to {curScreen.last_day}.{curScreen.group === 'old' ? ' No longer running.' : ''}</p>}
       {err && <div className="err pad">⚠ {err}</div>}
       {rows && (rows.length ? (
         <div className="reg-grid">

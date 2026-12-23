@@ -10,6 +10,7 @@ import { simulate, validateStrategy, FILLS, primKey } from '../core/lab/evaluate
 import { qpPrims } from '../core/lab/qpprims.mjs';
 import { runBacktest } from '../core/lab/backtest.mjs';
 import { screenReplay } from '../core/replay.mjs';
+import { renameCatalog } from '../core/screenNames.mjs';
 import { TEMPLATES } from '../core/lab/templates.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -190,7 +191,7 @@ export async function replayScreens(sb) {
   const rows = chk(await sb.from('radar_screen_catalog')
     .select('screen,name,src,maps_to,status,filters,first_day,last_day,days,members')
     .order('members', { ascending: false }));
-  return rows;
+  return renameCatalog(rows);
 }
 
 // Run one replay, persist it (kind 'screener-replay' in lab_backtest), return it.
