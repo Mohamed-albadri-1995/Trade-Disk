@@ -11,7 +11,7 @@ const CHART = 'https://query1.finance.yahoo.com/v8/finance/chart/';
 // One ticker → { meta, bars:[{t,o,h,l,c,v}] }, bars oldest→newest. Throws on error.
 export async function chart(symbol, { range = '1y', interval = '1d' } = {}) {
   const u = `${CHART}${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`;
-  const res = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' } });
+  const res = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`Yahoo ${symbol}: HTTP ${res.status}`);
   const j = await res.json();
   const r = j?.chart?.result?.[0];

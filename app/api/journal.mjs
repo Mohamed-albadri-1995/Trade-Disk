@@ -6,6 +6,7 @@
 // accounts (named apart from the auth account).
 
 import { deriveTrade, SETUPS, SEED_ROWS } from '../db/seed-data.mjs';
+import { allRows } from '../lib/pages.mjs';
 
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -36,7 +37,8 @@ const toRow = (t, uid) => ({
 
 /* ---------- reads ---------- */
 export async function trades(sb) {
-  return chk(await sb.from('trade').select('*').order('date', { ascending: false }).order('id', { ascending: false })).map(mapTrade);
+  // paged: the API returns at most 1000 rows per request, which silently cut a long journal
+  return (await allRows(() => sb.from('trade').select('*').order('date', { ascending: false }).order('id', { ascending: false }))).map(mapTrade);
 }
 export async function accounts(sb) {
   return chk(await sb.from('journal_account').select('id,name,door,kind,status,last,note').order('sort'));
@@ -59,16 +61,27 @@ export async function bundle(sb) {
 }
 
 /* ---------- writes ---------- */
-async function nextId(sb) {
-  const data = chk(await sb.from('trade').select('id').like('id', 'TD-%').order('id', { ascending: false }).limit(1));
-  const n = data[0] ? parseInt(data[0].id.slice(3), 10) : 1000;
-  return 'TD-' + String(n + 1).padStart(4, '0');
+// The next free number, compared as a NUMBER: as text "TD-9999" sorts after "TD-10000",
+// so the old lookup would have handed out the same id twice past ten thousand trades.
+async function nextNumber(sb) {
+  const ids = await allRows(() => sb.from('trade').select('id').like('id', 'TD-%').order('id'));
+  return ids.reduce((m, r) => Math.max(m, parseInt(r.id.slice(3), 10) || 0), 1000) + 1;
 }
+const tradeId = (n) => 'TD-' + String(n).padStart(4, '0');
 
 export async function addTrade(sb, uid, input) {
+  const full = buildTrade(input, await nextNumber(sb));
+  return mapTrade(chk(await sb.from('trade').insert(toRow(full, uid)).select().single()));
+}
+
+// An input row → a complete trade. Throws on a row that is not a trade.
+function buildTrade(input, number) {
+  if (!String(input.symbol || '').trim()) throw new Error('a symbol is required');
+  if (!(Number(input.qty) > 0)) throw new Error('quantity must be more than 0');
+  if (!(Number(input.entry) > 0)) throw new Error('entry price must be more than 0');
   const now = new Date().toISOString();
   const t = deriveTrade({
-    symbol: String(input.symbol || '').toUpperCase(), side: input.side === 'Short' ? 'Short' : 'Long',
+    symbol: String(input.symbol).trim().toUpperCase(), side: input.side === 'Short' ? 'Short' : 'Long',
     setup: input.setup || null, assetType: input.assetType || 'stock',
     qty: Number(input.qty) || 0, entry: Number(input.entry) || 0,
     exit: input.exit === '' || input.exit == null ? null : Number(input.exit),
@@ -79,14 +92,13 @@ export async function addTrade(sb, uid, input) {
     date: input.date || now.slice(0, 10), status: input.exit == null || input.exit === '' ? 'Open' : 'Closed',
     adherence: input.adherence || 'Unknown',
   });
-  const full = {
-    ...t, id: await nextId(sb), plannedRR: input.plannedRR != null ? Number(input.plannedRR) : 2,
+  return {
+    ...t, id: tradeId(number), plannedRR: input.plannedRR != null ? Number(input.plannedRR) : 2,
     account: input.account || 'Manual / CSV', source: input.source || 'Manual entry',
     duration: input.duration != null ? Number(input.duration) : null, tags: input.tags || [],
     thesis: input.thesis || '', notes: input.notes || '', emotions: input.emotions || 'Unknown',
     batch: input.batch || null, createdAt: now, updatedAt: now,
   };
-  return mapTrade(chk(await sb.from('trade').insert(toRow(full, uid)).select().single()));
 }
 
 export async function updateTrade(sb, id, patch) {
@@ -100,14 +112,22 @@ export async function updateTrade(sb, id, patch) {
   if (patch.stop !== undefined) t.stop = patch.stop === '' || patch.stop == null ? null : Number(patch.stop);
   if (patch.target !== undefined) t.target = patch.target === '' || patch.target == null ? null : Number(patch.target);
   if (patch.fees !== undefined && patch.fees !== '' && patch.fees != null) t.fees = Number(patch.fees);
+  // closing an open trade (or correcting an exit); a blank exit re-opens it
+  if (patch.exit !== undefined) {
+    const x = patch.exit === '' || patch.exit == null ? null : Number(patch.exit);
+    if (x != null && !(x >= 0)) throw new Error('exit price must be a number');
+    t.exit = x; t.status = x == null ? 'Open' : 'Closed';
+  }
   const dir = t.side === 'Long' ? 1 : -1, mult = t.mult || 1;
+  t.movePct = t.status === 'Closed' ? round(((t.exit - t.entry) / t.entry) * 100 * dir, 4) : null;
+  if (t.status === 'Open') { t.gross = null; t.net = null; }
   if (t.status === 'Closed') { t.gross = round((t.exit - t.entry) * t.qty * mult * dir); t.net = round(t.gross - t.fees); }
   t.initialRisk = t.stop != null ? round(Math.abs(t.entry - t.stop) * t.qty * mult) : null;
   t.r = t.initialRisk && t.status === 'Closed' ? round(t.net / t.initialRisk, 4) : null;
   t.updatedAt = new Date().toISOString();
   const upd = {
     setup: t.setup, adherence: t.adherence, emotions: t.emotions, notes: t.notes, stop: t.stop, target: t.target,
-    fees: t.fees, net: t.net, gross: t.gross, initial_risk: t.initialRisk, r: t.r, updated_at: t.updatedAt,
+    exit: t.exit, status: t.status, move_pct: t.movePct, fees: t.fees, net: t.net, gross: t.gross, initial_risk: t.initialRisk, r: t.r, updated_at: t.updatedAt,
   };
   return mapTrade(chk(await sb.from('trade').update(upd).eq('id', id).select().single()));
 }
@@ -128,11 +148,26 @@ export async function addReview(sb, uid, input) {
 }
 export async function deleteReview(sb, id) { chk(await sb.from('review_note').delete().eq('id', id)); return { ok: true }; }
 
+// Import a file's rows in one write: all of them or, on a database error, none. Rows
+// already in the journal (same symbol, side, size, prices and date) are skipped, so
+// importing the same file twice changes nothing; bad rows are reported, not saved as 0.
 export async function importTrades(sb, uid, rows) {
   const batch = 'imp-' + Date.now().toString(36);
-  let added = 0;
-  for (const input of rows || []) { await addTrade(sb, uid, { ...input, source: input.source || 'File import', batch }); added++; }
-  return { ok: true, added, batch };
+  const sig = (t) => [t.symbol, t.side, +t.qty, +t.entry, t.exit == null ? '' : +t.exit, t.date].join('|');
+  const have = new Map();
+  for (const t of await trades(sb)) have.set(sig(t), (have.get(sig(t)) || 0) + 1);
+  let n = await nextNumber(sb), duplicates = 0;
+  const out = [], errors = [];
+  (rows || []).forEach((input, i) => {
+    try {
+      const t = buildTrade({ ...input, source: input.source || 'File import', batch }, n);
+      const k = sig(t), seen = have.get(k) || 0;
+      if (seen > 0) { have.set(k, seen - 1); duplicates++; return; }   // two identical fills in one file are both kept
+      out.push(toRow(t, uid)); n++;
+    } catch (e) { errors.push({ row: i + 1, error: e.message }); }
+  });
+  if (out.length) chk(await sb.from('trade').insert(out));
+  return { ok: true, added: out.length, duplicates, errors: errors.slice(0, 20), skipped: errors.length, batch };
 }
 
 // Seed (or re-seed) the signed-in account's demo workspace: clears their journal

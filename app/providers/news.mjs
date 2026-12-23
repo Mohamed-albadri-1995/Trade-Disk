@@ -18,7 +18,7 @@ const SEARCH = 'https://query1.finance.yahoo.com/v1/finance/search';
 const SUBMISSIONS = (cik) => `https://data.sec.gov/submissions/CIK${cik}.json`;
 
 async function getJSON(url, ua) {
-  const res = await fetch(url, { headers: { 'user-agent': ua, accept: 'application/json' } });
+  const res = await fetch(url, { headers: { 'user-agent': ua, accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
   return res.json();
 }
@@ -26,11 +26,25 @@ async function getJSON(url, ua) {
 // The distinctive word of a company name for headline matching: skip generic
 // suffixes/stopwords, take the first word of length ≥4 (else the first word).
 const STOP = new Set(['the', 'and', 'for', 'inc', 'incorporated', 'corp', 'corporation', 'company', 'co', 'ltd', 'limited', 'plc', 'holdings', 'holding', 'group', 'technologies', 'technology', 'systems', 'international', 'industries', 'enterprises', 'class', 'common', 'stock', 'adr']);
-function nameKey(name) {
-  if (!name) return null;
-  const words = String(name).toLowerCase().replace(/[.,&/()]/g, ' ').split(/\s+/).filter(Boolean);
-  for (const w of words) if (w.length >= 4 && !STOP.has(w)) return w;
-  return words[0] || null;
+// First words too common to identify a company alone: "First Solar", "American Airlines".
+const GENERIC = new Set(['first', 'american', 'america', 'general', 'united', 'national', 'global', 'advanced', 'applied', 'digital', 'energy', 'health', 'capital', 'universal', 'standard', 'southern', 'northern', 'western', 'eastern', 'pacific', 'atlantic', 'new', 'one', 'target', 'match', 'block', 'unity', 'snap', 'gap', 'best', 'life', 'great', 'real', 'open', 'summit', 'premier', 'power', 'data', 'home', 'dollar', 'bank', 'royal', 'golden', 'blue', 'green', 'red', 'black', 'star', 'core', 'the']);
+// Tickers that are ordinary English words in capitals.
+const WORDS = new Set(['ALL', 'NOW', 'CAR', 'CAN', 'ARE', 'HAS', 'FOR', 'NEW', 'ONE', 'OUT', 'SEE', 'YOU', 'TWO', 'BIG', 'CEO', 'CFO', 'IPO', 'ETF', 'USA', 'LOW', 'RUN', 'FUN', 'EAT', 'KEY', 'OPEN', 'REAL', 'LOVE', 'PLAY', 'CASH', 'FAST', 'NEXT', 'BEST', 'GOOD', 'WELL', 'EPS', 'GDP', 'FDA', 'SEC']);
+const esc = (x) => x.replace(/[.^$*+?()[\]{}|\\]/g, '\\$&');
+
+// Is this headline about this stock? The ticker counts when written as one — (TICK),
+// $TICK, NASDAQ: TICK — or as a bare word when it is 3+ letters and not an English word.
+// The company counts by its distinctive first word, or by its first two when the first is
+// generic. (A bare one-letter ticker used to match any headline starting with "A".)
+export function isAbout(title, ticker, name) {
+  const t = String(title || ''), tk = esc(String(ticker).toUpperCase());
+  if (new RegExp(`\\(${tk}\\)|\\$${tk}(?![A-Za-z])|(?:NASDAQ|NYSE|AMEX|OTC)\\s*:\\s*${tk}(?![A-Za-z])`).test(t)) return true;
+  if (ticker.length >= 3 && !WORDS.has(String(ticker).toUpperCase()) && new RegExp(`(^|[^A-Za-z])${tk}([^A-Za-z]|$)`).test(t)) return true;
+  const words = String(name || '').toLowerCase().replace(/[.,&/()]/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w));
+  if (!words.length) return false;
+  const phrase = GENERIC.has(words[0]) || words[0].length < 4 ? words.slice(0, 2) : words.slice(0, 1);
+  if (phrase.length === 1 && (GENERIC.has(phrase[0]) || phrase[0].length < 4)) return new RegExp(`(^|[^a-z])${esc(phrase[0])}(?:'s)?\\s+(?:inc|corp|co|stock|shares)\\b`, 'i').test(t);
+  return new RegExp(`(^|[^a-z])${phrase.map(esc).join('\\s+')}([^a-z]|$)`, 'i').test(t);
 }
 
 function ageText(ts) {
@@ -60,8 +74,6 @@ function formLabel(f) {
 export async function news(ticker, { name = null, cik = null, maxAgeHours = 48, limit = 12 } = {}) {
   const tk = String(ticker).toUpperCase();
   const cutoff = Date.now() - maxAgeHours * 3600 * 1000;
-  const key = nameKey(name);
-  const tickerWord = new RegExp(`(^|[^A-Z])${tk.replace(/[.^$*+?()[\]{}|\\]/g, '\\$&')}([^A-Z]|$)`);
   const items = [];
 
   // Yahoo Finance search news — fresh and plentiful, but we must keep only items
@@ -77,8 +89,7 @@ export async function news(ticker, { name = null, cik = null, maxAgeHours = 48, 
       // the ticker or the company. Yahoo lists a mega-cap first in relatedTickers even
       // on other companies' earnings recaps and "big movers" roundups, so a tag — or
       // even being the first related ticker — is not enough.
-      const aboutStock = tickerWord.test(title) || (key && title.toLowerCase().includes(key));
-      if (!aboutStock) continue;
+      if (!isAbout(title, tk, name)) continue;
       items.push({ source: n.publisher || 'Yahoo Finance', title, url: n.link || null, ts, ageText: ageText(ts), kind: 'news', related: rel.slice(0, 4) });
     }
   } catch { /* free feed best-effort */ }

@@ -207,3 +207,38 @@ Tests: `test/lab-engine.test.mjs`.
   a minute on the free tier; not exercised in the browser here.
 - **qp-compute** (the Python indicator service) is not configured in this environment, so
   every run used the JS indicator library — documented as bar-for-bar equal, not re-verified.
+
+---
+
+# Sixth pass — the live record, 2026-12-23
+
+Read from the hosted database (41 trading days) before touching code. The scheduler is
+healthy: about 340 runs a day, 97% of stocks labelled (it was about 15%).
+
+## Fixed
+
+1. **The database was about to fill up**: 491 MB of the free plan's 500 MB, growing 8–11 MB a
+   day. 84% of snapshot rows (298,153 of 356,810) were stocks carried over from earlier in the
+   day, whose price path the outcome label already holds. Only stocks the scan returned now
+   are stored, and one market row covers screeners that fire together.
+2. **Results screen** (`core/scorecard.mjs`, `radar_pick_outcomes`): each screener judged on
+   what happened after it found a stock: bought at the first bar after it was seen, sold at
+   the close, after costs, against SPY. Tested on daily averages, with a stricter bar because
+   several screeners are tested at once. SPY is now stored with each day's labels.
+3. **A night, weekend or holiday scan was recorded as today's find** although the scanner
+   still showed the last session. It is now shown but not recorded (`core/calendar.mjs`).
+4. **No feed had a time limit**, so one hung request could stall a scan or the labels job.
+   The groups build had a timer that was never connected; two could also run at once.
+5. **News flags matched wrong stocks**: ticker "A" matched any headline starting with "A",
+   "First Solar" matched "First quarter", "Target" matched "price target".
+6. **Journal: an open trade could not be closed.** The exit price is now editable.
+7. **Journal import** saved unreadable rows as zeros, duplicated a file imported twice, broke
+   on quoted numbers, and could stop half-way. A journal over 1,000 trades was cut short, and
+   ids would have repeated past TD-9999.
+8. Intraday backtest: failed Polygon requests did not count against the request limit.
+
+## Still open
+
+- **Free the space already used**: delete the 298,153 carried-over snapshot rows, then
+  `vacuum full radar_snapshot`. Needs the owner's yes.
+- The old readable Polygon key row in `app_setting` (unused) still needs deleting.

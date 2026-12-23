@@ -1,6 +1,6 @@
 // Trade-Disk — Radar data collection (the feature store). On each scheduled fire (or
 // a manual run), it runs the screener and FREEZES the result for later model-building:
-//  • radar_snapshot        — one row per stock at this time: the full card + live flag
+//  • radar_snapshot        — one row per stock the scan returned at this time: the full card
 //  • radar_snapshot_market — the whole market snapshot at this time
 //  • radar_snapshot_facts  — the heavy per-stock analysis (hero + fundamental +
 //                            technical + CAN SLIM), captured ONCE per day per stock
@@ -19,6 +19,7 @@ import { allRows } from '../lib/pages.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const marketAt = new Map();   // account → when its market state was last stored
 const FACTS_PER_FIRE = 40; // cap the heavy per-stock analysis captures per fire
 
 // Run one screener for one account and freeze the snapshot. `sb` is the client that
@@ -35,13 +36,21 @@ export async function collect(sb, uid, key, { withFacts = true } = {}) {
   const stocks = res.stocks || [];
 
   // 1) frozen card per stock at this time
-  if (stocks.length) {
-    const rows = stocks.map((s) => ({ owner_id: uid, day, screener: key, taken_at: takenAt, ticker: s.t, live: !!s.live, card: s }));
+  // Only the stocks the scan returned NOW. The ones carried over from earlier in the day
+  // were 84% of all rows and added nothing: their price path is in the outcome label and
+  // their last card is on the register. Storing them filled the database.
+  const live = stocks.filter((s) => s.live);
+  if (live.length) {
+    const rows = live.map((s) => ({ owner_id: uid, day, screener: key, taken_at: takenAt, ticker: s.t, live: !!s.live, card: s }));
     chk(await sb.from('radar_snapshot').insert(rows));
   }
   // 2) market status at this time
   const market = await getMarket(sb).catch(() => null);
-  if (market) chk(await sb.from('radar_snapshot_market').upsert({ owner_id: uid, day, taken_at: takenAt, snapshot: market }));
+  // (several screeners fire in the same minute — one market row covers them all)
+  if (market && Date.now() - (marketAt.get(uid) || 0) > 2 * 60 * 1000) {
+    marketAt.set(uid, Date.now());
+    chk(await sb.from('radar_snapshot_market').upsert({ owner_id: uid, day, taken_at: takenAt, snapshot: market }));
+  }
 
   // 3) per-stock analysis facts, once per day per ticker
   let facts = 0;
@@ -57,7 +66,7 @@ export async function collect(sb, uid, key, { withFacts = true } = {}) {
       await sleep(250);                                        // be gentle to Yahoo / SEC EDGAR
     }
   }
-  return { ok: true, key, taken_at: takenAt, day, snapshots: stocks.length, live: res.liveCount, facts };
+  return { ok: true, key, taken_at: takenAt, day, snapshots: live.length, live: res.liveCount, facts };
 }
 
 // What has been collected today, for the status panel.

@@ -22,7 +22,7 @@ const DAY = 86400000;
 
 // ── low-level fetch ─────────────────────────────────────────────────────────
 async function getJSON(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`SEC HTTP ${res.status} ${url}`);
   return res.json();
 }

@@ -289,12 +289,12 @@ test('schedule: outcome labels run after the close and again after the after-hou
   const at = (hm) => tick(db, new Date(`2026-11-12T${hm}:00Z`));          // Thursday; ET = UTC−5
   const count = () => f.calls.length;
   await (await at('20:30')).done; assert.equal(count(), 0, '15:30 ET — before the close, no labels');
-  await (await at('21:05')).done; assert.equal(count(), 1, '16:05 ET — labels run');
-  await (await at('21:06')).done; assert.equal(count(), 1, 'only once');
+  await (await at('21:05')).done; assert.equal(count(), 2, '16:05 ET — labels run');
+  await (await at('21:06')).done; assert.equal(count(), 2, 'only once');
   const late = await tick(db, new Date('2026-11-13T01:05:00Z')); await late.done;   // 20:05 ET, same ET day
-  assert.equal(count(), 2, '20:05 ET — labels run again for late arrivals');
+  assert.equal(count(), 4, '20:05 ET — labels run again for late arrivals');
   // (the real table is keyed by account + day + ticker, so the second run overwrites the first)
-  assert.ok(db.tables.radar_snapshot_label.every((l) => l.ticker === 'AAA' && l.high === 12 && l.day === '2026-11-12'));
+  assert.ok(db.tables.radar_snapshot_label.every((l) => ['AAA', 'SPY'].includes(l.ticker) && l.high === 12 && l.day === '2026-11-12'));
 });
 
 // ── the register chart opens on the stock's own day ──

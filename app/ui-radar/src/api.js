@@ -46,6 +46,8 @@ export const api = {
 
   // ── data collection (the feature store for model-building) ──
   // What the scheduler (or a manual run) has frozen today: snapshot rows, facts, labels, times.
+  // Does each screener work? Outcomes of every stock it found, against SPY, after costs.
+  scorecard: () => j('/api/radar/scorecard'),
   collectStatus: () => j('/api/radar/collection'),
   // Manually freeze a snapshot for one screener right now (what the scheduler does each window).
   collectNow: (key) => j(`/api/radar/collect/${encodeURIComponent(key)}`, { method: 'POST' }),
