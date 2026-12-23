@@ -10,7 +10,7 @@
 import { closeMinute } from './calendar.mjs';
 import { checkPeriod } from './lab/report.mjs';
 import { simulate } from './lab/evaluate.mjs';
-import { qpPrims } from './lab/qpprims.mjs';
+import { qpPrims, provenance } from './lab/qpprims.mjs';
 
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null);
@@ -28,7 +28,7 @@ const clock = (min) => { if (min == null) return null; const t = 570 + min; retu
 export async function run(pairs, barsByKey, strategy, opts = {}) {
   const fill = opts.fill || 'desk', costOf = typeof opts.costBps === 'function' ? opts.costBps : () => +opts.costBps || 0;
   const trades = [];
-  const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0, alreadyTrue: 0, engineErrors: 0 };
+  const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0, alreadyTrue: 0, engineErrors: 0, indicators: { qp: [], js: [] } };
   for (const p of pairs) {
     const all = barsByKey.get(`${p.day}|${p.ticker}`);
     if (!all || all.length < 5) { cov.noBars++; continue; }
@@ -44,13 +44,14 @@ export async function run(pairs, barsByKey, strategy, opts = {}) {
     let kept;
     // indicators from the REAL qp library (Python) on this day's minute bars — the
     // same values the live algo trades; null → the JS library (bar-for-bar verified).
-    try { const prims = await qpPrims(bars, strategy); const sim = simulate(bars, strategy, { fill, costBps: costOf(p), prims, canEnter, alreadyTrue: opts.alreadyTrue }); kept = sim.trades; cov.alreadyTrue += sim.alreadyTrue; }
+    try { const prims = await qpPrims(bars, strategy); for (const [k, l] of Object.entries(provenance(strategy, prims))) for (const x of l) if (!cov.indicators[k].includes(x)) cov.indicators[k].push(x); const sim = simulate(bars, strategy, { fill, costBps: costOf(p), prims, canEnter, alreadyTrue: opts.alreadyTrue }); kept = sim.trades; cov.alreadyTrue += sim.alreadyTrue; }
     catch (e) { cov.engineErrors++; cov.firstError ||= `${p.ticker} ${p.day}: ${String(e.message || e).slice(0, 160)}`; continue; }
     if (!kept.length) { cov.noSignal++; continue; }
     for (const t of kept) trades.push({
       day: p.day, ticker: p.ticker, firstSeen: clock(fsm), entryEt: clock(etMinFromOpen(t.entry_ts)),
       entry: r2(t.entry), exit: r2(t.exit), ret: r2(t.ret), r: t.r == null ? null : r3(t.r),
       cost: t.cost, reason: t.reason, side: t.side, barsHeld: t.bars_held,
+      entry_ts: t.entry_ts, exit_ts: t.exit_ts, signal_ts: t.signal_ts, stop: t.stop, targets: t.targets, mfe: t.mfe, mae: t.mae,
     });
   }
   trades.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.entryEt || '').localeCompare(b.entryEt || '')));

@@ -74,3 +74,10 @@ export async function qpPrims(bars, strat) {
   }
   return out.size ? out : null;
 }
+
+// Which library calculated each indicator of a run: { qp: [names], js: [names] }.
+export function provenance(strat, prims) {
+  const out = { qp: [], js: [] }, atr = /atr/.test(JSON.stringify([strat?.entry, strat?.exit, strat?.risk]));
+  for (const s of collectPrimitives(strat)) { if (s.name === 'atr' && !atr) continue; const l = prims?.get(primKey(s)) ? out.qp : out.js; if (!l.includes(s.name)) l.push(s.name); }
+  return out;
+}

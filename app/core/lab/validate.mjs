@@ -2,7 +2,7 @@
 // { ok, errors: [text], problems: [{ path, message, level }] } — path points into the document
 // ('entry.rules.0.left.params.length'), so a screen can show it beside the right field.
 import { resolve, SOURCES } from './library.mjs';
-import { FILLS } from './evaluate.mjs';
+import { FILLS, collectPrimitives } from './evaluate.mjs';
 
 export const SOLO = new Set(['rising', 'falling']);
 export const OPERATORS = ['gt', 'lt', 'ge', 'le', 'eq', 'neq', 'gt_pct', 'lt_pct', 'cross_above', 'cross_below', 'rising', 'falling', 'bounce_up', 'bounce_down'];
@@ -82,6 +82,16 @@ export function checkStrategy(doc, { draft = false } = {}) {
   return done(problems);
 }
 const done = (problems) => { const errors = problems.filter((p) => p.level === 'error').map((p) => p.message); return { ok: !errors.length, errors, problems }; };
+
+// How many candles the longest indicator needs before it has a value.
+export const warmupOf = (doc) => Math.max(0, ...collectPrimitives({ entry: doc?.entry, exit: doc?.exit, risk: doc?.risk }).filter((p) => p.name !== 'atr').map((p) => { const d = resolve(p.name)?.def; return d ? d.params.filter((x) => x.kind === 'int').reduce((a, x) => a + (+(p.params?.[x.name] ?? x.default) || 0), 0) : 0; }));
+// A minute test starts fresh every morning, so a long indicator may never get a value.
+const PER_DAY = { 1: 390, 5: 78, 15: 26 };
+export function timeframeNotes(doc, tf) {
+  const per = PER_DAY[tf], need = warmupOf(doc); if (!per || need < per / 4) return [];
+  if (need >= per) return [{ path: 'entry', level: 'warning', message: `the longest indicator needs ${need} candles, but a day has only ${per} candles of ${tf} minutes: it can never signal inside one day` }];
+  const m = 570 + need * tf; return [{ path: 'entry', level: 'warning', message: `the longest indicator needs ${need} candles of ${tf} minutes, so nothing can happen before about ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} New York time` }];
+}
 
 // What changed between two saved versions: [{ path, from, to }]
 export function diffDocs(a, b, path = '') {

@@ -13,13 +13,14 @@ export const dateISO = d => d.toISOString().slice(0, 10);
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const ASSETS = { stock: 'Stock / ETF', option: 'Option', future: 'Future', forex: 'Forex', crypto: 'Crypto' };
-export const DEFAULT_FILTERS = { period: 'all', account: 'all', setup: 'all', symbol: '' };
+export const DEFAULT_FILTERS = { period: 'all', account: 'all', setup: 'all', symbol: '', playbook: 'all' };
 
 export function filtered(trades, f) {
   const now = new Date();
   return trades.filter(t => {
     if (f.account !== 'all' && t.account !== f.account) return false;
     if (f.setup !== 'all' && t.setup !== f.setup) return false;
+    if (f.playbook && f.playbook !== 'all' && (t.links?.playbook?.id || 'none') !== f.playbook) return false;
     if (f.symbol && !t.symbol.toLowerCase().includes(f.symbol.toLowerCase())) return false;
     if (f.period !== 'all') {
       const d = new Date(t.date + 'T12:00:00');
@@ -96,3 +97,8 @@ export function hbars(rows) {
   const max = Math.max(1, ...rows.map(r => Math.abs(r.value)));
   return '<div class="hbars">' + rows.map(r => '<div class="hbar"><span>' + esc(r.label) + '</span><div class="track"><span class="' + (r.value < 0 ? 'neg' : '') + '" style="width:' + (Math.abs(r.value) / max * 100) + '%"></span></div><b class="' + (r.value < 0 ? 'negative' : 'positive') + '">' + (r.fmt ? r.fmt(r.value) : r.value) + '</b></div>').join('') + '</div>';
 }
+
+// How much worse (+) or better (−) the real entry was than the plan's price at the signal, in %.
+export const slippage = (t) => { const p = t.links?.plan?.reference; return p > 0 && t.entry > 0 ? (t.entry - p) / p * 100 * (t.side === 'Short' ? -1 : 1) : null; };
+// The Playbooks named in these trades: [[id, name]]
+export const booksIn = (trades) => [...new Map(trades.filter((t) => t.links?.playbook).map((t) => [t.links.playbook.id, t.links.playbook.name || t.links.playbook.id]))];

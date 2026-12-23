@@ -1,12 +1,24 @@
 import React, { useState } from 'react';
-import { fmt, money, signed, fmtDate, ASSETS } from './lib.js';
+import { fmt, money, signed, fmtDate, ASSETS, slippage } from './lib.js';
 
 const px = (v, lt = 2) => '$' + fmt(v, v < 10 ? 4 : lt);
 
+const REASONS = ['', 'Stop', 'Target', 'Exit conditions', 'End of day', 'My own decision', 'News', 'Mistake'];
+const linkOf = b => (b ? { playbook: { id: b.id, name: b.name }, strategy: { id: b.config.strategy.id, name: b.config.strategy.name, version: b.config.strategy.version }, screener: { id: b.config.screener.id, name: b.config.screener.name } } : null);
+const BookPick = ({ books, value, name, onChange }) => <select value={value || ''} onChange={e => onChange(e.target.value)}><option value="">None</option>{value && !books.some(b => b.id === value) && <option value={value}>{name || value}</option>}{books.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>;
+
+// The plan beside what really happened. Plan prices come from the strategy, never from a broker.
+function PlanCompare({ t }) {
+  const l = t.links, p = l?.plan, slip = slippage(t), rows = p ? [['Entry', p.reference, t.entry, slip == null ? '' : `${fmt(Math.abs(slip), 2)}% ${slip > 0 ? 'worse' : 'better'}`], ['Stop', p.stop, t.stop, ''], ['Target', p.targets?.[0]?.price, t.target, '']] : [];
+  return <div className="linkcard"><b>{l.playbook ? <a href={`/lab/#/playbook/${encodeURIComponent(l.playbook.id)}`}>{l.playbook.name}</a> : 'Based on'}</b>
+    <p className="muted">{[l.strategy && `Strategy ${l.strategy.name}${l.strategy.version ? `, version ${l.strategy.version}` : ''}`, l.screener && `found by ${l.screener.name}${l.event ? ` on ${l.event.split('|')[0]}` : ''}`].filter(Boolean).join(' · ')}</p>
+    {rows.length > 0 && <table className="table"><thead><tr><th></th><th>Plan</th><th>Real</th><th></th></tr></thead><tbody>{rows.map(([k, a, b, c]) => <tr key={k}><td>{k}</td><td className="n">{a == null ? '—' : px(a)}</td><td className="n">{b == null ? '—' : px(b)}</td><td>{c}</td></tr>)}</tbody></table>}</div>;
+}
+
 /* ---------------------------------------------------- trade detail (view + edit) */
-export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
+export function TradeDetailModal({ trade: t, setups, books = [], onClose, onSave }) {
   const [tab, setTab] = useState('Overview');
-  const [f, setF] = useState({ setup: t.setup, adherence: t.adherence || 'Unknown', emotions: t.emotions || 'Focused', stop: t.stop ?? '', target: t.target ?? '', fees: t.fees ?? 0, notes: t.notes || '', exit: t.exit ?? '' });
+  const [f, setF] = useState({ setup: t.setup, adherence: t.adherence || 'Unknown', emotions: t.emotions || 'Focused', stop: t.stop ?? '', target: t.target ?? '', fees: t.fees ?? 0, notes: t.notes || '', exit: t.exit ?? '', entryTime: t.entryTime || '', exitDate: t.exitDate || '', exitTime: t.exitTime || '', exitReason: t.exitReason || '', links: t.links });
   const open = t.status === 'Open';
   const set = (k, v) => setF(s => ({ ...s, [k]: v }));
 
@@ -16,7 +28,7 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
         <div className="modalhead"><div><div className="mk">Trade record · {t.id}</div><h3>{t.symbol} · {t.side}</h3></div>
           <button className="iconbtn" aria-label="Close" onClick={onClose}>×</button></div>
         <div className="detailhero">
-          <div><div className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{fmtDate(t.date)} · {t.duration} min{open ? ' · Open position' : ''} · {ASSETS[t.assetType]}</div>
+          <div><div className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{fmtDate(t.date)}{t.duration != null ? ` · ${t.duration >= 1440 ? `${fmt(t.duration / 1440, 1)} days` : `${t.duration} min`}` : ''}{open ? ' · Open position' : ''} · {ASSETS[t.assetType]}</div>
             <h2>{t.symbol} <span className="chip">{t.setup}</span></h2>
             <div className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{t.account} · {t.source}</div></div>
           <div style={{ textAlign: 'right' }}>
@@ -35,9 +47,13 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
           <button key={x} className={tab === x ? 'active' : ''} onClick={() => setTab(x)}>{x}</button>)}</div>
         <div className="modalbody">
           {tab === 'Overview' && (<>
+            {t.links && <PlanCompare t={t} />}
             <div className="kv">
-              <div><small>Opened (UTC)</small><b className="n">{t.createdAt}</b></div>
+              <div><small>Recorded (UTC)</small><b className="n">{t.createdAt}</b></div>
               <div><small>Last updated (UTC)</small><b className="n">{t.updatedAt}</b></div>
+              <div><small>Bought or sold short</small><b className="n">{t.date}{t.entryTime ? ` ${t.entryTime}` : ''}</b></div>
+              <div><small>Closed</small><b className="n">{open ? 'Still open' : t.exitDate ? `${t.exitDate}${t.exitTime ? ` ${t.exitTime}` : ''}` : 'Date not recorded'}</b></div>
+              {t.exitReason && <div><small>Why it was closed</small><b>{t.exitReason}</b></div>}
               <div><small>Side</small><b>{t.side}</b></div>
               <div><small>Status</small><b>{t.status}</b></div>
               <div><small>Stop loss</small><b className="n">{t.stop ? px(t.stop) : '—'}</b></div>
@@ -45,8 +61,8 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
               <div><small>Planned reward:risk</small><b className="n">{t.plannedRR ? t.plannedRR.toFixed(1) + ':1' : '—'}</b></div>
               <div><small>Fees</small><b className="n">{money(t.fees)}</b></div>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}><a className="btn ghost small" href={`/lab/?symbol=${encodeURIComponent(t.symbol)}`} target="_blank" rel="noreferrer">📈 Open {t.symbol} in TradeLab</a><span className="roflag">qp chart</span></div>
-            <div className="notice" style={{ marginTop: 14 }}><b>Provenance:</b> source — {t.source || 'manual'}. The 📈 chart opens TradeLab's qp chart for this symbol. An entry-time snapshot and MAE/MFE need verified intraday bars and aren't captured yet — they show as unknown, never inferred.</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}><a className="btn ghost small" href={`/lab/?symbol=${encodeURIComponent(t.symbol)}`} target="_blank" rel="noreferrer">📈 Open {t.symbol} in the Lab</a><span className="roflag">qp chart</span></div>
+            <div className="notice" style={{ marginTop: 14 }}><b>Provenance:</b> source — {t.source || 'manual'}. An entry-time snapshot and MAE/MFE need verified intraday bars and aren't captured yet — they show as unknown, never inferred.</div>
           </>)}
           {tab === 'Edit' && (<>
             <p className="stat-f">{open ? 'To close this trade, enter its exit price and save.' : 'Clear the exit price to re-open the trade.'}</p>
@@ -54,6 +70,11 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
               <div className="field"><label>Setup</label><select value={f.setup} onChange={e => set('setup', e.target.value)}>{setups.map(s => <option key={s}>{s}</option>)}</select></div>
               <div className="field"><label>Rule adherence</label><select value={f.adherence} onChange={e => set('adherence', e.target.value)}>{['Good', 'Average', 'Poor', 'Unknown'].map(x => <option key={x}>{x}</option>)}</select></div>
               <div className="field"><label>Exit price <span className="muted">(blank = open)</span></label><input type="number" step="any" min="0" value={f.exit} onChange={e => set('exit', e.target.value)} /></div>
+              {f.exit !== '' && <><div className="field"><label>Exit date</label><input type="date" min={t.date} value={f.exitDate} onChange={e => set('exitDate', e.target.value)} /></div>
+              <div className="field"><label>Exit time</label><input type="time" value={f.exitTime} onChange={e => set('exitTime', e.target.value)} /></div>
+              <div className="field"><label>Why you closed it</label><select value={f.exitReason} onChange={e => set('exitReason', e.target.value)}>{REASONS.map(x => <option key={x} value={x}>{x || 'Not said'}</option>)}</select></div></>}
+              <div className="field"><label>Entry time</label><input type="time" value={f.entryTime} onChange={e => set('entryTime', e.target.value)} /></div>
+              {(books.length > 0 || f.links?.playbook) && <div className="field"><label>Playbook</label><BookPick books={books} value={f.links?.playbook?.id} name={f.links?.playbook?.name} onChange={id => set('links', id === t.links?.playbook?.id ? t.links : linkOf(books.find(b => b.id === id)))} /></div>}
               <div className="field"><label>Stop</label><input type="number" step=".0001" value={f.stop} onChange={e => set('stop', e.target.value)} /></div>
               <div className="field"><label>Target</label><input type="number" step=".0001" value={f.target} onChange={e => set('target', e.target.value)} /></div>
               <div className="field"><label>Fees</label><input type="number" step=".01" value={f.fees} onChange={e => set('fees', e.target.value)} /></div>
@@ -77,33 +98,35 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
 }
 
 /* ------------------------------------------------------------------ new trade */
-export function NewTradeModal({ setups, onClose, onAdd }) {
-  const [f, setF] = useState({ symbol: '', side: 'Long', assetType: 'stock', qty: '', entry: '', exit: '', stop: '', target: '', fees: '', date: new Date().toISOString().slice(0, 10), setup: setups[0] || '', adherence: 'Good', notes: '' });
-  const set = (k, v) => setF(s => ({ ...s, [k]: v }));
-  const submit = e => { e.preventDefault(); if (!f.symbol || !f.qty || !f.entry) return; onAdd(f); };
+export function NewTradeModal({ setups, books = [], start, onClose, onAdd }) {
+  const [f, setF] = useState({ symbol: start?.symbol || '', side: start?.side || 'Long', assetType: 'stock', qty: '', entry: '', exit: '', stop: '', target: '', fees: '', date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), entryTime: '', exitDate: '', exitTime: '', exitReason: '', setup: setups[0] || '', adherence: 'Unknown', notes: '', links: start?.links || null });
+  const [err, setErr] = useState(null), [busy, setBusy] = useState(false), set = (k, v) => setF(s => ({ ...s, [k]: v })), plan = f.links?.plan, target = plan?.targets?.[0]?.price;
+  const submit = async e => { e.preventDefault(); if (!f.symbol || !f.qty || !f.entry) { setErr('Fill in the symbol, the quantity and the price you really paid.'); return; } setBusy(true); setErr(null); try { await onAdd(f); } catch (x) { setErr(String(x.message || x)); setBusy(false); } };
+  const box = (label, k, props = {}) => <div className="field"><label htmlFor={'nt-' + k}>{label}</label><input id={'nt-' + k} value={f[k]} onChange={e => set(k, e.target.value)} {...props} /></div>, num = { type: 'number', step: 'any', min: 0, inputMode: 'decimal' };
   return (
     <div className="modalback" onClick={e => { if (e.target.classList.contains('modalback')) onClose(); }}>
-      <div className="modal">
-        <div className="modalhead"><div><div className="mk">Journal · capture</div><h3>Add a trade</h3></div>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Record a trade">
+        <div className="modalhead"><div><div className="mk">Journal</div><h3>Record a trade you made</h3></div>
           <button className="iconbtn" aria-label="Close" onClick={onClose}>×</button></div>
         <div className="modalbody">
           <form id="newTradeForm" onSubmit={submit}>
+            {f.links?.playbook && <div className="linkcard"><b>{f.links.playbook.name}</b><p className="muted">{f.links.strategy?.name} version {f.links.strategy?.version}, found by {f.links.screener?.name}</p>
+              {plan && <p>The plan: price at the signal {px(plan.reference)}{plan.stop != null ? `, stop ${px(plan.stop)}` : ''}{target != null ? `, target ${px(target)}` : ''}. Write the price you really got below. <button type="button" className="inline-link" onClick={() => setF(s => ({ ...s, stop: plan.stop ?? '', target: target ?? '' }))}>Use the plan’s stop and target</button></p>}</div>}
             <div className="formgrid">
-              <div className="field"><label>Symbol</label><input value={f.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. NVDA" /></div>
+              {box('Symbol', 'symbol', { placeholder: 'e.g. NVDA', autoCapitalize: 'characters' })}
               <div className="field"><label>Side</label><select value={f.side} onChange={e => set('side', e.target.value)}><option>Long</option><option>Short</option></select></div>
-              <div className="field"><label>Asset class</label><select value={f.assetType} onChange={e => set('assetType', e.target.value)}>{Object.entries(ASSETS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+              {box('Quantity', 'qty', num)}{box('Entry price you got', 'entry', num)}{box('Entry date (New York)', 'date', { type: 'date' })}{box('Entry time (New York)', 'entryTime', { type: 'time' })}
+              {box('Stop', 'stop', num)}{box('Target', 'target', num)}
+              {box('Exit price (blank = still open)', 'exit', num)}{f.exit !== '' && <>{box('Exit date', 'exitDate', { type: 'date', min: f.date })}{box('Exit time', 'exitTime', { type: 'time' })}<div className="field"><label>Why you closed it</label><select value={f.exitReason} onChange={e => set('exitReason', e.target.value)}>{REASONS.map(x => <option key={x} value={x}>{x || 'Not said'}</option>)}</select></div></>}
+              {box('Fees', 'fees', { ...num, placeholder: 'estimated if blank' })}
+              {(books.length > 0 || f.links?.playbook) && <div className="field"><label>Playbook</label><BookPick books={books} value={f.links?.playbook?.id} name={f.links?.playbook?.name} onChange={id => set('links', id && id === start?.links?.playbook?.id ? start.links : linkOf(books.find(b => b.id === id)))} /></div>}
               <div className="field"><label>Setup</label><select value={f.setup} onChange={e => set('setup', e.target.value)}>{setups.map(s => <option key={s}>{s}</option>)}</select></div>
-              <div className="field"><label>Quantity</label><input type="number" step="any" value={f.qty} onChange={e => set('qty', e.target.value)} /></div>
-              <div className="field"><label>Date</label><input type="date" value={f.date} onChange={e => set('date', e.target.value)} /></div>
-              <div className="field"><label>Entry price</label><input type="number" step="any" value={f.entry} onChange={e => set('entry', e.target.value)} /></div>
-              <div className="field"><label>Exit price <span className="muted">(blank = open)</span></label><input type="number" step="any" value={f.exit} onChange={e => set('exit', e.target.value)} /></div>
-              <div className="field"><label>Stop</label><input type="number" step="any" value={f.stop} onChange={e => set('stop', e.target.value)} /></div>
-              <div className="field"><label>Target</label><input type="number" step="any" value={f.target} onChange={e => set('target', e.target.value)} /></div>
-              <div className="field"><label>Fees</label><input type="number" step="any" value={f.fees} onChange={e => set('fees', e.target.value)} placeholder="auto if blank" /></div>
-              <div className="field"><label>Rule adherence</label><select value={f.adherence} onChange={e => set('adherence', e.target.value)}>{['Good', 'Average', 'Poor', 'Unknown'].map(x => <option key={x}>{x}</option>)}</select></div>
+              <div className="field"><label>Asset class</label><select value={f.assetType} onChange={e => set('assetType', e.target.value)}>{Object.entries(ASSETS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+              <div className="field"><label>Did you follow the plan?</label><select value={f.adherence} onChange={e => set('adherence', e.target.value)}>{[['Unknown', 'Not said'], ['Good', 'Yes'], ['Average', 'Partly'], ['Poor', 'No']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
             </div>
             <div className="field full" style={{ marginTop: 12 }}><label>Notes</label><textarea value={f.notes} onChange={e => set('notes', e.target.value)} placeholder="What was the plan? What did you see?" /></div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}><button type="submit" className="btn primary">Add trade</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><span className="roflag" style={{ marginLeft: 'auto' }}>Saved to your workspace</span></div>
+            {err && <p className="formerr" role="alert">{err}</p>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}><button type="submit" className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save trade'}</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
           </form>
         </div>
       </div>

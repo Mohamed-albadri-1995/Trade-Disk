@@ -9,8 +9,8 @@ import { SAME_AS, oldScreen } from './screenNames.mjs';
 const minOf = (iso) => { const et = parts('America/New_York', new Date(iso)); return et.hh * 60 + et.mm - 570; };
 
 // screen: a current screener's key or id, or 'old:<key>' for one the old desk stopped.
-export async function findsOf(sb, screen, { start = '', end = '' } = {}) {
-  const between = (q) => { if (start) q = q.gte('day', start); if (end) q = q.lte('day', end); return q.order('day').order('ticker'); };
+export async function findsOf(sb, screen, { start = '', end = '', ticker = '' } = {}) {
+  const between = (q) => { if (start) q = q.gte('day', start); if (end) q = q.lte('day', end); if (ticker) q = q.eq('ticker', ticker); return q.order('day').order('ticker'); };
   const old = screen.startsWith('old:') ? [screen.slice(4)] : [...new Set([screen, ...Object.keys(SAME_AS).filter((k) => SAME_AS[k] === screen)])];
   const found = new Map();
   for (const k of old) for (const r of await allRows(() => between(sb.from('radar_history').select('day,ticker,first_seen_min').eq('screen', k)))) found.set(`${r.day}|${r.ticker}`, { day: r.day, ticker: r.ticker, min: r.first_seen_min, src: 'old desk' });

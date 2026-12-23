@@ -8,7 +8,6 @@ export const Html = ({ tag = 'div', html, ...p }) =>
 const NAV_MAIN = [['overview', '◧', 'Overview'], ['calendar', '▦', 'Calendar'], ['time', '◴', 'Time'],
   ['risk', '△', 'Risk'], ['stats', '∑', 'Stats'], ['setups', '◇', 'Setups'], ['trades', '≡', 'Trades'], ['import', '↑', 'Import']];
 const NAV_WORK = [['notes', '✎', 'Notes & reviews'], ['settings', '⚙', 'Settings']];
-const MOBILE = [['overview', '◧', 'Overview'], ['calendar', '▦', 'Calendar'], ['trades', '≡', 'Trades'], ['import', '↑', 'Import'], ['more', '•••', 'More']];
 export const CRUMB = { home: 'Trade-Disk home', overview: 'Journal overview', calendar: 'Calendar', time: 'Time', risk: 'Risk', stats: 'Stats', setups: 'Setups', trades: 'Trade ledger', import: 'Import', notes: 'Notes & reviews', settings: 'Settings', more: 'More' };
 
 export function Shell({ page, onNav, onTheme, onNewTrade, children }) {
@@ -40,13 +39,9 @@ export function Shell({ page, onNav, onTheme, onNewTrade, children }) {
             <button className="btn primary" onClick={onNewTrade}>＋ New trade</button>
           </div>
         </header>
+        <nav className="sectiontabs" aria-label="Journal pages">{[...NAV_MAIN, ...NAV_WORK].map(([id, , label]) => <button key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => onNav(id)}>{label}</button>)}</nav>
         <div className="content">{children}</div>
       </main>
-      <nav className="mobilebottom">
-        {MOBILE.map(([id, ico, label]) => (
-          <button key={id} className={page === id ? 'active' : ''} onClick={() => onNav(id)}><span>{ico}</span>{label}</button>
-        ))}
-      </nav>
     </div>
   );
 }
@@ -80,7 +75,7 @@ export const StatBand = ({ items }) => (
 );
 
 const PERIODS = [['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['ytd', 'Year to date'], ['all', 'All time']];
-export function FilterBar({ filters, accounts, setups, onChange }) {
+export function FilterBar({ filters, accounts, setups, onChange, books = [] }) {
   const set = (k, v) => onChange({ ...filters, [k]: v });
   return (
     <div className="filters">
@@ -98,10 +93,14 @@ export function FilterBar({ filters, accounts, setups, onChange }) {
           <option value="all">All setups</option>
           {setups.map(s => <option key={s} value={s}>{s}</option>)}
         </select></div>
+      {books.length > 0 && <div className="filtergroup"><label>Playbook</label>
+        <select value={filters.playbook || 'all'} onChange={e => set('playbook', e.target.value)}>
+          <option value="all">All trades</option>{books.map(([id, name]) => <option key={id} value={id}>{name}</option>)}<option value="none">Without a Playbook</option>
+        </select></div>}
       <div className="filtergroup"><label>Symbol</label>
         <input placeholder="Any symbol" value={filters.symbol} onChange={e => set('symbol', e.target.value)} /></div>
       <div className="spacer"></div>
-      <button className="btn ghost small" onClick={() => onChange({ period: 'all', account: 'all', setup: 'all', symbol: '' })}>Reset</button>
+      <button className="btn ghost small" onClick={() => onChange({ period: 'all', account: 'all', setup: 'all', symbol: '', playbook: 'all' })}>Reset</button>
       <span className="status">Saved to your account</span>
     </div>
   );

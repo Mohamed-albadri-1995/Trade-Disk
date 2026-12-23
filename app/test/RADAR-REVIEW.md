@@ -277,4 +277,13 @@ automatic tests on GitHub; several server copies would run the schedule twice.
 - `core/lab/validate.mjs`: each problem says which field it is in. `core/lab/eligibility.mjs`: how long a found stock may be bought, chosen for every daily test. `core/lab/run.mjs`: each run keeps a record of what was tested (screener rules, strategy version, period, prices, entry assumption, costs).
 - Old versions of a strategy can be listed, compared and opened. Deleting a strategy asks first.
 - "Fill" is now "Backtest entry assumption". `live` is hidden; it always did the same as the signal candle close, and old strategies with it still work.
-- Next: nested groups and the missing options in the builder screen (phase 4), comparing runs (5), Playbooks (6), Journal links (7).
+
+## 23 December 2026: build plan, phases 3 to 7
+
+- One menu everywhere (`ui-shared/mainnav.js`): Radar, Lab, Playbooks, Journal. Left on a computer, bottom of the screen on a phone. Each tool's own pages are tabs at the top. `--navw` and `--navh` tell the tools how much room it takes.
+- Lab rewritten in `ui-lab/src`: Workshop (nested groups and every option the server offers), a step-by-step test, results in plain words with each trade on its chart, compare up to several runs.
+- Playbook (`core/lab/playbook.mjs`, table `lab_playbook`): one screener + one strategy version + the tests behind it. "Proven" is refused until the checklist you set passes.
+- Radar's stock page shows the Playbooks that fit, condition by condition, on the last finished candle. Plan prices appear only on a new signal and are never written as a fill.
+- Journal: trades keep their Playbook, plan, entry and exit times and exit reason. A target you did not give is left empty; before, one was invented at twice the risk.
+- `test/e2e/flow.e2e.mjs` drives the whole path. Not checked: 1-minute tests with real prices, and screens signed in as the owner.
+- Not built on purpose: broker orders, automatic trading, an optimiser.

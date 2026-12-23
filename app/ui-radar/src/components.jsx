@@ -31,13 +31,13 @@ export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen,
   );
 }
 
-// The mobile bottom nav (hidden above 700px by the CSS, exactly as the prototype).
+// Radar's own pages on a phone: a row under the header (the bottom belongs to the main menu).
 const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Watchlist'], ['market', '◉', 'Market'], ['research', '✓', 'Research'], ['settings', '⚙', 'Settings']];
 // a page opened from another one keeps that one lit in the menu
 const home = (screen) => ({ data: 'settings', analysis: 'screener' })[screen] || screen;
 export function BottomNav({ screen, onNav }) {
   return (
-    <nav className="bottomnav">
+    <nav className="bottomnav" aria-label="Radar pages">
       {NAV.map(([id, icon, label]) => (
         <button key={id} className={home(screen) === id ? 'active' : ''} data-screen={id} onClick={() => onNav(id)}><b>{icon}</b>{label}</button>
       ))}

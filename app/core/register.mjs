@@ -23,8 +23,9 @@ export const etDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'A
 const etTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }) + ' ET' : null);
 
 // A short fingerprint of a screener's rules, kept with every find: results earned by old
-// rules must not be credited to new ones.
-export const rulesOf = ({ filters, anyOf = null, sort, limit = 50 }) => createHash('sha256').update(JSON.stringify([filters, anyOf, sort, limit])).digest('hex').slice(0, 10);
+// rules must not be credited to new ones. How many rows a scan asks for is not a rule: a
+// scheduled scan asks for 60 and a manual one for 50, and both are the same screener.
+export const rulesOf = ({ filters, anyOf = null, sort }) => createHash('sha256').update(JSON.stringify([filters, anyOf, sort, 60])).digest('hex').slice(0, 10);
 
 // Run one screener (built-in or custom) and merge its results into today's register.
 // `spec` = { key, filters, sort, limit }. Returns the full merged list for the UI.

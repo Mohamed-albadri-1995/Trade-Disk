@@ -202,6 +202,66 @@ function levelDist(spec, ref, atr) {
   return null;
 }
 
+// The stop, the risk per share and the target legs for a position taken on the signal at bar i.
+// Targets: a single tp, or scale-out legs (fraction + r_multiple|tp). Fractions that do not
+// reach 1 leave a runner that exits on the rule/stop/end.
+export function levelsAt(bars, risk, i, { dir, levelRef, entryFill, atrD, opts }) {
+  let stopPrice = null, stopIsPrim = false, stopFrozen = null;
+  if (risk.sl) {
+    if (risk.sl.type === 'prim') {
+      stopIsPrim = true;
+      const ser = primSeries(bars, { name: risk.sl.anchor, source: risk.sl.source, params: risk.sl.params, sub: risk.sl.sub }, opts);
+      const base = isNum(ser[i]) ? ser[i] : levelRef;
+      stopPrice = base; stopFrozen = risk.sl.freeze ? base : null;
+    } else {
+      const d = levelDist(risk.sl, levelRef, atrD);
+      if (isNum(d)) stopPrice = levelRef - dir * d;
+    }
+  }
+  const riskPerShare = stopPrice != null && isNum(stopPrice) ? Math.abs(entryFill - stopPrice) : null;
+  const legs = [];
+  if (Array.isArray(risk.targets) && risk.targets.length) {
+    for (const t of risk.targets) {
+      let tp = null;
+      if (t.r_multiple != null && riskPerShare != null) tp = entryFill + dir * (+t.r_multiple) * riskPerShare;
+      else if (t.tp) { const d = levelDist(t.tp, levelRef, atrD); if (isNum(d)) tp = levelRef + dir * d; }
+      if (tp != null) legs.push({ fraction: +t.fraction, tp });
+    }
+  } else if (risk.tp) {
+    const d = levelDist(risk.tp, levelRef, atrD);
+    if (isNum(d)) legs.push({ fraction: 1, tp: levelRef + dir * d });
+  }
+  return { stopPrice, stopIsPrim, stopFrozen, riskPerShare, legs };
+}
+
+// ===== explain: each condition at one bar, with the values it compared =======
+const num4 = (x) => (isNum(x) ? +x.toFixed(4) : null);
+export function explain(bars, group, i, opts = {}, trade = null) {
+  const cache = new Map();
+  const walk = (g) => ({
+    logic: g.logic || 'AND', k: g.k, window: g.window, met: !!groupBool(bars, g, trade, cache, opts)[i],
+    rules: (g.rules || []).map((r) => (r.logic ? walk(r) : {
+      rule: r, met: !!applyTiming(ruleRaw(bars, r, trade, cache, opts), r)[i],
+      left: num4(operandSeries(bars, r.left, trade, cache, opts)[i]), right: r.right ? num4(operandSeries(bars, r.right, trade, cache, opts)[i]) : null,
+      // a value that does not exist yet (not enough candles) is not the same as "no"
+      unknown: !isNum(operandSeries(bars, r.left, trade, cache, opts)[i]) || (!!r.right && !['rising', 'falling'].includes(r.op) && !isNum(operandSeries(bars, r.right, trade, cache, opts)[i])),
+    })),
+  });
+  return group ? walk(group) : null;
+}
+// Where the entry condition stands on the last bar, and the plan's levels if it just turned true.
+export function standing(bars, strat, opts = {}) {
+  const i = bars.length - 1; if (i < 1) return { state: 'unknown', tree: null };
+  const sig = groupBool(bars, strat.entry || { rules: [] }, null, new Map(), opts), risk = strat.risk || {}, dir = dirOf(strat);
+  const state = !sig[i] ? 'waiting' : sig[i - 1] && (risk.entry_mode || 'edge') === 'edge' ? 'already' : 'signal';
+  let plan = null;
+  if (state === 'signal') {
+    const ref = bars[i].c, l = levelsAt(bars, risk, i, { dir, levelRef: ref, entryFill: ref, atrD: primSeries(bars, { name: 'atr', params: { length: 14 } }, opts)[i], opts });
+    plan = { reference: num4(ref), stop: num4(l.stopPrice), targets: l.legs.map((x) => ({ fraction: x.fraction, price: num4(x.tp) })) };
+  }
+  return { state, at: bars[i].t, plan, tree: explain(bars, strat.entry, i, opts) };
+}
+
 // ===== simulate one symbol =================================================
 // Returns { trades, entrySig, exitSigPreview, levels } for a single bars frame.
 // One position at a time (flat-only), which is how these setups trade.
@@ -239,20 +299,8 @@ export function simulate(bars, strat, opts = {}) {
     if (opts.canEnter && !opts.canEnter(entryBar, i)) continue;
 
     const atrD = atr14[i];
-    // stop
-    let stopPrice = null, stopIsPrim = false, primAnchor = null, stopFrozen = null;
-    if (risk.sl) {
-      if (risk.sl.type === 'prim') {
-        stopIsPrim = true; primAnchor = risk.sl;
-        const ser = primSeries(bars, { name: risk.sl.anchor, source: risk.sl.source, params: risk.sl.params, sub: risk.sl.sub }, opts);
-        const base = isNum(ser[i]) ? ser[i] : levelRef;
-        stopPrice = base; stopFrozen = risk.sl.freeze ? base : null;
-      } else {
-        const d = levelDist(risk.sl, levelRef, atrD);
-        if (isNum(d)) stopPrice = levelRef - dir * d;
-      }
-    }
-    const riskPerShare = stopPrice != null && isNum(stopPrice) ? Math.abs(entryFill - stopPrice) : null;
+    const { stopPrice, stopIsPrim, stopFrozen, riskPerShare, legs } = levelsAt(bars, risk, i, { dir, levelRef, entryFill, atrD, opts });
+    const primAnchor = risk.sl;
 
     // discipline gates
     if (riskPerShare != null) {
@@ -263,20 +311,6 @@ export function simulate(bars, strat, opts = {}) {
     const day = bars[i].t ? new Date(bars[i].t * 1000).toISOString().slice(0, 10) : i;
     if (risk.max_entries_per_day != null && (perDay[day] || 0) >= +risk.max_entries_per_day) continue;
 
-    // targets: single tp, or scale-out legs (fraction + r_multiple|tp). Fractions
-    // that do not reach 1 leave a runner that exits on the rule/stop/end.
-    let legs = [];
-    if (Array.isArray(risk.targets) && risk.targets.length) {
-      for (const t of risk.targets) {
-        let tp = null;
-        if (t.r_multiple != null && riskPerShare != null) tp = entryFill + dir * (+t.r_multiple) * riskPerShare;
-        else if (t.tp) { const d = levelDist(t.tp, levelRef, atrD); if (isNum(d)) tp = levelRef + dir * d; }
-        if (tp != null) legs.push({ fraction: +t.fraction, tp });
-      }
-    } else if (risk.tp) {
-      const d = levelDist(risk.tp, levelRef, atrD);
-      if (isNum(d)) legs.push({ fraction: 1, tp: levelRef + dir * d });
-    }
     const legFrac = legs.reduce((a, l) => a + l.fraction, 0);
     const runnerFrac = Math.max(0, 1 - legFrac);
 
@@ -342,7 +376,11 @@ export function simulate(bars, strat, opts = {}) {
     const grossPct = (exitPx - entryFill) / entryFill * 100 * dir;
     const costBps = costAt(entryBar), netPct = grossPct - 2 * costBps / 100;        // round trip pays costs twice
     const r = riskPerShare != null ? (netPct / 100 * entryFill) / riskPerShare : null;
+    // how far it went for and against the position while held, from the entry price (whole candles)
+    let best = 0, worst = 0;
+    for (let j = walkFrom; j <= exitBar && j < n; j++) { const up = ((dir > 0 ? bars[j].h : bars[j].l) - entryFill) / entryFill * 100 * dir, dn = ((dir > 0 ? bars[j].l : bars[j].h) - entryFill) / entryFill * 100 * dir; if (up > best) best = up; if (dn < worst) worst = dn; }
     trades.push({
+      signal_ts: bars[i].t, levelRef: num4(levelRef), targets: legs.map((l) => ({ fraction: l.fraction, price: num4(l.tp), hit: !!l.done })), mfe: +best.toFixed(3), mae: +worst.toFixed(3),
       side: strat.side || 'long', entryBar, exitBar,
       entry_ts: bars[entryBar].t, exit_ts: bars[exitBar].t,
       entry: +entryFill.toFixed(4), exit: +exitPx.toFixed(4), stop: stopPrice != null ? +stopPrice.toFixed(4) : null,

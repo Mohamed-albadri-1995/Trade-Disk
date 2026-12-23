@@ -8,9 +8,12 @@ const JSON_H = { 'content-type': 'application/json' };
 async function req(path, opts = {}) {
   const auth = await authHeader();
   const res = await fetch(path, { ...opts, headers: { accept: 'application/json', ...(opts.headers || {}), ...auth } });
-  return res.json();
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error || 'The server did not answer. Try again.');
+  return body;
 }
 
+export const getPlaybooks = () => req('/api/lab/playbooks');
 export const getBundle = () => req('/api/journal/bundle');
 export const addTrade = (t) => req('/api/journal/trades', { method: 'POST', headers: JSON_H, body: JSON.stringify(t) });
 export const updateTrade = (id, patch) => req('/api/journal/trades/' + encodeURIComponent(id), { method: 'PATCH', headers: JSON_H, body: JSON.stringify(patch) });

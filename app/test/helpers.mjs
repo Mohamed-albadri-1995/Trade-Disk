@@ -10,7 +10,7 @@ export function fakeDb(tables = {}) {
     const q = { op: 'select', filters: [], rows: null, conflict: null, lim: null };
     const api = {
       select() { return api; },
-      eq(col, val) { q.filters.push([col, val]); return api; },
+      eq(col, val) { q.filters.push(String(col).includes('->') ? [col, val, 'eq'] : [col, val]); return api; },
       filter(col, op, val) { q.filters.push([col, val, op]); return api; },
       not(col) { q.filters.push([col, null, 'notnull']); return api; },
       ilike(col, pat) { q.filters.push([col, pat.replace(/%/g, '').toLowerCase(), 'ilike']); return api; },

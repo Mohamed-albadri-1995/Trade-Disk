@@ -9,6 +9,7 @@ import { realpathSync } from 'node:fs';
 import { join, normalize, extname, sep } from 'node:path';
 import * as journal from './api/journal.mjs';
 import * as radar from './api/radar.mjs';
+import * as books from './api/playbooks.mjs';
 import * as lab from './api/lab.mjs';
 import * as qpc from './api/qpcompute.mjs';
 import * as data from './api/data.mjs';
@@ -142,6 +143,10 @@ async function api(req, res, url) {
         if (sub === 'strategies' && seg[4] === 'versions') return json(res, url.searchParams.get('a') ? await lab.compareVersions(sb, decodeURIComponent(seg[3]), url.searchParams.get('a'), url.searchParams.get('b')) : await lab.listVersions(sb, decodeURIComponent(seg[3])));
         if (sub === 'strategies' && seg[3]) return json(res, await lab.getStrategy(sb, decodeURIComponent(seg[3])));
         if (sub === 'strategies') return json(res, await lab.listStrategies(sb));
+        if (sub === 'compare') return json(res, await lab.compare(sb, (url.searchParams.get('ids') || '').split(',').filter(Boolean)));
+        if (sub === 'match') return json(res, await books.match(sb, url.searchParams.get('ticker')));
+        if (sub === 'playbooks') return json(res, seg[3] ? await books.get(sb, decodeURIComponent(seg[3])) : await books.list(sb));
+        if (sub === 'backtests' && seg[4] === 'trade') return json(res, await lab.tradeChart(sb, decodeURIComponent(seg[3]), seg[5]));
         if (sub === 'backtests' && seg[3]) return json(res, await lab.getBacktest(sb, decodeURIComponent(seg[3])));
         if (sub === 'backtests') return json(res, await lab.listBacktests(sb));
         if (sub === 'replay-screens') return json(res, await lab.replayScreens(sb));
@@ -151,15 +156,18 @@ async function api(req, res, url) {
       try {
         if (m === 'POST') {
           const body = await readBody(req);
+          if (sub === 'strategies' && seg[4] === 'restore') return json(res, await lab.unarchiveStrategy(sb, decodeURIComponent(seg[3])));
+          if (sub === 'playbooks') return json(res, seg[3] ? await books.update(sb, decodeURIComponent(seg[3]), body) : await books.create(sb, uid, body), seg[3] ? 200 : 201);
           if (sub === 'strategies') return json(res, await lab.saveStrategy(sb, uid, body), 201);
-          if (sub === 'validate') return json(res, lab.validate(body.strategy));
+          if (sub === 'validate') return json(res, lab.validate(body.strategy, body.timeframe));
           if (sub === 'chart') return json(res, await lab.chartData(body.symbol, body.range, body.overlays));
           if (sub === 'compute') return json(res, await qpc.compute(body.bars, body.overlays));   // qp library on provided bars
-          if (sub === 'preview') return json(res, await lab.preview(body.symbol, body.strategy, body.opts || {}));
+          if (sub === 'preview') return json(res, await lab.preview(sb, body.symbol, body.strategy, body.opts || {}));
           if (sub === 'backtest') return json(res, await lab.runBacktestApi(sb, uid, body), 201);
           if (sub === 'replay') return json(res, await lab.runReplay(sb, uid, body), 201);
         }
         if (m === 'DELETE' && sub === 'strategies' && seg[3]) return json(res, await lab.deleteStrategy(sb, decodeURIComponent(seg[3])));
+        if (m === 'DELETE' && sub === 'playbooks' && seg[3]) return json(res, await books.remove(sb, decodeURIComponent(seg[3])));
         if (m === 'DELETE' && sub === 'backtests' && seg[3]) return json(res, await lab.deleteBacktest(sb, decodeURIComponent(seg[3])));
       } catch (e) {
         return json(res, { error: String(e && e.message || e) }, 400);
@@ -245,6 +253,8 @@ async function serveStatic(res, url) {
     try { return await sendFile(res, join(WEB, 'index.html')); }
     catch { res.writeHead(302, { location: '/journal/' }); return res.end(); }
   }
+
+  if (/^\/playbooks\/?$/.test(rel)) { res.writeHead(302, { location: '/lab/#/playbooks' }); return res.end(); }
 
   if (rel.endsWith('/')) rel += 'index.html';
   const path = normalize(join(WEB, rel));

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { stats, advanced, money, pct, fmt, lineChart, ring, filtered, dateISO, DEFAULT_FILTERS } from './lib.js';
+import { stats, advanced, money, pct, fmt, lineChart, ring, filtered, dateISO, DEFAULT_FILTERS, booksIn } from './lib.js';
 import { Shell, Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
 import { Trades, Stats, Setups, Calendar, Time, Risk, Import, Notes, Settings } from './screens.jsx';
 import { NewTradeModal, TradeDetailModal } from './modals.jsx';
@@ -42,7 +42,7 @@ function Overview({ ctx }) {
     <>
       <Head title="See the full picture." desc="A clear view of your decisions, results and risk — every number computed in one place."
         actions={<Btn cls="ghost" onClick={() => onNav('trades')}>View all trades</Btn>} />
-      <FilterBar filters={filters} accounts={data.accounts} setups={data.setups} onChange={setFilters} />
+      <FilterBar filters={filters} accounts={data.accounts} setups={data.setups} onChange={setFilters} books={booksIn(data.trades)} />
       {data.trades.length === 0 && (
         <div className="notice info"><b>Your journal is empty.</b> Add a trade by hand or import a CSV — everything you add saves to your account. (Settings → Load sample trades if you just want to see the interface with example data.)</div>
       )}
@@ -89,27 +89,30 @@ const SCREENS = { overview: Overview, trades: Trades, stats: Stats, setups: Setu
 
 export default function App() {
   const [data, setData] = useState(null);
-  const [page, setPage] = useState('overview');
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  // opened from Radar (“Record actual trade”) or from a Playbook in the Lab
+  const [start] = useState(() => { const q = new URLSearchParams(window.location.search); let rec = null; if (q.get('new')) { try { rec = JSON.parse(sessionStorage.getItem('td-record')); sessionStorage.removeItem('td-record'); } catch { /* an empty form */ } const symbol = (q.get('symbol') || '').toUpperCase(); if (rec?.symbol !== symbol) rec = { symbol }; } if (window.location.search) window.history.replaceState(null, '', '/journal/'); return { rec, book: q.get('playbook') }; });
+  const [page, setPage] = useState(start.book ? 'trades' : 'overview');
+  const [filters, setFilters] = useState({ ...DEFAULT_FILTERS, ...(start.book ? { playbook: start.book } : {}) });
+  const [loadErr, setLoadErr] = useState(null), [books, setBooks] = useState([]);
   const [tradeQuery, setTradeQuery] = useState('');
   const [tradeTab, setTradeTab] = useState('All trades');
   const [sort, setSort] = useState({ key: 'date', dir: -1 });
   const [selectedDay, setSelectedDay] = useState(() => dateISO(new Date()));
   const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem('td-theme') || 'light'; } catch { return 'light'; } });
-  const [newTradeOpen, setNewTradeOpen] = useState(false);
+  const [newTradeOpen, setNewTradeOpen] = useState(!!start.rec);
   const [detailTrade, setDetailTrade] = useState(null);
 
   const reload = () => api.getBundle().then(b => setData({ trades: b.trades || [], accounts: b.accounts || [], setups: b.setups || [], dayNotes: b.dayNotes || {}, reviews: b.reviews || [] }));
 
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('td-theme', theme); } catch {} }, [theme]);
-  useEffect(() => { reload().catch(() => setData({ trades: [], accounts: [], setups: [], dayNotes: {}, reviews: [] })); }, []);
+  useEffect(() => { reload().catch(e => setLoadErr(String(e.message || e))); api.getPlaybooks().then(l => setBooks((l || []).filter(b => b.status !== 'retired'))).catch(() => {}); }, []);
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') { setNewTradeOpen(false); setDetailTrade(null); } };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  if (!data) return <div className="app"><main className="main"><div className="content"><div className="empty">Loading…</div></div></main></div>;
+  if (!data) return <div className="app"><main className="main"><div className="content"><div className="empty">{loadErr ? <><b>Your journal could not be loaded</b>{loadErr} <button className="btn small" onClick={() => { setLoadErr(null); reload().catch(e => setLoadErr(String(e.message || e))); }}>Try again</button></> : 'Loading…'}</div></div></main></div>;
 
   const onNav = p => { setPage(p); window.scrollTo({ top: 0 }); };
   const ctx = {
@@ -133,8 +136,8 @@ export default function App() {
       <Shell page={page} onNav={onNav} onTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} onNewTrade={() => setNewTradeOpen(true)}>
         <Screen ctx={ctx} />
       </Shell>
-      {newTradeOpen && <NewTradeModal setups={data.setups} onClose={() => setNewTradeOpen(false)} onAdd={input => api.addTrade(input).then(() => { reload(); setNewTradeOpen(false); })} />}
-      {detailTrade && <TradeDetailModal trade={detailTrade} setups={data.setups} onClose={() => setDetailTrade(null)} onSave={(id, patch) => api.updateTrade(id, patch).then(() => { reload(); setDetailTrade(null); }).catch(e => window.alert('Not saved: ' + (e.message || e)))} />}
+      {newTradeOpen && <NewTradeModal setups={data.setups} books={books} start={start.used ? null : start.rec} onClose={() => { start.used = true; setNewTradeOpen(false); }} onAdd={input => api.addTrade(input).then(() => { start.used = true; reload(); setNewTradeOpen(false); })} />}
+      {detailTrade && <TradeDetailModal trade={detailTrade} setups={data.setups} books={books} onClose={() => setDetailTrade(null)} onSave={(id, patch) => api.updateTrade(id, patch).then(() => { reload(); setDetailTrade(null); }).catch(e => window.alert('Not saved: ' + (e.message || e)))} />}
     </>
   );
 }

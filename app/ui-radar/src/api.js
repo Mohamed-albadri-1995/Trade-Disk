@@ -14,6 +14,8 @@ export const api = {
   // The screener universe + the saved shortlist in one read.
   bundle: () => j('/api/radar/bundle'),
   stocks: () => j('/api/radar/stocks'),
+  playbooks: () => j('/api/lab/playbooks'),
+  playbookMatch: (ticker) => j(`/api/lab/match?ticker=${encodeURIComponent(ticker)}`),
   shortlist: () => j('/api/radar/shortlist'),
   // The shortlist as full, freshly quoted cards (whichever screener each came from).
   shortlistCards: () => j('/api/radar/shortlist-cards'),

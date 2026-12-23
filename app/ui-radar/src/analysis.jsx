@@ -1,3 +1,4 @@
+import Playbooks from './playbooks.jsx';
 import React, { useState, useEffect } from 'react';
 import { money } from './lib.js';
 import { api } from './api.js';
@@ -161,6 +162,7 @@ export function Analysis({ stock, saved, onToggleStar, onNav, onToast }) {
             : <span className="demo">Loading live data…</span>}
       </div>
       <Hero s={stock} a={a} saved={saved} onToggleStar={onToggleStar} onNav={onNav} onToast={onToast} setTab={setTab} />
+      <Playbooks ticker={t} />
       <div className="tabs" role="tablist">
         {TABS.map(([id, label]) => (
           <button key={id} className={`tab${tab === id ? ' active' : ''}`} data-tab={id} onClick={() => { setTab(id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>{label}</button>

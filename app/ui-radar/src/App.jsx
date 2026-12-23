@@ -189,6 +189,7 @@ export default function App() {
   return (
     <>
       <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} />
+      <BottomNav screen={screen} onNav={nav} />
       <main>
         {screen === 'screener' && (
           <Screener
@@ -212,7 +213,6 @@ export default function App() {
         )}
         <Footer />
       </main>
-      <BottomNav screen={screen} onNav={nav} />
       <Toast msg={toastMsg} />
     </>
   );

@@ -1,7 +1,17 @@
+import { api } from './api.js';
 import React from 'react';
 import { StockCard, FilterPanel, FiltersToggle, presetTitle } from './components.jsx';
 
 // Screener — the landing screen: the filter panel + the result cards.
+// The Playbooks that use this screener, from the Lab.
+let booksOnce = null;
+function UsedBy({ screen }) {
+  const [list, setList] = React.useState([]);
+  React.useEffect(() => { let on = true; (booksOnce ||= api.playbooks()).then((l) => on && setList((l || []).filter((b) => b.status !== 'retired'))).catch(() => { booksOnce = null; }); return () => { on = false; }; }, []);
+  const mine = list.filter((b) => b.config.screener.id === screen); if (!mine.length) return null;
+  return <div className="sc-books">Playbook{mine.length > 1 ? 's' : ''}: {mine.map((b, k) => <React.Fragment key={b.id}>{k > 0 && ', '}<a href={`/lab/#/playbook/${encodeURIComponent(b.id)}`}>{b.name}</a></React.Fragment>)}. Open a stock to see if it fits.</div>;
+}
+
 export function Screener({ filters, setFilters, visibleSorted, visibleCount, screeners, sectors, scanInfo, sort, setSort, shortlist, selectedTicker, screen, collapsed, loading, onApply, onReset, onChangePreset, onLoadSaved, onRunScan, onToggleFilters, onToggleStar, onOpen, onNav, onToast }) {
   const current = (screeners || []).find((s) => s.key === filters.preset);
   const matched = scanInfo && Number.isFinite(scanInfo.totalCount) ? scanInfo.totalCount : null;
@@ -30,6 +40,7 @@ export function Screener({ filters, setFilters, visibleSorted, visibleCount, scr
             <div>
               <h2 id="presetTitle">{current ? current.name : 'Screener'}</h2>
               <p>{scanInfo?.error ? scanInfo.error : (current?.note || 'Live market screener')}</p>
+              <UsedBy screen={current?.key} />
             </div>
             <div className="result-tools">
               <button className="secondary-btn" onClick={onRunScan} disabled={loading}
