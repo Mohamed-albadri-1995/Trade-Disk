@@ -10,6 +10,10 @@
 import * as tv from '../providers/tradingview.mjs';
 import { COLUMNS, toCard, delayOf } from './screeners.mjs';
 import { cachedNews } from './newsFlags.mjs';
+import { sessionIsToday } from './calendar.mjs';
+
+// Tests run at any hour; they turn this off and test the rule itself separately.
+export const guard = { sessionOnly: !process.env.NODE_TEST_CONTEXT };
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const COLORS = ['', 'blue', 'purple', 'orange', 'green'];
@@ -55,7 +59,10 @@ export async function runScreener(sb, uid, spec) {
   // stamp each card with the news flag when it is already known (looked up in the background)
   for (const r of toWrite) { const has = cachedNews(r.ticker); if (has != null) r.card = { ...r.card, news: has }; }
 
-  if (toWrite.length) chk(await sb.from('radar_register').upsert(toWrite, { onConflict: 'owner_id,day,screener,ticker' }));
+  // Outside today's session the scanner still shows the last one: show it, don't record it
+  // as today's find (it would put yesterday's stocks on today's register and scorecard).
+  const recorded = !guard.sessionOnly || sessionIsToday(new Date(now));
+  if (recorded && toWrite.length) chk(await sb.from('radar_register').upsert(toWrite, { onConflict: 'owner_id,day,screener,ticker' }));
 
   // Build the response list: live names first, then carried-over, each by activity
   // score; stamp first-seen / last-live for the card and the analysis hero.
@@ -66,7 +73,7 @@ export async function runScreener(sb, uid, spec) {
   }));
   stocks.sort((a, b) => (b.live === a.live ? (b.s || 0) - (a.s || 0) : (b.live ? 1 : -1)));
   stocks.forEach((c, i) => { c.color = COLORS[i % COLORS.length]; });
-  return { stocks, liveCount: liveCards.length, count: stocks.length, day, delayMin: delayOf(rows) };
+  return { stocks, liveCount: liveCards.length, count: stocks.length, day, recorded, delayMin: delayOf(rows) };
 }
 
 // Read today's register for a screener without running a scan (page revisit).

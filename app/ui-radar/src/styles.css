@@ -406,3 +406,10 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 /* light theme: the selected tab keeps white text on its blue fill (it was dark-on-blue) */[data-theme=light] .tab.active{color:#fff}
 
 /* chart navigation buttons (zoom / move / back to the register day) — usable on a phone */.qpchart-nav{position:absolute;right:62px;bottom:26px;display:flex;gap:4px}.qpchart-btn{min-width:32px;height:30px;border-radius:7px;border:1px solid #3a5a74;background:#0a1f30e6;color:#e8f2fb;font-weight:700;font-size:14px;line-height:1;padding:0 8px}.qpchart-btn:disabled{opacity:.35}
+
+/* results: does each screener work? */
+.sc-note{max-width:75ch;margin:0 0 14px}.sc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;margin-bottom:16px}.sc-card{padding:16px;display:grid;gap:11px;align-content:start}.sc-card header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.sc-card h2{font-size:16px;margin:0}.sc-card p{margin:0;color:var(--muted);font-size:12px}
+.sc-pill{border-radius:99px;padding:4px 9px;font-size:11px;font-weight:750;border:1px solid var(--line2);color:var(--text)}.sc-edge{background:#0c302a;border-color:#1a6555;color:#5df0b7}.sc-hint{background:#352c16;border-color:#715d26;color:#ffe08a}.sc-avoid{background:#3a1520;border-color:#7d2f42;color:#ffb3c0}
+.sc-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.sc-main strong{font-size:26px;letter-spacing:-.5px}.sc-main strong.positive{color:var(--green)}.sc-main span{color:var(--muted);font-size:12px}.sc-days{width:100%;height:54px;display:block}
+.sc-card dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin:0}.sc-card dl div{display:flex;justify-content:space-between;gap:8px;font-size:12px}.sc-card dt{color:var(--muted)}.sc-card dd{margin:0;font-weight:750;font-variant-numeric:tabular-nums}.sc-card dd.positive{color:var(--green)}
+@media(max-width:700px){.bottomnav button{padding:2px 3px}}

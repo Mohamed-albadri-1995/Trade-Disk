@@ -12,7 +12,7 @@ export async function bars(ticker, day, apiKey, mult = 1) {
   if (!apiKey) throw new Error('no Polygon API key configured');
   const m = Math.max(1, Math.floor(+mult || 1));
   const u = `${BASE}/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/${m}/minute/${day}/${day}?adjusted=true&sort=asc&limit=50000&apiKey=${apiKey}`;
-  const res = await fetch(u);
+  const res = await fetch(u, { signal: AbortSignal.timeout(20000) });
   if (res.status === 429) return { rateLimited: true };
   if (!res.ok) throw new Error(`Polygon ${ticker} ${day}: HTTP ${res.status}`);
   const j = await res.json();

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram } from './lib.js';
+import { parseCsvTrades } from './csv.js';
 import { Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
 
 const CONNECTORS = [
@@ -310,24 +311,6 @@ function DayNoteEditor({ initial, onSave }) {
 }
 
 /* --------------------------------------------------------------------- IMPORT */
-function parseCsvTrades(text) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim());
-  if (lines.length < 2) return [];
-  const head = lines[0].split(',').map(h => h.trim().toLowerCase());
-  const idx = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
-  const col = { symbol: idx('symbol', 'ticker'), side: idx('side', 'direction'), qty: idx('qty', 'quantity', 'shares'), entry: idx('entry', 'entry price', 'avg entry'), exit: idx('exit', 'exit price', 'avg exit'), date: idx('date', 'open date'), fees: idx('fees', 'commission'), stop: idx('stop') };
-  const out = [];
-  for (let i = 1; i < lines.length; i++) {
-    const c = lines[i].split(','); const sym = (c[col.symbol] || '').trim(); if (!sym) continue;
-    const side = (c[col.side] || 'Long').trim().toLowerCase().startsWith('s') ? 'Short' : 'Long';
-    out.push({ symbol: sym, side, assetType: 'stock', qty: Number(c[col.qty]) || 0, entry: Number(c[col.entry]) || 0,
-      exit: col.exit >= 0 && c[col.exit] ? Number(c[col.exit]) : null, date: (c[col.date] || '').trim() || new Date().toISOString().slice(0, 10),
-      fees: col.fees >= 0 && c[col.fees] ? Number(c[col.fees]) : null, stop: col.stop >= 0 && c[col.stop] ? Number(c[col.stop]) : null,
-      setup: null, adherence: 'Unknown', account: 'Manual / CSV' });
-  }
-  return out;
-}
-
 export function Import({ ctx }) {
   const [msg, setMsg] = useState(null);
   const onFile = e => {
@@ -336,7 +319,8 @@ export function Import({ ctx }) {
     r.onload = () => {
       const rows = parseCsvTrades(String(r.result));
       if (!rows.length) { setMsg({ warn: true, text: 'No usable rows. Expected columns include symbol, side, qty, entry, exit, date.' }); return; }
-      ctx.onImport(rows).then(res => setMsg({ text: (res.added || rows.length) + ' trades imported to your workspace.' }));
+      ctx.onImport(rows).then(res => setMsg({ warn: !res.added, text: res.added + ' trades imported.' + (res.duplicates ? ' ' + res.duplicates + ' already in your journal were skipped.' : '')
+        + (res.skipped ? ' ' + res.skipped + ' rows could not be read (first: row ' + res.errors[0].row + ', ' + res.errors[0].error + ').' : '') })).catch(e => setMsg({ warn: true, text: String(e.message || e) }));
     };
     r.readAsText(file); e.target.value = '';
   };
@@ -344,11 +328,11 @@ export function Import({ ctx }) {
     <>
       <Head title="Get your trades in." desc="Upload a CSV or add trades by hand — they save straight to your account. Read-only broker connectors are shown below but aren't live yet."
         actions={<Btn cls="ghost" onClick={() => ctx.onNewTrade()}>＋ Manual entry</Btn>} />
-      <div className="notice"><b>Prototype.</b> Connectors are illustrated, not live — a static page holds no credentials. File upload below imports directly: a CSV with symbol, side, qty, entry, exit, date is parsed and saved. The full column-mapping wizard and flat-to-flat pairing engine come next.</div>
+      <div className="notice"><b>What works today:</b> CSV upload and manual entry. A CSV needs the columns symbol, side, qty, entry, exit and date; trades already in your journal are skipped. Broker connectors are planned and cannot be connected yet.</div>
       <AccountsPanel accounts={ctx.data.accounts} onNav={ctx.onNav} />
       <div className="doors">
-        <div className="door feature"><div className="dk">Door 1</div><h3>Broker connector</h3><p>Connect a read-only broker feed. Trades sync automatically, T+1 — no credential that can place an order.</p><button className="btn">Connect a broker</button></div>
-        <div className="door"><div className="dk">Door 2</div><h3>File upload</h3><p>Drop a CSV or broker export. Map columns once; de-dup and pairing handle the rest.</p><label className="btn ghost" style={{ cursor: 'pointer' }}>Choose a CSV…<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} /></label></div>
+        <div className="door feature"><div className="dk">Door 1</div><h3>Broker connector</h3><p>A read-only broker feed is planned. It is not available yet.</p><button className="btn" disabled>Not available yet</button></div>
+        <div className="door"><div className="dk">Door 2</div><h3>File upload</h3><p>Upload a CSV with one row per trade. Uploading the same file twice adds nothing.</p><label className="btn ghost" style={{ cursor: 'pointer' }}>Choose a CSV…<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} /></label></div>
         <div className="door"><div className="dk">Door 3</div><h3>Manual entry</h3><p>Log a trade by hand with full control over setup, risk and notes.</p><button className="btn ghost" onClick={() => ctx.onNewTrade()}>Add a trade</button></div>
       </div>
       {msg && <div className={'notice ' + (msg.warn ? '' : 'info')}><b>{msg.warn ? 'Nothing imported.' : 'Imported.'}</b> {msg.text}</div>}

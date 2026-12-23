@@ -13,6 +13,7 @@ export const configured = () => !!BASE;
 async function call(path, opts = {}) {
   if (!BASE) throw new Error('qp-compute is not configured (set QP_COMPUTE_URL)');
   const res = await fetch(BASE + path, {
+    signal: AbortSignal.timeout(20000),
     ...opts,
     headers: { ...(opts.headers || {}), 'X-QP-Token': TOKEN },
   });

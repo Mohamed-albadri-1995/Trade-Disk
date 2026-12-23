@@ -59,7 +59,7 @@ export async function scan({ filters = [], anyOf = null, columns, sort, range = 
     markets: ['america'], options: { lang: 'en' }, range, sort, symbols: {},
     ignore_unknown_fields: true,
   };
-  const res = await fetch(URL, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
+  const res = await fetch(URL, { method: 'POST', headers: HEADERS, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`TradingView HTTP ${res.status}`);
   const j = await res.json();
   const raw = j.data || [];
@@ -86,7 +86,7 @@ export async function quote(symbols, columns) {
     columns, markets: ['america'], symbols: { tickers: list },
     options: { lang: 'en' }, range: [0, list.length], ignore_unknown_fields: true,
   };
-  const res = await fetch(URL, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
+  const res = await fetch(URL, { method: 'POST', headers: HEADERS, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`TradingView quote HTTP ${res.status}`);
   const j = await res.json();
   const raw = j.data || [];

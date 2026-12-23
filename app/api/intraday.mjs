@@ -74,9 +74,9 @@ async function loadCache(sb, pairs, interval) {
 // Fetch up to FETCH_BUDGET missing stock-days from Polygon, cache each, stop on a 429.
 async function fillCache(sb, uid, pairs, cache, key, mult, interval) {
   const need = pairs.filter((p) => !cache.has(`${p.day}|${p.ticker}`));
-  let fetched = 0, rateLimited = false;
+  let fetched = 0, tried = 0, rateLimited = false;
   for (const p of need) {
-    if (fetched >= FETCH_BUDGET) break;
+    if (tried++ >= FETCH_BUDGET) break;                // a failed request spends the free-tier budget too
     let r;
     try { r = await fetchBars(p.ticker, p.day, key, mult); }
     catch { continue; }                               // bad ticker/day — skip, try the next

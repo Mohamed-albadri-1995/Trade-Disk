@@ -35,12 +35,10 @@ const ret = (closes, n) => {
 
 // One Yahoo chart with a hard timeout, so one hung symbol can't stall a whole chunk.
 async function closesFor(sym) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 12000);
-  try {
+  try {   // (yahoo.chart carries its own timeout)
     const { bars } = await yahoo.chart(sym.replace(/\./g, '-'), { range: '1y', interval: '1d' });
     return (bars || []).map((b) => b.c).filter((c) => c != null);
-  } catch { return null; } finally { clearTimeout(timer); }
+  } catch { return null; }
 }
 
 // Weighted multi-period return (IBD RS proxy) for every symbol that has enough history.
@@ -111,6 +109,7 @@ export async function buildGroups() {
 // the global row (owner/admin — RLS), rebuild it from the live feed first. The build is
 // ~3s over the S&P 500, so this is synchronous like the market snapshot; any failure
 // falls back to the last good ranking so the panel never breaks.
+let building = null;
 export async function getGroups(sb) {
   // The ranking is one global fact (not per-user), and rebuilding it is ~500 Yahoo
   // calls, so it must be cached for everyone — not only when an owner happens to open
@@ -122,7 +121,8 @@ export async function getGroups(sb) {
   const ageMs = cur?.as_of ? Date.now() - new Date(cur.as_of).getTime() : Infinity;
   if (cur && ageMs < STALE_MS) return cur.snapshot;
   try {
-    const snap = await buildGroups();
+    building ||= buildGroups().finally(() => { building = null; });   // ~500 requests: never run it twice at once
+    const snap = await building;
     const { error } = await db.from('radar_groups').upsert({ id: 1, snapshot: snap, as_of: snap.builtAt });
     if (error) return cur ? cur.snapshot : snap; // couldn't cache → serve what we built/have
     return snap;

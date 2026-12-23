@@ -11,6 +11,7 @@ import { etDay } from './register.mjs';
 import { allRows } from '../lib/pages.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+export const BENCHMARK = 'SPY';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const etDateOf = (tsSec) => new Date(tsSec * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
@@ -27,39 +28,47 @@ export async function computeLabels(sb, uid, day = etDay(), { onlyMissing = fals
     ...await allRows(() => sb.from('radar_snapshot').select('ticker').eq('owner_id', uid).eq('day', day).order('taken_at')),
   ];
   let tickers = [...new Set(seen.map((r) => r.ticker))];
-  if (onlyMissing && tickers.length) {
-    const have = new Set((await allRows(() => sb.from('radar_snapshot_label').select('ticker').eq('owner_id', uid).eq('day', day).order('ticker'))).map((r) => r.ticker));
-    tickers = tickers.filter((t) => !have.has(t));
-  }
   if (!tickers.length) return { ok: true, day, tickers: 0, labeled: 0 };
+  const have = onlyMissing
+    ? new Set((await allRows(() => sb.from('radar_snapshot_label').select('ticker').eq('owner_id', uid).eq('day', day).order('ticker'))).map((r) => r.ticker))
+    : new Set();
+  // SPY is labelled alongside every collection day: the scorecard compares each stock with
+  // what the market did over the same minutes.
+  if (!have.has(BENCHMARK) && !tickers.includes(BENCHMARK)) await labelOne(sb, uid, day, BENCHMARK).catch(() => false);
+  tickers = tickers.filter((t) => !have.has(t));
 
   let labeled = 0;
-  for (let i = 0; i < tickers.length; i += 1) {
-    const t = tickers[i];
-    try {
-      // ~1 month of 5-minute bars covers the day with headroom; filter to the ET day.
-      const { bars } = await yahoo.chart(t, { range: '1mo', interval: '5m' });
-      const dayBars = (bars || []).filter((b) => etDateOf(b.t) === day && b.c != null);
-      if (!dayBars.length) { await sleep(150); continue; }
-      const open = dayBars[0].o, close = dayBars[dayBars.length - 1].c;
-      const high = Math.max(...dayBars.map((b) => b.h)), low = Math.min(...dayBars.map((b) => b.l));
-      chk(await sb.from('radar_snapshot_label').upsert({
-        owner_id: uid, day, ticker: t,
-        open: +open?.toFixed(4) || null, high: +high.toFixed(4), low: +low.toFixed(4), close: +close.toFixed(4),
-        bars: dayBars.map((b) => ({ t: b.t, o: +b.o?.toFixed(4), h: +b.h.toFixed(4), l: +b.l.toFixed(4), c: +b.c.toFixed(4), v: b.v })),
-        computed_at: new Date().toISOString(),
-      }));
-      labeled++;
-    } catch { /* skip a ticker whose bars can't be fetched; it can be back-filled later */ }
+  for (const t of tickers) {
+    try { if (await labelOne(sb, uid, day, t)) labeled++; }
+    catch { /* skip a ticker whose bars can't be fetched; it can be back-filled later */ }
     await sleep(200);
   }
   return { ok: true, day, tickers: tickers.length, labeled };
 }
 
+// Fetch and store one ticker's day. false when Yahoo has no bars for it.
+async function labelOne(sb, uid, day, t) {
+  // A month of 5-minute bars covers a recent day; older days need the 60-day range, which
+  // is as far back as Yahoo keeps them.
+  const age = (Date.now() - Date.parse(day + 'T12:00:00Z')) / 86400e3;
+  const { bars } = await yahoo.chart(t, { range: age > 25 ? '60d' : '1mo', interval: '5m' });
+  const dayBars = (bars || []).filter((b) => etDateOf(b.t) === day && b.c != null);
+  if (!dayBars.length) return false;
+  const n4 = (v) => (Number.isFinite(v) ? +v.toFixed(4) : null);
+  chk(await sb.from('radar_snapshot_label').upsert({
+    owner_id: uid, day, ticker: t,
+    open: n4(dayBars[0].o), close: n4(dayBars.at(-1).c),
+    high: n4(Math.max(...dayBars.map((b) => b.h))), low: n4(Math.min(...dayBars.map((b) => b.l))),
+    bars: dayBars.map((b) => ({ t: b.t, o: n4(b.o), h: n4(b.h), l: n4(b.l), c: n4(b.c), v: b.v })),
+    computed_at: new Date().toISOString(),
+  }, { onConflict: 'owner_id,day,ticker' }));
+  return true;
+}
+
 // Label every past collection day of the last `days` days that still has unlabelled
-// stocks (Yahoo keeps 5-minute bars for about a month). Today is left to the after-close
+// stocks (Yahoo keeps 5-minute bars for 60 days). Today is left to the after-close
 // run. Returns one line per day it worked on.
-export async function backfillLabels(sb, uid, { days = 25, today = etDay() } = {}) {
+export async function backfillLabels(sb, uid, { days = 58, today = etDay() } = {}) {
   const since = new Date(Date.parse(today + 'T12:00:00Z') - days * 86400e3).toISOString().slice(0, 10);
   const rows = await allRows(() => sb.from('radar_register').select('day').eq('owner_id', uid).gte('day', since).order('day'));
   const out = [];

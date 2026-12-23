@@ -6,7 +6,7 @@ const px = (v, lt = 2) => '$' + fmt(v, v < 10 ? 4 : lt);
 /* ---------------------------------------------------- trade detail (view + edit) */
 export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
   const [tab, setTab] = useState('Overview');
-  const [f, setF] = useState({ setup: t.setup, adherence: t.adherence || 'Unknown', emotions: t.emotions || 'Focused', stop: t.stop ?? '', target: t.target ?? '', fees: t.fees ?? 0, notes: t.notes || '' });
+  const [f, setF] = useState({ setup: t.setup, adherence: t.adherence || 'Unknown', emotions: t.emotions || 'Focused', stop: t.stop ?? '', target: t.target ?? '', fees: t.fees ?? 0, notes: t.notes || '', exit: t.exit ?? '' });
   const open = t.status === 'Open';
   const set = (k, v) => setF(s => ({ ...s, [k]: v }));
 
@@ -25,7 +25,7 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
         </div>
         <div className="detailstats">
           <div className="detailstat"><small>Gross P&L</small><b className={t.gross >= 0 ? 'positive' : 'negative'}>{open ? '—' : money(t.gross)}</b></div>
-          <div className="detailstat"><small>Realized R</small><b>{t.r === null ? 'Needs stop' : fmt(t.r, 2) + 'R'}</b></div>
+          <div className="detailstat"><small>Realized R</small><b>{t.r == null ? (open ? '—' : 'Needs stop') : fmt(t.r, 2) + 'R'}</b></div>
           <div className="detailstat"><small>Initial risk</small><b>{t.initialRisk ? money(t.initialRisk) : '—'}</b></div>
           <div className="detailstat"><small>Quantity</small><b>{fmt(t.qty, t.qty < 10 ? 3 : 0)}{t.mult > 1 ? ' × ' + t.mult : ''}</b></div>
           <div className="detailstat"><small>Entry avg</small><b>{px(t.entry)}</b></div>
@@ -49,10 +49,11 @@ export function TradeDetailModal({ trade: t, setups, onClose, onSave }) {
             <div className="notice" style={{ marginTop: 14 }}><b>Provenance:</b> source — {t.source || 'manual'}. The 📈 chart opens TradeLab's qp chart for this symbol. An entry-time snapshot and MAE/MFE need verified intraday bars and aren't captured yet — they show as unknown, never inferred.</div>
           </>)}
           {tab === 'Edit' && (<>
-            <p className="stat-f">Setup, stop, target, fees and notes are editable on the page.</p>
+            <p className="stat-f">{open ? 'To close this trade, enter its exit price and save.' : 'Clear the exit price to re-open the trade.'}</p>
             <div className="formgrid" style={{ marginTop: 10 }}>
               <div className="field"><label>Setup</label><select value={f.setup} onChange={e => set('setup', e.target.value)}>{setups.map(s => <option key={s}>{s}</option>)}</select></div>
               <div className="field"><label>Rule adherence</label><select value={f.adherence} onChange={e => set('adherence', e.target.value)}>{['Good', 'Average', 'Poor', 'Unknown'].map(x => <option key={x}>{x}</option>)}</select></div>
+              <div className="field"><label>Exit price <span className="muted">(blank = open)</span></label><input type="number" step="any" min="0" value={f.exit} onChange={e => set('exit', e.target.value)} /></div>
               <div className="field"><label>Stop</label><input type="number" step=".0001" value={f.stop} onChange={e => set('stop', e.target.value)} /></div>
               <div className="field"><label>Target</label><input type="number" step=".0001" value={f.target} onChange={e => set('target', e.target.value)} /></div>
               <div className="field"><label>Fees</label><input type="number" step=".01" value={f.fees} onChange={e => set('fees', e.target.value)} /></div>

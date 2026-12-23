@@ -175,7 +175,8 @@ test('labels: stores the day’s open/high/low/close and bar path, only for that
   const db = fakeDb({ radar_snapshot: [{ owner_id: 'u1', day: '2026-01-05', ticker: 'AAA' }, { owner_id: 'u1', day: '2026-01-05', ticker: 'AAA' }, { owner_id: 'u2', day: '2026-01-05', ticker: 'ZZZ' }] });
   const r = await computeLabels(db, 'u1', '2026-01-05');
   assert.deepEqual(r, { ok: true, day: '2026-01-05', tickers: 1, labeled: 1 });
-  const l = db.tables.radar_snapshot_label[0];
+  const l = db.tables.radar_snapshot_label.find((x) => x.ticker === 'AAA');
+  assert.ok(db.tables.radar_snapshot_label.some((x) => x.ticker === 'SPY'), 'the benchmark is stored too, but not counted as a stock');
   assert.deepEqual([l.ticker, l.open, l.high, l.low, l.close, l.bars.length], ['AAA', 10, 12, 8, 10.5, 2]);
   assert.deepEqual(await computeLabels(fakeDb(), 'u1', '2026-01-05'), { ok: true, day: '2026-01-05', tickers: 0, labeled: 0 });
 });
@@ -260,6 +261,6 @@ test('labels back-fill: labels only the missing stocks of past days, never today
   });
   const out = await backfillLabels(db, 'u1', { today: '2026-11-14' });
   assert.deepEqual(out.map((r) => [r.day, r.tickers, r.labeled]), [['2026-11-02', 1, 1], ['2026-11-03', 1, 1]]);
-  assert.deepEqual(db.tables.radar_snapshot_label.map((l) => l.ticker).sort(), ['A', 'B', 'C']);
+  assert.deepEqual(db.tables.radar_snapshot_label.map((l) => `${l.day} ${l.ticker}`).sort(), ['2026-11-02 A', '2026-11-02 B', '2026-11-02 SPY', '2026-11-03 C', '2026-11-03 SPY']);
   assert.equal(db.tables.radar_snapshot_label.find((l) => l.ticker === 'A').high, 1, 'an existing label is left alone');
 });

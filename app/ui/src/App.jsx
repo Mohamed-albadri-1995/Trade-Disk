@@ -134,7 +134,7 @@ export default function App() {
         <Screen ctx={ctx} />
       </Shell>
       {newTradeOpen && <NewTradeModal setups={data.setups} onClose={() => setNewTradeOpen(false)} onAdd={input => api.addTrade(input).then(() => { reload(); setNewTradeOpen(false); })} />}
-      {detailTrade && <TradeDetailModal trade={detailTrade} setups={data.setups} onClose={() => setDetailTrade(null)} onSave={(id, patch) => api.updateTrade(id, patch).then(() => { reload(); setDetailTrade(null); })} />}
+      {detailTrade && <TradeDetailModal trade={detailTrade} setups={data.setups} onClose={() => setDetailTrade(null)} onSave={(id, patch) => api.updateTrade(id, patch).then(() => { reload(); setDetailTrade(null); }).catch(e => window.alert('Not saved: ' + (e.message || e)))} />}
     </>
   );
 }
