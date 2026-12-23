@@ -42,3 +42,28 @@ export function plain(v, key, inside) {
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return show(v, 'day');
   return show(v);
 }
+
+// ── the grid ──
+const INSIDE = { macd: 'MACD', stoch: 'Stochastic', support: 'Support', resistance: 'Resistance', rangePosPct: 'Place in range', news: 'News', C: 'C', A: 'A', N: 'N', S: 'S', L: 'L', I: 'I', M: 'M', market: 'Market', headline: 'Result', regime: 'Market', breadth: 'Breadth', model: 'Model', risk: 'Risk', holding: 'Holding', equity: 'Money', ratios: 'Ratios' };
+const COLS = { ema9: '9-day average', ema13: '13-day average', ema20: '20-day average', ema50: '50-day average', sma5: '5-day average', sma200: '200-day average', high52: '52-week high', low52: '52-week low', pe: 'P/E', ps: 'P/S', peg: 'PEG', ev: 'Enterprise value', roe: 'Return on equity %', epsTtm: 'EPS, 12 months', epsYoyPct: 'EPS vs year before %', distFromHighPct: 'From 52-week high %', mom3mPct: '3-month change %', mom6mPct: '6-month change %', roc20Pct: '20-day change %', adrPct20: 'Average daily range %', qty: 'Quantity', firstSeenEt: 'First seen (text)', lastLiveEt: 'Last seen (text)', n: 'Prices', interval: 'Minutes' };
+// a column id ('analysis->technical->macd->line') → the words above it
+export function columnName(id, table = '') {
+  const p = id.split('->'), last = p.at(-1);
+  if (p[0] === 'card' && p.length === 2) return last === 'n' ? 'Company' : COLS[last] || nameOf(last, 'card');
+  if (table === 'trade' && last === 'r') return 'R (profit ÷ risk)';
+  if (table === 'polygon_bars' && last === 'bars') return 'Prices (list)';
+  if (p.length === 1) return last === 'n' && table !== 'polygon_bars' ? 'Number' : COLS[last] || nameOf(last);
+  const parent = p.length > 2 ? INSIDE[p.at(-2)] : '';
+  const own = COLS[last] || nameOf(last);
+  return parent ? `${parent}: ${own}` : own;
+}
+// decoration and second copies of another column: off until switched on
+export const quiet = (id) => ['card->t', 'card->mark', 'card->color', 'card->live', 'card->firstSeen', 'card->lastLive', 'card->firstSeenEt', 'card->lastLiveEt', 'sort', 'analysis->overview->mom3mPct', 'analysis->canslim->mom3mPct', 'analysis->overview->rsPercentile'].includes(id);
+// a value exactly as stored; only dates, yes/no and blanks are put in words
+export function cell(v, type) {
+  if (v == null || v === '') return '';
+  if (type === 'time') { const d = new Date(v); return d.toLocaleDateString('en-CA', { timeZone: NY }) + ' ' + d.toLocaleTimeString('en-GB', { timeZone: NY, hour: '2-digit', minute: '2-digit' }); }
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (typeof v === 'number') return v.toLocaleString('en-US', { maximumFractionDigits: 10 });
+  return String(v);
+}

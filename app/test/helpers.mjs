@@ -11,11 +11,13 @@ export function fakeDb(tables = {}) {
     const api = {
       select() { return api; },
       eq(col, val) { q.filters.push([col, val]); return api; },
+      filter(col, op, val) { q.filters.push([col, val, op]); return api; },
+      not(col) { q.filters.push([col, null, 'notnull']); return api; },
       ilike(col, pat) { q.filters.push([col, pat.replace(/%/g, '').toLowerCase(), 'ilike']); return api; },
       like(col, pat) { q.filters.push([col, pat.replace(/%$/, ''), 'like']); return api; },
       single() { q.one = true; return api; },
       gte(col, val) { q.filters.push([col, val, 'gte']); return api; },
-      order() { return api; },
+      order(col, { ascending = true } = {}) { q.sorts = [...(q.sorts || []), [col, ascending]]; return api; },
       limit(n) { q.lim = n; return api; },
       range(a, b) { q.rng = [a, b]; return api; },
       insert(rows) { q.op = 'insert'; q.rows = [].concat(rows); return api; },
@@ -24,7 +26,11 @@ export function fakeDb(tables = {}) {
       update(patch) { q.op = 'update'; q.patch = patch; return api; },
       then(resolve, reject) { return Promise.resolve(run()).then((r) => (q.one && r.data ? { ...r, data: r.data[0] } : r)).then(resolve, reject); },
     };
-    const match = (r) => q.filters.every(([c, v, op]) => (op === 'gte' ? r[c] >= v : op === 'ilike' ? String(r[c]).toLowerCase().includes(v) : op === 'like' ? String(r[c]).startsWith(v) : r[c] === v));
+    const get = (r, c) => { const v = String(c).split(/->>?/).reduce((x, k) => x?.[k], r); return v === undefined ? null : v; };
+    const num = (x) => (x !== '' && x != null && Number.isFinite(+x) ? +x : x);
+    const tests = { gte: (a, v) => a != null && num(a) >= num(v), lte: (a, v) => a != null && num(a) <= num(v), lt: (a, v) => a != null && num(a) < num(v), eq: (a, v) => String(a) === String(v), is: (a) => a == null, notnull: (a) => a != null,
+      ilike: (a, v) => a != null && String(a).toLowerCase().includes(v), like: (a, v) => String(a).startsWith(v) };
+    const match = (r) => q.filters.every(([c, v, op]) => (op ? tests[op](get(r, c), v) : r[c] === v));
     function run() {
       db.log.push({ table: name, op: q.op, filters: q.filters.map((f) => f[0]) });
       const t = tables[name];
@@ -40,9 +46,11 @@ export function fakeDb(tables = {}) {
       if (q.op === 'update') { for (const r of t) if (match(r)) Object.assign(r, q.patch); return { data: t.filter(match), error: null }; }
       if (q.op === 'delete') { tables[name] = t.filter((r) => !match(r)); return { data: null, error: null }; }
       let out = t.filter(match);
+      const total = out.length;
+      if (q.sorts) out = [...out].sort((a, b) => { for (const [c, asc] of q.sorts) { const x = get(a, c), y = get(b, c); if (x === y) continue; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : 1) * (asc ? 1 : -1); } return 0; });
       if (q.rng) out = out.slice(q.rng[0], q.rng[1] + 1);
       if (q.lim != null) out = out.slice(0, q.lim);
-      return { data: out, error: null, count: out.length };
+      return { data: out, error: null, count: total };
     }
     return api;
   };

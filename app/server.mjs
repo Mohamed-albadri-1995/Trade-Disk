@@ -178,7 +178,7 @@ async function api(req, res, url) {
         if (m === 'GET' && sub === 'rows' && seg[3]) return json(res, await data.rows(sb, decodeURIComponent(seg[3]), Object.fromEntries(url.searchParams)));
         if (m === 'GET' && sub === 'stock') return json(res, await data.stock(sb, Object.fromEntries(url.searchParams)));
         if (m === 'GET' && sub === 'record' && seg[3]) return json(res, await data.record(sb, decodeURIComponent(seg[3]), url.searchParams.get('key')));
-        if (m === 'GET' && sub === 'export' && seg[3]) return json(res, await data.exportTable(sb, decodeURIComponent(seg[3]), url.searchParams.get('format') || 'csv', { q: url.searchParams.get('q'), day: url.searchParams.get('day'), screener: url.searchParams.get('screener') }));
+        if (m === 'GET' && sub === 'export' && seg[3]) return json(res, await data.exportTable(sb, decodeURIComponent(seg[3]), url.searchParams.get('format') || 'csv', Object.fromEntries(url.searchParams)));
       } catch (e) {
         return json(res, { error: String(e && e.message || e) }, 400);
       }
