@@ -19,7 +19,7 @@ Protection tests and the calculation engine. No screen, no live data and no data
 | Backup → restore into an empty database: every record identical. Damaged files are refused; nothing is overwritten | Pass on test data |
 | Clock changes: entry, scheduler, Radar's session check, Research clock | Pass |
 
-These run on a real Postgres 16. The live one is version 17.
+These run on a real Postgres: version 16 here and 18 on GitHub. The live one is version 17.
 
 Found on the way:
 

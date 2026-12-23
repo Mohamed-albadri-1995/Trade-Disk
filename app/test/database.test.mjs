@@ -26,10 +26,11 @@ before(() => { if (skip) return; pg = startPostgres(); pg.build('a'); pg.sql(`in
   for (const t of [...shared, 'app_secret']) pg.sql(row(t, A, 1), 'a'); });
 after(() => pg?.stop());
 
+// (contype n: from version 18 Postgres also lists each "not null" here; the columns above compare those)
 test('database: the repository rebuilds the same tables, constraints and access rules as the live one', { skip }, () => {
   const got = JSON.parse(pg.sql(`select json_build_object(
     'columns',(select json_object_agg(t,c) from (select c.relname t, string_agg(a.attname||' '||format_type(a.atttypid,a.atttypmod)||case when a.attnotnull then ' not null' else '' end||coalesce(' default '||pg_get_expr(d.adbin,d.adrelid),''),', ' order by a.attname) c from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.attisdropped left join pg_attrdef d on d.adrelid=c.oid and d.adnum=a.attnum where nspname='public' and relkind='r' group by 1) q),
-    'constraints',(select json_agg(conrelid::regclass||': '||pg_get_constraintdef(oid)) from pg_constraint where connamespace='public'::regnamespace),
+    'constraints',(select json_agg(conrelid::regclass||': '||pg_get_constraintdef(oid)) from pg_constraint where connamespace='public'::regnamespace and contype<>'n'),
     'policies',(select json_agg(tablename||' | '||policyname||' | '||cmd||' | '||array_to_string(roles,',')) from pg_policies where schemaname='public'),
     'rules',(select json_agg(tablename||' '||cmd||' '||coalesce(qual,'')||' / '||coalesce(with_check,'')) from pg_policies where schemaname='public'),
     'open',(select json_agg(relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where nspname='public' and relkind='r' and not relrowsecurity))`, 'a'));
