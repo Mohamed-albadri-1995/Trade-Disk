@@ -41,6 +41,7 @@ const SPEC = {
     cols: ['ticker|Stock', 'screen|Screener|screener', 'day|Day|day', 'first_seen|First seen|time'] },
   radar_history_outcome: { group: 'Old desk (before 20 October)', label: 'Day results', about: 'How far each of those stocks moved, measured in normal daily ranges.', key: ['src', 'day', 'ticker', 'variant'], find: 'ticker', day: 'day', order: [['day', false], ['ticker', true]],
     cols: ['ticker|Stock', 'day|Day|day', 'entry_price|Entry|money', 'up_r|Best move up|times', 'down_r|Worst move down|times', 'hh|Highest|money', 'll|Lowest|money'] },
+  radar_capture_failure: { group: 'What happened next', label: 'Missing data', about: 'Stocks whose analysis or day result could not be saved, and why.', key: ['day', 'ticker', 'kind'], find: 'ticker', day: 'day', order: [['failed_at', false]], cols: ['ticker|Stock', 'day|Day|day', 'kind|What is missing', 'reason|Reason', 'detail|Detail', 'failed_at|Last tried|datetime'] },
   polygon_bars: { group: 'What happened next', label: 'Minute prices', about: 'The 1, 5 and 15-minute prices kept for charts you opened.', key: ['ticker', 'day', 'interval'], find: 'ticker', day: 'day', order: [['fetched_at', false]], max: 500, cols: ['ticker|Stock', 'day|Day|day', 'interval|Minutes', 'n|Prices|num', 'fetched_at|Saved|datetime'] },
   radar_screen_catalog: { group: 'Old desk (before 20 October)', label: 'Screener list', about: 'The screeners the old desk ran.', key: ['screen'], find: 'name', order: [['members', false]], cols: ['screen|Screener|screener', 'first_day|First day|day', 'last_day|Last day|day', 'days|Days|num'] },
 };
@@ -48,7 +49,7 @@ const SPEC = {
 const MAX_EXPORT = 50000;
 const int = (n, d, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+n || d)));
 const specOf = (table) => { const s = Object.hasOwn(SPEC, table) ? SPEC[table] : null; if (!s) throw new Error('unknown table'); return s; };
-const TIMES = new Set(['first_seen', 'last_live', 'taken_at', 'updated_at', 'created_at', 'computed_at', 'added_at', 'fetched_at']);
+const TIMES = new Set(['first_seen', 'last_live', 'taken_at', 'updated_at', 'created_at', 'computed_at', 'added_at', 'fetched_at', 'failed_at']);
 const DAYS = new Set(['day', 'date', 'first_day', 'last_day']);
 // a column id is a database column, or a path inside a JSON column: 'card->p'
 const okId = (id) => typeof id === 'string' && id !== 'owner_id' && /^[a-z][a-z0-9_]*(->[A-Za-z0-9_]+){0,4}$/.test(id);

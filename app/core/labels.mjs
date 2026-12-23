@@ -8,6 +8,7 @@
 
 import * as yahoo from '../providers/yahoo.mjs';
 import { etDay } from './register.mjs';
+import { failureLog } from './failures.mjs';
 import { allRows } from '../lib/pages.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -38,9 +39,11 @@ export async function computeLabels(sb, uid, day = etDay(), { onlyMissing = fals
   tickers = tickers.filter((t) => !have.has(t));
 
   let labeled = 0;
+  const log = await failureLog(sb, uid, day, 'result');
   for (const t of tickers) {
-    try { if (await labelOne(sb, uid, day, t)) labeled++; }
-    catch { /* skip a ticker whose bars can't be fetched; it can be back-filled later */ }
+    // a stock whose prices can't be fetched is noted, and tried again by the back-fill
+    try { if (await labelOne(sb, uid, day, t)) { labeled++; await log.worked(t); } else await log.failed(t, 'Yahoo has no prices for this day'); }
+    catch (e) { await log.failed(t, e); }
     await sleep(200);
   }
   return { ok: true, day, tickers: tickers.length, labeled };

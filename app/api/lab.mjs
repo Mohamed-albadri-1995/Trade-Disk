@@ -10,7 +10,9 @@ import { simulate, validateStrategy, FILLS, primKey } from '../core/lab/evaluate
 import { qpPrims } from '../core/lab/qpprims.mjs';
 import { runBacktest } from '../core/lab/backtest.mjs';
 import { screenReplay } from '../core/replay.mjs';
+import { allRows } from '../lib/pages.mjs';
 import { renameCatalog } from '../core/screenNames.mjs';
+import { takePart } from '../core/sample.mjs';
 import { TEMPLATES } from '../core/lab/templates.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -124,39 +126,42 @@ export async function deleteStrategy(sb, id) {
 // ── backtests (per account) ──
 const MAX_SYMBOLS = 60;
 
+// → { symbols, foundAt? }. For a screener, foundAt says when it first found each stock in the
+// period: the test may not trade a stock before that, or it would use future knowledge.
 async function resolveUniverse(sb, universe) {
   if (universe?.kind === 'shortlist') {
     const rows = chk(await sb.from('radar_shortlist').select('ticker').order('added_at'));
-    return rows.map((r) => r.ticker);
+    return { symbols: rows.map((r) => r.ticker) };
   }
   if (universe?.kind === 'screener') {
     const screen = String(universe.screen || '').trim();
     if (!screen) throw new Error('pick a screen');
-    const rows = [];
-    for (let from = 0; ; from += 1000) {
-      let q = sb.from('radar_history').select('ticker').eq('screen', screen);
+    const rows = await allRows(() => {
+      let q = sb.from('radar_history').select('ticker,day,first_seen_min').eq('screen', screen);
       if (universe.start) q = q.gte('day', universe.start);
       if (universe.end) q = q.lte('day', universe.end);
-      const { data, error } = await q.range(from, from + 999);
-      if (error) throw new Error('radar_history: ' + error.message);
-      rows.push(...(data || []));
-      if (!data || data.length < 1000) break;
-    }
-    return [...new Set(rows.map((r) => r.ticker))];   // distinct tickers the screen surfaced
+      return q.order('day').order('ticker');
+    });
+    const foundAt = {};
+    for (const r of rows) foundAt[r.ticker] ||= { day: r.day, min: r.first_seen_min };
+    return { symbols: Object.keys(foundAt), foundAt };
   }
-  return (universe?.symbols || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+  return { symbols: [...new Set((universe?.symbols || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean))] };
 }
 
-export async function runBacktestApi(sb, uid, spec) {
-  const symbols = (await resolveUniverse(sb, spec.universe)).slice(0, MAX_SYMBOLS);
+export async function runBacktestApi(sb, uid, spec, deps = {}) {
+  const uni = await resolveUniverse(sb, spec.universe);
+  const pick = takePart(uni.symbols, (s) => s, MAX_SYMBOLS, spec.part), symbols = pick.items;
   if (!symbols.length) throw new Error('the universe is empty — add symbols or save a shortlist in Radar first');
   const v = validateStrategy(spec.strategy);
   if (!v.ok) throw new Error('invalid strategy: ' + v.errors.join('; '));
   const id = 'bt-' + Date.now().toString(36);
-  const runSpec = { ...spec, universe: { kind: spec.universe?.kind || 'symbols', symbols } };
+  const foundAt = uni.foundAt && Object.fromEntries(symbols.map((s) => [s, uni.foundAt[s]]));
+  const runSpec = { ...spec, universe: { kind: spec.universe?.kind || 'symbols', ...(spec.universe?.screen ? { screen: spec.universe.screen } : {}), symbols, ...(foundAt ? { foundAt } : {}) } };
   let out;
   try {
-    out = await runBacktest(runSpec, {});
+    out = await runBacktest(runSpec, deps);
+    Object.assign(out.report.coverage, { found: pick.total, part: pick.part, parts: pick.parts, pointInTime: !!foundAt });
   } catch (e) {
     chk(await sb.from('lab_backtest').insert({ owner_id: uid, id, name: spec.name || spec.strategy?.name || 'Backtest', status: 'error', spec: runSpec, error: String(e.message || e) }));
     throw e;

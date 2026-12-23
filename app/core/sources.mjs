@@ -7,6 +7,14 @@
 // The config is global/operator state in Supabase (source_group + app_setting),
 // read by any signed-in user and written only by an owner/admin (enforced by RLS).
 // Every function takes a per-request Supabase client `sb`.
+//
+// Provider keys are NOT part of that config: source_group is readable by every signed-in
+// user, so a key goes to app_secret ('provider:<id>'), which only the server can read. The
+// table's old `keys` column is left empty.
+
+import { admin } from '../lib/supabase.mjs';
+import { callerProfile } from './polygonKey.mjs';
+
 
 // Provider shorthands. commercialOk = may be used in a sold product. Government
 // sources (EDGAR/FRED) are free AND redistributable; free personal-use feeds
@@ -75,17 +83,21 @@ async function rowFor(sb, id) {
 
 // The full config: the run mode and, per group, its providers (with status), the
 // active selection, and whether the current mode blocks it.
-export async function config(sb) {
+async function savedKeys(adminClient) {
+  if (!adminClient) return new Set();
+  return new Set(chk(await adminClient.from('app_secret').select('key,value').like('key', 'provider:%')).filter((r) => r.value).map((r) => r.key.slice(9)));
+}
+export async function config(sb, { adminClient = admin } = {}) {
+  const have = await savedKeys(adminClient);
   const mode = await getMode(sb);
   const rows = chk(await sb.from('source_group').select('*'));
   const byRow = Object.fromEntries(rows.map((r) => [r.id, r]));
   const groups = GROUPS.map((g) => {
     const r = byRow[g.id] || { mode: g.defaultMode, active: ['demo'], keys: {} };
     const active = Array.isArray(r.active) ? r.active : ['demo'];
-    const keys = r.keys || {};
     const providers = g.providers.map((p) => ({
       id: p.id, name: p.name, tier: p.tier, commercialOk: p.commercialOk, needsKey: p.needsKey,
-      hasKey: !!keys[p.id], active: active.includes(p.id),
+      hasKey: have.has(p.id), active: active.includes(p.id),
       usableNow: mode === 'commercial' ? p.commercialOk : true,
     }));
     const blocked = mode === 'commercial' && active.some((id) => !prov(g, id)?.commercialOk);
@@ -100,13 +112,12 @@ export async function activeFor(sb, groupId) {
   if (!g) return [];
   const mode = await getMode(sb);
   const r = await rowFor(sb, groupId);
-  const keys = r.keys || {};
   const active = Array.isArray(r.active) ? r.active : ['demo'];
   return active.map((id) => {
     const p = prov(g, id);
     if (!p) return { id, missing: true, usable: false };
-    return { id, tier: p.tier, needsKey: p.needsKey, hasKey: !!keys[id], commercialOk: p.commercialOk,
-      usable: mode === 'commercial' ? p.commercialOk : true, key: keys[id] || null };
+    return { id, tier: p.tier, needsKey: p.needsKey, commercialOk: p.commercialOk,
+      usable: mode === 'commercial' ? p.commercialOk : true };
   });
 }
 
@@ -121,18 +132,18 @@ export async function setGroup(sb, groupId, { mode, active }) {
     if (!p) throw new Error(`provider ${id} is not available for ${groupId}`);
     if (appMode === 'commercial' && !p.commercialOk) throw new Error(`${p.name} is not licensed for commercial use — pick a licensed provider`);
   }
-  const r = await rowFor(sb, groupId);
-  chk(await sb.from('source_group').upsert({ id: groupId, mode: mode === 'merge' ? 'merge' : 'prime', active: ids, keys: r.keys || {} }, { onConflict: 'id' }));
+  chk(await sb.from('source_group').upsert({ id: groupId, mode: mode === 'merge' ? 'merge' : 'prime', active: ids, keys: {} }, { onConflict: 'id' }));
   return config(sb);
 }
 
-export async function setKey(sb, groupId, providerId, key) {
+export async function setKey(sb, groupId, providerId, key, { adminClient = admin } = {}) {
   const g = byId[groupId];
   if (!g) throw new Error('unknown group ' + groupId);
   if (!prov(g, providerId)) throw new Error(`provider ${providerId} is not available for ${groupId}`);
-  const r = await rowFor(sb, groupId);
-  const keys = r.keys || {};
-  if (key) keys[providerId] = key; else delete keys[providerId];
-  chk(await sb.from('source_group').upsert({ id: groupId, mode: r.mode, active: Array.isArray(r.active) ? r.active : ['demo'], keys }, { onConflict: 'id' }));
-  return { ok: true, groupId, providerId, hasKey: !!key };
+  if (!['owner', 'admin'].includes((await callerProfile(sb)).role)) throw new Error('only an owner or admin can change a provider key');
+  if (!adminClient) throw new Error('This server has no private storage. Set SUPABASE_SERVICE_ROLE_KEY on the server.');
+  const v = String(key || '').trim(), name = 'provider:' + providerId;
+  if (v) chk(await adminClient.from('app_secret').upsert({ key: name, value: v, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+  else chk(await adminClient.from('app_secret').delete().eq('key', name));
+  return { ok: true, groupId, providerId, hasKey: !!v };
 }

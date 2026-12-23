@@ -229,6 +229,9 @@ export function simulate(bars, strat, opts = {}) {
     if (fill === 'close' || fill === 'live') { entryBar = i; entryFill = bars[i].c; levelRef = bars[i].c; }
     else { if (i + 1 >= n) break; entryBar = i + 1; entryFill = bars[i + 1].o; levelRef = fill === 'desk' ? bars[i].c : bars[i + 1].o; }
     if (!isNum(entryFill) || !isNum(levelRef)) continue;
+    // not allowed yet (a stock its screener had not found): no position, so nothing that
+    // could block a later, allowed entry
+    if (opts.canEnter && !opts.canEnter(entryBar, i)) continue;
 
     const atrD = atr14[i];
     // stop

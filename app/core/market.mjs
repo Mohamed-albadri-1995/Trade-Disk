@@ -8,6 +8,7 @@
 // the research engine (a whole-market classification), so the snapshot marks it
 // pending rather than inventing numbers.
 
+import { closeMinute, marketOpenDay, parts } from './calendar.mjs';
 import * as yahoo from '../providers/yahoo.mjs';
 import { ema } from '../providers/compute.mjs';
 
@@ -19,8 +20,7 @@ const etMinute = (ms) => {
   const [h, m] = new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).split(':').map(Number);
   return (h % 24) * 60 + m;
 };
-const etWeekday = (ms) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' });
-export const sessionOpen = (ms = Date.now()) => !['Sat', 'Sun'].includes(etWeekday(ms)) && etMinute(ms) >= 570 && etMinute(ms) < 960;
+export const sessionOpen = (ms = Date.now()) => marketOpenDay(parts('America/New_York', new Date(ms))) && etMinute(ms) >= 570 && etMinute(ms) < closeMinute(etDay(ms));
 export const staleMs = (ms = Date.now()) => (sessionOpen(ms) ? STALE_OPEN_MS : STALE_CLOSED_MS);
 
 const INDEXES = [
@@ -104,7 +104,7 @@ const cls = (v, invert = false) => ((invert ? -v : v) > 0.0001 ? 'positive' : (i
 // session the Market tab shows today, not yesterday.
 function completed(bars, nowMs = Date.now()) {
   const last = bars[bars.length - 1];
-  return last && etDay(last.t * 1000) === etDay(nowMs) && etMinute(nowMs) < 960 ? bars.slice(0, -1) : bars;
+  return last && etDay(last.t * 1000) === etDay(nowMs) && etMinute(nowMs) < closeMinute(etDay(nowMs)) ? bars.slice(0, -1) : bars;
 }
 
 // ── the builder ──

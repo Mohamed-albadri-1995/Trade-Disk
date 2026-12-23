@@ -17,6 +17,8 @@ export function fakeDb(tables = {}) {
       like(col, pat) { q.filters.push([col, pat.replace(/%$/, ''), 'like']); return api; },
       single() { q.one = true; return api; },
       gte(col, val) { q.filters.push([col, val, 'gte']); return api; },
+      in(col, vals) { q.filters.push([col, vals, 'in']); return api; },
+      lte(col, val) { q.filters.push([col, val, 'lte']); return api; },
       order(col, { ascending = true } = {}) { q.sorts = [...(q.sorts || []), [col, ascending]]; return api; },
       limit(n) { q.lim = n; return api; },
       range(a, b) { q.rng = [a, b]; return api; },
@@ -28,7 +30,7 @@ export function fakeDb(tables = {}) {
     };
     const get = (r, c) => { const v = String(c).split(/->>?/).reduce((x, k) => x?.[k], r); return v === undefined ? null : v; };
     const num = (x) => (x !== '' && x != null && Number.isFinite(+x) ? +x : x);
-    const tests = { gte: (a, v) => a != null && num(a) >= num(v), lte: (a, v) => a != null && num(a) <= num(v), lt: (a, v) => a != null && num(a) < num(v), eq: (a, v) => String(a) === String(v), is: (a) => a == null, notnull: (a) => a != null,
+    const tests = { in: (a, v) => v.includes(a), gte: (a, v) => a != null && num(a) >= num(v), lte: (a, v) => a != null && num(a) <= num(v), lt: (a, v) => a != null && num(a) < num(v), eq: (a, v) => String(a) === String(v), is: (a) => a == null, notnull: (a) => a != null,
       ilike: (a, v) => a != null && String(a).toLowerCase().includes(v), like: (a, v) => String(a).startsWith(v) };
     const match = (r) => q.filters.every(([c, v, op]) => (op ? tests[op](get(r, c), v) : r[c] === v));
     function run() {

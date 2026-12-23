@@ -13,6 +13,16 @@ const TFS = [{ id: 'daily', label: 'Daily' }, { id: '1', label: '1-min' }, { id:
 const FILLS_D = [{ id: 'desk', label: 'desk (honest)' }, { id: 'close', label: 'close' }, { id: 'next_open', label: 'next open' }, { id: 'live', label: 'live' }];
 const FILLS_I = [{ id: 'next_open', label: 'next bar open' }, { id: 'close', label: 'bar close' }, { id: 'desk', label: 'desk' }];
 
+// A universe too big for one run is tested part by part; say so, and offer the next part.
+function Parts({ c, total, what, onPart }) {
+  if (!(c?.parts > 1)) return null;
+  return (
+    <div className="warn">This is part <b>{c.part}</b> of <b>{c.parts}</b> ({total} {what} in all, mixed so each part covers the whole period). Run every part before you trust the result.
+      {onPart && <div className="ranges" style={{ marginTop: 8, flexWrap: 'wrap' }}>{Array.from({ length: c.parts }, (_, i) => i + 1).map((n) => <button key={n} className={cls('range', n === c.part && 'on')} onClick={() => onPart(n)}>Part {n}</button>)}</div>}
+    </div>
+  );
+}
+
 // ───────────────────────── daily report ─────────────────────────
 function EquityCurve({ curve, money: isMoney }) {
   const wrap = useRef(null), cv = useRef(null); const [w, setW] = useState(600);
@@ -36,7 +46,7 @@ function EquityCurve({ curve, money: isMoney }) {
 }
 const Tile = ({ label, value, cls: c, hint }) => <div className="tile" title={hint || ''}><small>{label}</small><b className={c}>{value}</b></div>;
 
-function DailyReport({ rep }) {
+function DailyReport({ rep, onPart }) {
   if (!rep) return null;
   const h = rep.headline, m = rep.money, isM = m === '$';
   const fv = (x) => (isM ? money(x) : pct(x));
@@ -74,7 +84,8 @@ function DailyReport({ rep }) {
         </div>
       </div>
       {rep.warnings?.length > 0 && <div className="warn">{rep.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
-      <div className="muted small cov">Coverage: {rep.coverage.withBars}/{rep.coverage.requested} symbols had data{rep.coverage.empty.length ? ` · no bars: ${rep.coverage.empty.join(', ')}` : ''}</div>
+      <div className="muted small cov">Coverage: {rep.coverage.withBars}/{rep.coverage.requested} symbols had data{rep.coverage.empty.length ? ` · no bars: ${rep.coverage.empty.join(', ')}` : ''}{rep.coverage.tooShort?.length ? ` · too little history: ${rep.coverage.tooShort.join(', ')}` : ''}{rep.coverage.failed?.length ? ` · could not be tested: ${rep.coverage.failed.map((f) => f.symbol).join(', ')}` : ''}{rep.coverage.pointInTime ? ' · each stock traded only from the day the screener first found it' : ''}</div>
+      <Parts c={rep.coverage} total={rep.coverage.found} what="stocks" onPart={onPart} />
       <details className="trades-wrap"><summary>{rep.trades?.length ? `All ${rep.trades.length} trades` : 'Trades'}</summary>
         <div className="tbl-scroll"><table className="trades"><thead><tr><th>Symbol</th><th>Side</th><th>Entry</th><th>Exit</th><th>In</th><th>Out</th><th>{isM ? 'P&L' : 'Return'}</th><th>R</th><th>Reason</th><th>Held</th></tr></thead>
           <tbody>{(rep.trades || []).map((t, i) => (
@@ -95,7 +106,7 @@ function CurveR({ curve }) {
   const line = curve.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   return (<svg className="rp-curve" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1={y(0)} x2={w} y2={y(0)} className="rp-zero" /><path d={line} fill="none" className={curve.at(-1) >= 0 ? 'rp-up' : 'rp-dn'} /></svg>);
 }
-function IntradayReport({ rep, trades }) {
+function IntradayReport({ rep, trades, onPart }) {
   if (!rep) return null;
   const C = rep.counts, f = rep.fetch;
   return (
@@ -105,9 +116,10 @@ function IntradayReport({ rep, trades }) {
         <div className={cls('id-fetch', f.missing ? 'warn' : 'ok')}>
           <b>{f.cached}</b> of <b>{f.consideredThisRun}</b> stock-days have {f.interval ? (f.interval === '1' ? '1m' : f.interval + 'm') : ''} bars
           {f.fetchedThisRun ? <> · fetched <b>{f.fetchedThisRun}</b> this run</> : null}
-          <div className="muted small">{f.note}{f.capped ? ` ${f.capped}` : ''}</div>
+          <div className="muted small">{f.note}{f.capped && !f.parts ? ` ${f.capped}` : ''}</div>
         </div>
       )}
+      <Parts c={f} total={f?.universe} what="stock-days" onPart={onPart} />
       <div className="tiles">
         <Tile label="Trades" value={C.trades} />
         <Tile label="Win rate" value={rep.winRate == null ? '—' : Math.round(rep.winRate * 100) + '%'} cls={rep.winRate >= 0.5 ? 'pos' : ''} />
@@ -182,7 +194,7 @@ export default function Backtest({ doc, saved }) {
     catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
   }
 
-  async function run() {
+  async function run(part = 1) {
     setBusy(true); setErr(null);
     try {
       let strategy = doc;
@@ -192,7 +204,7 @@ export default function Backtest({ doc, saved }) {
         if (form.uni !== 'screener') throw new Error('intraday timeframes run on a screener’s picks — choose the Screener universe');
         if (!form.screen) throw new Error('pick a screener');
         if (!key?.hasKey) throw new Error('add your Polygon API key first (the field above)');
-        const out = await api.runIntraday({ screen: form.screen, start: form.start, end: form.end, interval: form.tf, fill: form.fill, costBps: +form.costBps || 0, strategy });
+        const out = await api.runIntraday({ screen: form.screen, start: form.start, end: form.end, interval: form.tf, fill: form.fill, costBps: +form.costBps || 0, strategy, part });
         setResult({ kind: 'intraday', report: out.report, trades: out.trades });
       } else {
         const universe = form.uni === 'screener' ? { kind: 'screener', screen: form.screen, start: form.start, end: form.end }
@@ -200,7 +212,7 @@ export default function Backtest({ doc, saved }) {
             : { kind: 'symbols', symbols: form.symbols.split(/[,\s]+/).filter(Boolean) };
         if (form.uni === 'screener' && !form.screen) throw new Error('pick a screener');
         const spec = {
-          name: strategy.name, strategy, universe, start: form.start, end: form.end, fill: form.fill, costBps: +form.costBps,
+          name: strategy.name, strategy, universe, part, start: form.start, end: form.end, fill: form.fill, costBps: +form.costBps,
           feePerShare: +form.feePerShare, feeMin: +form.feeMin,
           accounting: form.mode === 'account' ? { mode: 'account', startEquity: +form.startEquity, riskPct: +form.riskPct } : { mode: 'unit' },
         };
@@ -212,7 +224,7 @@ export default function Backtest({ doc, saved }) {
   }
   async function openPast(id, kind) {
     setBusy(true); setErr(null);
-    try { const r = await api.getBacktest(id); if (r) setResult(kind === 'intraday' ? { kind: 'intraday', report: r.report, trades: r.trades } : { kind: 'daily', report: { ...r.report, trades: r.trades } }); }
+    try { const r = await api.getBacktest(id); if (r) setResult(kind === 'intraday' ? { kind: 'intraday', past: true, report: r.report, trades: r.trades } : { kind: 'daily', past: true, report: { ...r.report, trades: r.trades } }); }
     catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
   }
 
@@ -268,7 +280,7 @@ export default function Backtest({ doc, saved }) {
           <div className="bt-field"><label>Start $</label><input className="inp num" type="number" value={form.startEquity} onChange={(e) => set({ startEquity: +e.target.value })} /></div>
           <div className="bt-field"><label>Risk %/trade</label><input className="inp num" type="number" step="0.25" value={form.riskPct} onChange={(e) => set({ riskPct: +e.target.value })} /></div>
         </>}
-        <button className="btn primary run" onClick={run} disabled={busy}>{busy ? 'Running…' : '▶ Run backtest'}</button>
+        <button className="btn primary run" onClick={() => run(1)} disabled={busy}>{busy ? 'Running…' : '▶ Run backtest'}</button>
       </div>
 
       {note && <div className="ok-note">{note}</div>}
@@ -276,12 +288,12 @@ export default function Backtest({ doc, saved }) {
       {!result && !busy && (
         <div className="muted pad">
           {isIntraday
-            ? 'Pick a strategy and a screener, then run. Your strategy trades each surfaced stock on real Polygon minute bars, from the minute it first appeared that day. Polygon’s free tier is ~5 requests/min, so the first run over a new range fetches a few stock-days and tells you how many remain — re-run to fill the rest; cached days are instant.'
+            ? 'Pick a strategy and a screener, then run. Your strategy trades each surfaced stock on real Polygon minute bars, after the minute it first appeared that day. Polygon’s free tier is ~5 requests/min, so the first run over a new range fetches a few stock-days and tells you how many remain — re-run to fill the rest; cached days are instant.'
             : 'Pick a strategy, a universe (a Radar screener’s picks, your shortlist, or a symbol list) and a range, then run on daily bars. Trades enter the day after the signal — the honest desk fill.'}
         </div>
       )}
-      {result?.kind === 'daily' && <DailyReport rep={result.report} />}
-      {result?.kind === 'intraday' && <IntradayReport rep={result.report} trades={result.trades} />}
+      {result?.kind === 'daily' && <DailyReport rep={result.report} onPart={busy || result.past ? null : run} />}
+      {result?.kind === 'intraday' && <IntradayReport rep={result.report} trades={result.trades} onPart={busy || result.past ? null : run} />}
 
       {history.length > 0 && (
         <div className="bt-history">

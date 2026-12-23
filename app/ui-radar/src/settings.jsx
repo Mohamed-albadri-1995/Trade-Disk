@@ -222,6 +222,7 @@ function DataCollection({ screeners, onToast }) {
         <div className="collect-stat"><b>{status ? status.snapshotRows : '—'}</b><span>snapshot rows today</span></div>
         <div className="collect-stat"><b>{status ? status.facts : '—'}</b><span>analysis captures</span></div>
         <div className="collect-stat"><b>{status ? status.labels : '—'}</b><span>outcome labels</span></div>
+        <div className="collect-stat"><b>{status ? status.failures ?? 0 : '—'}</b><span>could not be saved</span></div>
         <div className="collect-stat"><b>{times.length}</b><span>snapshots taken</span></div>
       </div>
       {times.length ? <div className="collect-times">Frozen at (ET): {times.map((t) => <span key={t} className="settings-pill">{etTime(t)}</span>)}</div> : null}

@@ -248,3 +248,14 @@ healthy: about 340 runs a day, 97% of stocks labelled (it was about 15%).
 - The bars already stored in `radar_snapshot_facts` (about 85 MB) can be stripped if space is
   needed.
 - The old readable Polygon key row in `app_setting` (unused) still needs deleting.
+
+## 2026-12-23: outside audit, first phase
+Fixed: daily screener tests traded stocks before the screener found them; the 60-stock and
+300-stock-day limits always took the first ones (now parts, `core/sample.mjs`); an imaginary
+earlier trade could block a real one in the minute test, and open positions were sold at
+after-hours prices; test errors were hidden; the server did not verify login tokens; provider
+keys were stored where every user could read them; half days; failed captures were not noted
+(`radar_capture_failure`).
+Still open: delete the old readable `polygon_api_key` row in `app_setting` (the code no longer
+uses it) and replace that key; trading costs by liquidity; out-of-sample and walk-forward tests;
+automatic tests on GitHub; several server copies would run the schedule twice.

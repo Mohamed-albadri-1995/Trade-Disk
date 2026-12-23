@@ -11,6 +11,11 @@ import { simulate } from './evaluate.mjs';
 import { qpPrims } from './qpprims.mjs';
 import { report } from './report.mjs';
 
+const etDate = (sec) => new Date(sec * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+// `from` = { day, min }: when the screener first found the stock. A signal counts from that
+// day's close; a fill AT that close needs the stock to have been found before it (min < 390).
+export const eligible = (bars, from) => (!from ? null : (entryBar, signalBar) => { const d = etDate(bars[signalBar].t); return d > from.day || (d === from.day && (entryBar > signalBar || (from.min ?? 0) < 390)); });
+
 const toUnix = (d) => Math.floor(new Date(d + 'T00:00:00Z').getTime() / 1000);
 
 // Pick a Yahoo range that reaches back past the start (plus warm-up headroom).
@@ -36,7 +41,7 @@ export async function runBacktest(spec, deps = {}) {
 
   const acct = spec.accounting || { mode: 'unit' };
   const all = [];
-  const coverage = { requested: symbols.length, withBars: 0, empty: [], perSymbol: {} };
+  const coverage = { requested: symbols.length, withBars: 0, empty: [], tooShort: [], failed: [], perSymbol: {} };
 
   let done = 0;
   for (let i = 0; i < symbols.length; i += 8) {                 // small chunks keep Yahoo happy
@@ -47,12 +52,12 @@ export async function runBacktest(spec, deps = {}) {
       if (!bars.length) { coverage.empty.push(sym); return; }
       coverage.withBars++;
       const usable = bars.filter((b) => b.t <= end);
-      if (usable.length < 60) return;                            // need warm-up + range
+      if (usable.length < 60) { coverage.tooShort.push(sym); return; }                            // need warm-up + range
       let trades;
       try {
         const prims = await qpPrims(usable, spec.strategy);      // the REAL qp library (Python); null → JS fallback
-        ({ trades } = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costBps, prims }));
-      } catch { return; }
+        ({ trades } = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costBps, prims, canEnter: eligible(usable, spec.universe?.foundAt?.[sym]) }));
+      } catch (e) { coverage.failed.push({ symbol: sym, error: String(e.message || e).slice(0, 200) }); return; }
       const inRange = trades.filter((t) => t.entry_ts >= start && t.entry_ts < end).map((t) => ({ ...t, symbol: sym }));
       coverage.perSymbol[sym] = inRange.length;
       all.push(...inRange);
