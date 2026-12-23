@@ -237,8 +237,14 @@ healthy: about 340 runs a day, 97% of stocks labelled (it was about 15%).
    ids would have repeated past TD-9999.
 8. Intraday backtest: failed Polygon requests did not count against the request limit.
 
+9. **Why the database filled, and what stops it happening again.** Two causes: the repeated
+   rows above (deleted with the owner's approval, 298,153 rows), and two years of daily bars
+   stored inside every stock's daily analysis (87% of that table; no longer stored). Settings
+   now shows how full the database is, and at 92% bulk snapshots pause so the app never goes
+   read-only (`core/storage.mjs`; set `DB_LIMIT_MB` after a plan upgrade).
+
 ## Still open
 
-- **Free the space already used**: delete the 298,153 carried-over snapshot rows, then
-  `vacuum full radar_snapshot`. Needs the owner's yes.
+- The bars already stored in `radar_snapshot_facts` (about 85 MB) can be stripped if space is
+  needed.
 - The old readable Polygon key row in `app_setting` (unused) still needs deleting.

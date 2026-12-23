@@ -211,6 +211,13 @@ function DataCollection({ screeners, onToast }) {
       <div className="settings-overview-head">
         <div><h2>Data collection</h2><p className="subtitle">Every scheduled scan freezes a full snapshot — one row per stock with its complete card, the market state, and (once a day) the heavy analysis — so the data is there to build models on later. Outcome labels (open/high/low/close + the intraday path) are added after the close.</p></div>
       </div>
+      {status?.storage?.mb != null && (
+        <div className="storage" data-warn={status.storage.warn || undefined}>
+          <div><span>Database space</span><b>{Math.round(status.storage.mb)} of {status.storage.limitMb} MB</b></div>
+          <div className="storage-bar"><i style={{ width: `${Math.min(100, status.storage.pct)}%` }} /></div>
+          {status.storage.paused ? <p>Nearly full, so snapshots are paused. Stocks found and their results are still saved. Free some space or upgrade Supabase.</p>
+            : status.storage.warn ? <p>Getting full. Snapshots pause at 92% so the app keeps working.</p> : null}
+        </div>)}
       <div className="collect-stats">
         <div className="collect-stat"><b>{status ? status.snapshotRows : '—'}</b><span>snapshot rows today</span></div>
         <div className="collect-stat"><b>{status ? status.facts : '—'}</b><span>analysis captures</span></div>
