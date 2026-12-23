@@ -26,7 +26,7 @@ export function Scorecard() {
   return (
     <>
       <div className="page-head"><div><div className="eyebrow">Evidence, not opinion</div><h1>Does it work?</h1>
-        <p className="subtitle">What happened if you bought every stock each screener found, at the first price after it appeared, and sold at the close.</p></div></div>
+        <p className="subtitle">What happened if you bought every stock each screener found, right after it appeared, and sold at the close. Buying is only during market hours, from 09:35 New York time: a stock seen earlier is bought at 09:35.</p></div></div>
       {!data.rows.length ? <div className="empty"><b>No results yet</b>Results appear after the first scheduled scans have been labelled at the close.</div> : (
         <>
           <p className="subtitle sc-note">{data.from} to {data.to}. Every figure is after a {data.cost}% round-trip cost and compared with SPY over the same minutes.{data.noBenchmark ? ` ${data.noBenchmark} stocks have no SPY prices yet and are left out.` : ''}</p>
@@ -44,7 +44,7 @@ export function Scorecard() {
                   <div><dt>First half</dt><dd className={tone(r.firstHalfPct)}>{pct(r.firstHalfPct)}</dd></div>
                   <div><dt>Second half</dt><dd className={tone(r.secondHalfPct)}>{pct(r.secondHalfPct)}</dd></div>
                   <div><dt>Without best day</dt><dd className={tone(r.withoutBestDayPct)}>{pct(r.withoutBestDayPct)}</dd></div>
-                  <div><dt title="How many times larger than its own noise the result is. Around 0 is luck; beyond 2.6 is hard to explain by luck.">Strength (t)</dt><dd>{r.t ?? '—'}</dd></div>
+                  <div><dt title="How many times larger than its own noise the result is. Around 0 is luck; beyond 3 is hard to explain by luck.">Strength (t)</dt><dd>{r.t ?? '—'}</dd></div>
                 </dl>
                 <p>{r.why}</p>
               </section>))}

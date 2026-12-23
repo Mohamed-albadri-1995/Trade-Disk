@@ -109,3 +109,7 @@ test('collect: a nearly full database still records the find, but no bulk snapsh
   assert.equal(r.ok, true); assert.match(r.paused, /96% full/);
   assert.equal(db.tables.radar_register.length, 1); assert.equal((db.tables.radar_snapshot || []).length, 0);
 });
+test('scorecard: a result just past the usual bar is promising, not proven', () => {
+  const r = card((i) => 0.44 + (i % 2 ? 1 : -1));
+  assert.ok(r.t > 2.6 && r.t < 3, `t ${r.t}`); assert.equal(r.verdict, 'hint');
+});
