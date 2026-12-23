@@ -7,6 +7,8 @@ export function show(v, kind = 'text') {
   if (kind === 'day') return new Date(String(v).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   if (kind === 'time') return new Date(v).toLocaleTimeString('en-US', { timeZone: NY, hour: '2-digit', minute: '2-digit', hour12: false }) + ' NY';
   if (kind === 'datetime') return new Date(v).toLocaleString('en-US', { timeZone: NY, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' NY';
+  if (kind === 'big' || kind === 'bigusd') { const a = Math.abs(+v), [d, u] = a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : a >= 1e3 ? [1e3, 'K'] : [1, '']; return minus(+v) + (kind === 'bigusd' ? '$' : '') + n(a / d, 1) + u; }
+  if (kind === 'pctPlain') return minus(+v) + n(Math.abs(+v)) + '%';
   if (['money', 'signed', 'pct', 'times', 'num'].includes(kind) && Number.isFinite(+v)) {
     const a = Math.abs(+v);
     if (kind === 'money') return minus(+v) + '$' + a.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: a < 1 ? 4 : 2 });

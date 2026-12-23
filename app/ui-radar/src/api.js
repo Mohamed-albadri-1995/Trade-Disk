@@ -59,6 +59,7 @@ export const api = {
   // ── Database viewer (read-only, owner-scoped browse + export) ──
   dataTables: () => j('/api/data/tables'),
   dataRows: (table, f = {}) => j(`/api/data/rows/${encodeURIComponent(table)}?${new URLSearchParams(f)}`),
+  dataStock: (f) => j(`/api/data/stock?${new URLSearchParams(f)}`),
   dataRecord: (table, key) => j(`/api/data/record/${encodeURIComponent(table)}?key=${encodeURIComponent(JSON.stringify(key))}`),
   dataExport: (table, format, f = {}) => j(`/api/data/export/${encodeURIComponent(table)}?${new URLSearchParams({ format, ...f })}`),
 
