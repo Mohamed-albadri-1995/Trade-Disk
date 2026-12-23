@@ -11,6 +11,7 @@ export function fakeDb(tables = {}) {
     const api = {
       select() { return api; },
       eq(col, val) { q.filters.push([col, val]); return api; },
+      ilike(col, pat) { q.filters.push([col, pat.replace(/%/g, '').toLowerCase(), 'ilike']); return api; },
       like(col, pat) { q.filters.push([col, pat.replace(/%$/, ''), 'like']); return api; },
       single() { q.one = true; return api; },
       gte(col, val) { q.filters.push([col, val, 'gte']); return api; },
@@ -23,7 +24,7 @@ export function fakeDb(tables = {}) {
       update(patch) { q.op = 'update'; q.patch = patch; return api; },
       then(resolve, reject) { return Promise.resolve(run()).then((r) => (q.one && r.data ? { ...r, data: r.data[0] } : r)).then(resolve, reject); },
     };
-    const match = (r) => q.filters.every(([c, v, op]) => (op === 'gte' ? r[c] >= v : op === 'like' ? String(r[c]).startsWith(v) : r[c] === v));
+    const match = (r) => q.filters.every(([c, v, op]) => (op === 'gte' ? r[c] >= v : op === 'ilike' ? String(r[c]).toLowerCase().includes(v) : op === 'like' ? String(r[c]).startsWith(v) : r[c] === v));
     function run() {
       db.log.push({ table: name, op: q.op, filters: q.filters.map((f) => f[0]) });
       const t = tables[name];

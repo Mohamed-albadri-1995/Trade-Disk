@@ -18,7 +18,7 @@ export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, onNav }
   const live = !!badge?.live;
   return (
     <header className="appbar">
-      <a className="brand" href="/" title="Back to the Trading Station" aria-label="Back to the Trading Station" style={{ textDecoration: 'none', color: 'inherit' }}><span className="logo">↗</span><span>Trade-Disk <em>· Screener</em></span></a>
+      <a className="brand" href="/" title="Back to the Trading Station" aria-label="Back to the Trading Station" style={{ textDecoration: 'none', color: 'inherit' }}><span className="logo">↗</span><span>Trade-Disk <em>· Radar</em></span></a>
       <div className="app-actions">
         <button className="iconbtn" id="themeBtn" aria-label="Toggle light or dark theme" title="Toggle light or dark theme" onClick={onToggleTheme}>{theme === 'dark' ? '☾' : '☀'}</button>
         {!badge?.hide && (live
