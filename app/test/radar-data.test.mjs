@@ -295,3 +295,6 @@ test('collection: a failed capture is written down with its reason, and cleared 
   ok = true; await computeLabels(db, 'u1', '2026-01-05', { onlyMissing: true }); assert.equal(db.tables.radar_capture_failure.length, 0);
   assert.deepEqual(['request timed out', 'HTTP 503', 'No data found', 'boom'].map(reasonOf), ['timeout', 'provider error', 'no data', 'other']);
 });
+test('share classes are asked for the way Yahoo writes them', () => {
+  assert.deepEqual(['BRK.B', 'BF.B', 'PBR.A', 'JPM/PK', 'AAPL', '^VIX', 'VOD.L', 'SHOP.TO', 'BRK-B'].map(yahoo.dashed), ['BRK-B', 'BF-B', 'PBR-A', 'JPM-PK', 'AAPL', '^VIX', 'VOD.L', 'SHOP.TO', 'BRK-B']);
+});
