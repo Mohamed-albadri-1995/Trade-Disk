@@ -94,3 +94,18 @@ test('journal csv: quotes, thousands, dollars, US dates, blanks', () => {
   assert.deepEqual([b.side, b.qty, b.exit, b.date], ['Long', 5, 1010.25, '2026-12-04']);
   assert.equal(num('(5.5)'), -5.5); assert.equal(isoDate('nonsense'), null); assert.deepEqual(parseCsvTrades('symbol'), []);
 });
+
+import { storage, _resetStorage } from '../core/storage.mjs';
+const sized = (mb, tables) => { const db = fakeDb(tables); db.rpc = async () => ({ data: mb, error: null }); return db; };
+test('storage: warns at 80%, pauses at 92%, and an unknown size never blocks', async (t) => {
+  t.after(_resetStorage);
+  const at = async (mb) => { _resetStorage(); const s = await storage(sized(mb)); return [s.pct, s.warn, s.paused]; };
+  assert.deepEqual([await at(200), await at(410), await at(470), await at(null)], [[40, false, false], [82, true, false], [94, true, true], [null, false, false]]);
+  _resetStorage(); assert.equal((await storage(fakeDb())).paused, false);
+});
+test('collect: a nearly full database still records the find, but no bulk snapshot', async (t) => {
+  const f = stubFetch((u, b) => (u.includes('tradingview') ? { json: { data: b.symbols?.tickers ? [] : [tvRow('NYSE:AAA', COLUMNS, { close: 5, change: 1 })] } } : { status: 500, json: {} })); t.after(() => { f.restore(); _resetStorage(); });
+  _resetStorage(); const db = sized(480); const r = await collect(db, 'u7', 'volume-surges');
+  assert.equal(r.ok, true); assert.match(r.paused, /96% full/);
+  assert.equal(db.tables.radar_register.length, 1); assert.equal((db.tables.radar_snapshot || []).length, 0);
+});

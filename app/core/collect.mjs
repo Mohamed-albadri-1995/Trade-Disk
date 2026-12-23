@@ -16,6 +16,7 @@ import { getMarket } from './market.mjs';
 import { buildAnalysis } from './analysis.mjs';
 import { etDay } from './register.mjs';
 import { allRows } from '../lib/pages.mjs';
+import { storage } from './storage.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,6 +35,9 @@ export async function collect(sb, uid, key, { withFacts = true } = {}) {
   const res = await radar.scan(sb, uid, key, 60);              // runs the register + forces a market refresh
   if (res.error) return { ok: false, key, error: res.error };
   const stocks = res.stocks || [];
+  // The register is saved by now. If the database is nearly full, stop there.
+  const space = await storage(sb);
+  if (space.paused) return { ok: true, key, taken_at: takenAt, day, snapshots: 0, live: res.liveCount, facts: 0, paused: `database ${space.pct}% full` };
 
   // 1) frozen card per stock at this time
   // Only the stocks the scan returned NOW. The ones carried over from earlier in the day
@@ -60,7 +64,8 @@ export async function collect(sb, uid, key, { withFacts = true } = {}) {
     for (const s of todo) {
       try {
         const a = await buildAnalysis(s.t, { scan: { n: s.n, sec: s.sec, cap: s.cap, capBand: s.capBand, tags: s.tags }, market });
-        chk(await sb.from('radar_snapshot_facts').upsert({ owner_id: uid, day, ticker: s.t, taken_at: new Date().toISOString(), analysis: a }));
+        const { bars, ...analysis } = a;   // two years of daily bars were 87% of each row and Yahoo always has them
+        chk(await sb.from('radar_snapshot_facts').upsert({ owner_id: uid, day, ticker: s.t, taken_at: new Date().toISOString(), analysis }));
         facts++;
       } catch { /* a stock whose analysis fails is skipped; its card snapshot is still kept */ }
       await sleep(250);                                        // be gentle to Yahoo / SEC EDGAR
@@ -74,5 +79,5 @@ export async function collectionStatus(sb, day = etDay()) {
   const chkc = async (t) => (await sb.from(t).select('ticker', { count: 'exact', head: true }).eq('day', day)).count || 0;
   const [snaps, facts, labels] = await Promise.all([chkc('radar_snapshot'), chkc('radar_snapshot_facts'), chkc('radar_snapshot_label')]);
   const times = chk(await sb.from('radar_snapshot_market').select('taken_at').eq('day', day).order('taken_at'));
-  return { day, snapshotRows: snaps, facts, labels, snapshotTimes: times.map((t) => t.taken_at) };
+  return { day, snapshotRows: snaps, facts, labels, snapshotTimes: times.map((t) => t.taken_at), storage: await storage(sb) };
 }
