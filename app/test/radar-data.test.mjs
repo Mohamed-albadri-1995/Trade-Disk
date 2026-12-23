@@ -124,10 +124,10 @@ test('registers: a day lists stocks in first-seen order, from either record', as
   await assert.rejects(registers.day(regDb(), '', '2026-01-05'), /required/);
 });
 
-const polyDb = (extra = {}) => fakeDb({ app_setting: [{ key: 'polygon_api_key', value: 'k'.repeat(20) }], ...extra });
+const polyDb = (t) => { process.env.POLYGON_API_KEY = 'k'.repeat(20); t.after(() => { delete process.env.POLYGON_API_KEY; }); return fakeDb(); };
 test('intraday bars: served from cache, else fetched once and cached; bad interval falls back to 1', async (t) => {
   const f = stubFetch(() => ({ json: { results: [{ t: 1767623400000, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }] } })); t.after(f.restore);
-  const db = polyDb();
+  const db = polyDb(t);
   const a = await registers.intradayBars(db, 'u1', 'aapl', '2026-01-05', '7');
   assert.equal(a.interval, '1'); assert.equal(a.cached, false); assert.equal(a.ticker, 'AAPL');
   assert.deepEqual(a.bars, [{ t: 1767623400, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }]);
@@ -138,7 +138,7 @@ test('intraday bars: served from cache, else fetched once and cached; bad interv
 test('intraday bars: no key, rate limit and provider errors are reported, not cached', async (t) => {
   assert.match((await registers.intradayBars(fakeDb(), 'u1', 'AAPL', '2026-01-05', 5)).error, /Polygon API key/);
   let f = stubFetch(() => ({ status: 429, json: {} }));
-  const db = polyDb();
+  const db = polyDb(t);
   try { assert.equal((await registers.intradayBars(db, 'u1', 'AAPL', '2026-01-05', 5)).rateLimited, true); } finally { f.restore(); }
   f = stubFetch(() => ({ status: 403, json: {} }));
   try { assert.match((await registers.intradayBars(db, 'u1', 'AAPL', '2026-01-05', 5)).error, /HTTP 403/); } finally { f.restore(); }
@@ -147,7 +147,7 @@ test('intraday bars: no key, rate limit and provider errors are reported, not ca
 
 test('intraday bars: an empty or still-forming day is not cached forever', async (t) => {
   const f = stubFetch(() => ({ json: { results: [] } })); t.after(f.restore);
-  const db = polyDb();
+  const db = polyDb(t);
   await registers.intradayBars(db, 'u1', 'AAPL', '2026-01-05', 1);                     // a past day with no bars
   assert.equal((db.tables.polygon_bars || []).length, 0);
   f.restore();
@@ -212,10 +212,9 @@ test('polygon key: read from server-only storage, never from the table users can
   await assert.rejects(getPolygonKey(fakeDb(), { adminClient: vault, env: {} }), /sign in/, 'no verified profile → no key');
 });
 
-test('polygon key: before the migration (or with no service-role key) the old row still works', async () => {
+test('polygon key: the old readable copy is never used', async () => {
   const sb = user('owner', { app_setting: [{ key: 'polygon_api_key', value: KEY }] });
-  assert.equal(await getPolygonKey(sb, { adminClient: null, env: {} }), KEY);
-  assert.equal(await getPolygonKey(sb, { adminClient: fakeDb(), env: {} }), KEY, 'empty app_secret → falls back');
+  assert.equal(await getPolygonKey(sb, { adminClient: null, env: {} }), ''); assert.equal(await getPolygonKey(sb, { adminClient: fakeDb(), env: {} }), '');
 });
 
 test('polygon key: saving stores it privately, removes the readable copy, owners/admins only', async () => {
@@ -226,8 +225,8 @@ test('polygon key: saving stores it privately, removes the readable copy, owners
   assert.equal(vault.tables.app_secret[0].value, KEY);
   assert.deepEqual(sb.tables.app_setting.map((x) => x.key), ['mode'], 'only the key row is removed');
   await assert.rejects(savePolygonKey(user('member'), KEY, { adminClient: vault }), /owner or admin/);
-  const legacy = user('owner');
-  assert.equal((await savePolygonKey(legacy, KEY, { adminClient: null })).private, false);
+  const open = user('owner');
+  await assert.rejects(savePolygonKey(open, KEY, { adminClient: null }), /no private storage/); assert.equal((open.tables.app_setting || []).length, 0, 'never written where others can read it');
 });
 
 // ── more than 1000 rows (the API's per-request cap) ──
@@ -272,4 +271,27 @@ test('labels back-fill: labels only the missing stocks of past days, never today
   assert.deepEqual(out.map((r) => [r.day, r.tickers, r.labeled]), [['2026-11-02', 1, 1], ['2026-11-03', 1, 1]]);
   assert.deepEqual(db.tables.radar_snapshot_label.map((l) => `${l.day} ${l.ticker}`).sort(), ['2026-11-02 A', '2026-11-02 B', '2026-11-02 SPY', '2026-11-03 C', '2026-11-03 SPY']);
   assert.equal(db.tables.radar_snapshot_label.find((l) => l.ticker === 'A').high, 1, 'an existing label is left alone');
+});
+
+// ── provider keys, failed captures ──
+import * as sources from '../core/sources.mjs';
+import { reasonOf } from '../core/failures.mjs';
+test('provider keys: kept in private storage, never in the table users can read', async () => {
+  const vault = fakeDb(), sb = user('owner', { source_group: [] }), o = { adminClient: vault };
+  await sources.setKey(sb, 'price', 'polygon', ' secret-key-123 ', o);
+  assert.deepEqual([vault.tables.app_secret[0].key, vault.tables.app_secret[0].value], ['provider:polygon', 'secret-key-123']);
+  await sources.setGroup(sb, 'price', { active: ['polygon'] });
+  const cfg = await sources.config(sb, o); assert.equal(cfg.groups[0].providers.find((p) => p.id === 'polygon').hasKey, true);
+  assert.ok(!JSON.stringify([sb.tables, cfg, await sources.activeFor(sb, 'price')]).includes('secret-key'));
+  await assert.rejects(sources.setKey(user('member'), 'price', 'polygon', 'x', o), /owner or admin/); await assert.rejects(sources.setKey(sb, 'price', 'polygon', 'x', { adminClient: null }), /private storage/);
+  await sources.setKey(sb, 'price', 'polygon', '', o); assert.equal(vault.tables.app_secret.length, 0);
+});
+test('collection: a failed capture is written down with its reason, and cleared once it works', async (t) => {
+  const bars = [bar('2026-01-05T14:30:00Z', 10, 12, 9.5, 11)]; let ok = false;
+  const f = stubFetch((u) => (u.includes('/BBB') && !ok ? { status: 429, json: {} } : { json: yahooJson(bars) })); t.after(f.restore);
+  const db = fakeDb({ radar_register: ['AAA', 'BBB'].map((ticker) => ({ owner_id: 'u1', day: '2026-01-05', ticker })) });
+  assert.equal((await computeLabels(db, 'u1', '2026-01-05')).labeled, 1);
+  assert.deepEqual(db.tables.radar_capture_failure.map((r) => [r.ticker, r.kind, r.reason, r.owner_id]), [['BBB', 'result', 'rate limit', 'u1']]);
+  ok = true; await computeLabels(db, 'u1', '2026-01-05', { onlyMissing: true }); assert.equal(db.tables.radar_capture_failure.length, 0);
+  assert.deepEqual(['request timed out', 'HTTP 503', 'No data found', 'boom'].map(reasonOf), ['timeout', 'provider error', 'no data', 'other']);
 });

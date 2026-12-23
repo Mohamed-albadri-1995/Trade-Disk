@@ -7,6 +7,7 @@
 // This module is pure: the API layer hands it the day's picks and a map of their minute
 // bars (already fetched/cached) plus the strategy; it returns trades + an honest report.
 
+import { closeMinute } from './calendar.mjs';
 import { simulate } from './lab/evaluate.mjs';
 import { qpPrims } from './lab/qpprims.mjs';
 
@@ -26,22 +27,24 @@ const clock = (min) => { if (min == null) return null; const t = 570 + min; retu
 export async function run(pairs, barsByKey, strategy, opts = {}) {
   const fill = opts.fill || 'desk', costBps = +opts.costBps || 0;
   const trades = [];
-  const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0 };
+  const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0, engineErrors: 0 };
   for (const p of pairs) {
-    const bars = barsByKey.get(`${p.day}|${p.ticker}`);
-    if (!bars || bars.length < 5) { cov.noBars++; continue; }
+    const all = barsByKey.get(`${p.day}|${p.ticker}`);
+    if (!all || all.length < 5) { cov.noBars++; continue; }
     cov.withBars++;
-    let sim;
+    // The day ends at the market's close (13:00 on a half day): a position still open is sold
+    // there, not at some thin after-hours price. One clock reading per day, then arithmetic.
+    const m0 = etMinFromOpen(all[0].t), minOf = (b) => m0 + (b.t - all[0].t) / 60, shut = closeMinute(p.day) - 570;
+    const bars = all.filter((b) => minOf(b) < shut), fsm = p.firstSeenMin;
+    // point-in-time: no entry before the minute AFTER the stock first appeared (the minute's
+    // own opening price was already gone), and only in market hours. Enforced inside the
+    // simulator, so an earlier imaginary trade can never stand in the way of a real one.
+    const canEnter = (entryBar) => { const m = minOf(bars[entryBar]); return m >= 0 && m > (fsm ?? -1); };
+    let kept;
     // indicators from the REAL qp library (Python) on this day's minute bars — the
     // same values the live algo trades; null → the JS library (bar-for-bar verified).
-    try { const prims = await qpPrims(bars, strategy); sim = simulate(bars, strategy, { fill, costBps, prims }); } catch { continue; }
-    const fsm = p.firstSeenMin;
-    // point-in-time: a stock is tradeable only from the minute it first appeared on the
-    // screen that day, and only in the regular session (no pre-market / after-hours entries).
-    const kept = (sim.trades || []).filter((t) => {
-      const m = etMinFromOpen(t.entry_ts);
-      return m >= (fsm == null ? 0 : fsm) && m < 390;
-    });
+    try { const prims = await qpPrims(bars, strategy); kept = simulate(bars, strategy, { fill, costBps, prims, canEnter }).trades || []; }
+    catch (e) { cov.engineErrors++; cov.firstError ||= `${p.ticker} ${p.day}: ${String(e.message || e).slice(0, 160)}`; continue; }
     if (!kept.length) { cov.noSignal++; continue; }
     for (const t of kept) trades.push({
       day: p.day, ticker: p.ticker, firstSeen: clock(fsm), entryEt: clock(etMinFromOpen(t.entry_ts)),
@@ -79,8 +82,10 @@ function summarise(trades, cov, opts) {
       ? `${n} trades · ${wins}W/${losses}L${scratch ? `/${scratch}=` : ''} · ${resolved ? Math.round(wins / resolved * 100) : 0}% win · ${r3(sumR)}R total · ${withR.length ? r3(sumR / withR.length) : 0}R/trade`
       : (cov.withBars ? 'No signals — the strategy produced no entries on the stocks that had bars.' : 'No minute bars yet for this screen/range — run again to fetch more (5/min on free Polygon).'),
     notes: [
-      `Your strategy ran on real 1-minute bars; a stock was tradeable only from the minute it first appeared on the screen that day.`,
+      `Your strategy ran on real 1-minute bars; a stock was tradeable only after the minute it first appeared on the screen that day.`,
       cov.noBars ? `${cov.noBars} of ${cov.pairs} stock-days have no minute bars cached yet — re-run to fetch more (Polygon free tier is ~5 requests/min).` : `All ${cov.pairs} stock-days had minute bars.`,
+      ...(cov.engineErrors ? [`${cov.engineErrors} stock-days could not be tested and are NOT in the result. First one: ${cov.firstError}`] : []),
+      `Positions still open are sold at the market's close.`,
       `R is the strategy's own risk unit (its stop). Costs: ${costNote(opts)}.`,
     ],
   };

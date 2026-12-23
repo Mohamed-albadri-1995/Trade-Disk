@@ -32,11 +32,27 @@ export function userClient(accessToken) {
 export const admin = SERVICE_ROLE_KEY ? createClient(SUPABASE_URL, SERVICE_ROLE_KEY, BASE) : null;
 export const hasServiceRole = !!SERVICE_ROLE_KEY;
 
-// Verify a Supabase access token and return its user ({ id, email, ... }) or null.
-// Uses the Auth API over HTTPS; no secret needed.
-export async function getUser(accessToken) {
-  if (!accessToken) return null;
-  const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BASE);
-  const { data, error } = await client.auth.getUser(accessToken);
-  return error ? null : data.user;
+// Verify a login token with Supabase and return its user id, or null when Supabase says it
+// is not valid. Throws when Supabase cannot be reached (that is not the user's fault). A good
+// answer is kept for a minute, and never past the token's own expiry, so opening a page does
+// not ask once per request; signing out therefore takes up to a minute to reach here.
+const checked = new Map();          // token → { uid, until }
+const authClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BASE);
+export async function verifyToken(token, { client = authClient, now = Date.now() } = {}) {
+  const hit = checked.get(token);
+  if (hit && hit.until > now) return hit.uid;
+  checked.delete(token);
+  let claims;
+  try { claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()); } catch { return null; }
+  if (!claims?.sub) return null;
+  const { data, error } = await client.auth.getUser(token);
+  if (error) {
+    if (error.status >= 400 && error.status < 500 && error.status !== 429) return null;
+    throw new Error('The login service did not answer. Try again in a moment.');
+  }
+  const uid = data?.user?.id;
+  if (!uid) return null;
+  if (checked.size > 500) checked.clear();
+  checked.set(token, { uid, until: Math.min(now + 60e3, (+claims.exp || 0) * 1000) });
+  return uid;
 }

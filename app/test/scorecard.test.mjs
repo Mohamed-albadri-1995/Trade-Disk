@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fakeDb, stubFetch, tvRow } from './helpers.mjs';
 import { scorecard, tStat } from '../core/scorecard.mjs';
 import { sessionIsToday } from '../core/calendar.mjs';
+import { sessionOpen } from '../core/market.mjs';
 import { runScreener, guard } from '../core/register.mjs';
 import { collect } from '../core/collect.mjs';
 import { COLUMNS } from '../core/screeners.mjs';
@@ -42,6 +43,8 @@ test('scorecard: a pick with no SPY price is counted, not guessed; empty input i
 test('calendar: only a live session counts as today', () => {
   const at = (iso) => sessionIsToday(new Date(iso));
   assert.deepEqual(['2026-12-23T08:30:00Z', '2026-12-23T09:00:00Z', '2026-12-23T18:00:00Z', '2026-12-24T01:00:00Z', '2026-12-26T18:00:00Z', '2026-12-25T18:00:00Z'].map(at), [false, true, true, false, false, false]);
+  assert.deepEqual(['2026-12-24T17:00:00Z', '2026-12-24T21:59:00Z', '2026-12-24T22:00:00Z', '2026-12-23T22:00:00Z'].map(at), [true, true, false, true], 'a half day ends at 17:00');
+  assert.deepEqual(['2026-12-24T17:59:00Z', '2026-12-24T18:01:00Z', '2026-12-23T18:01:00Z', '2026-12-25T16:00:00Z'].map((x) => sessionOpen(Date.parse(x))), [true, false, true, false]);
 });
 test('register: a scan outside the session is shown but not recorded', async (t) => {
   const f = stubFetch(() => ({ json: { data: [tvRow('NYSE:AAA', COLUMNS, { close: 5, change: 1 })] } })); t.after(() => { f.restore(); guard.sessionOnly = false; t.mock.timers.reset(); });

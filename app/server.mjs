@@ -15,7 +15,7 @@ import * as data from './api/data.mjs';
 import * as intraday from './api/intraday.mjs';
 import * as registers from './api/registers.mjs';
 import * as sources from './core/sources.mjs';
-import { userClient } from './lib/supabase.mjs';
+import { userClient, verifyToken } from './lib/supabase.mjs';
 import { startScheduler } from './core/scheduler.mjs';
 
 const PORT = process.env.PORT || 8787;
@@ -36,23 +36,20 @@ function readBody(req) {
   });
 }
 
-// The database client for a signed-in request. The browser test harness swaps this for
-// an in-memory database (test/e2e/serve.mjs); the real server never calls the setter.
-let makeClient = userClient;
-export const setClientFactory = (fn) => { makeClient = fn; };
+// The database client and the login check for a request. The browser test harness swaps both
+// (test/e2e/serve.mjs has no login service); the real server never calls the setter.
+let makeClient = userClient, checkToken = verifyToken;
+const claimed = (token) => { try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sub || null; } catch { return null; } };
+export const setClientFactory = (fn, check = claimed) => { makeClient = fn; checkToken = check; };
 
-// The signed-in user for this request, from the login JWT the front end sends.
-// The uid is read from the token payload for stamping owner_id on writes; the
-// database is the real gatekeeper — row-level security rejects any row whose
-// owner_id is not the verified auth.uid(), so a forged uid cannot write.
-function authCtx(req) {
+// The signed-in user for this request. Supabase verifies the token before any route runs,
+// so a made-up token gets nothing; row-level security then limits every query as well.
+async function authCtx(req) {
   const h = req.headers['authorization'] || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return null;
-  let uid = null;
-  try { uid = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sub; } catch { /* malformed */ }
-  if (!uid) return null;
-  return { sb: makeClient(token), uid };
+  const uid = await checkToken(token);
+  return uid ? { sb: makeClient(token), uid } : null;
 }
 
 // the API, routed by product
@@ -63,7 +60,7 @@ async function api(req, res, url) {
     if (p === '/api/health') return json(res, { ok: true, service: 'trade-disk', ts: Date.now() });
 
     if (seg[1] === 'journal') {
-      const ctx = authCtx(req);
+      const ctx = await authCtx(req);
       if (!ctx) return json(res, { error: 'unauthorized' }, 401);
       const { sb, uid } = ctx;
       const sub = seg[2];
@@ -96,7 +93,7 @@ async function api(req, res, url) {
     }
 
     if (seg[1] === 'radar') {
-      const ctx = authCtx(req);
+      const ctx = await authCtx(req);
       if (!ctx) return json(res, { error: 'unauthorized' }, 401);
       const { sb, uid } = ctx;
       const sub = seg[2];
@@ -136,7 +133,7 @@ async function api(req, res, url) {
     }
 
     if (seg[1] === 'lab') {
-      const ctx = authCtx(req);
+      const ctx = await authCtx(req);
       if (!ctx) return json(res, { error: 'unauthorized' }, 401);
       const { sb, uid } = ctx;
       const sub = seg[2];
@@ -169,7 +166,7 @@ async function api(req, res, url) {
 
     // the database viewer — read-only, owner-scoped browse + export of the user's tables
     if (seg[1] === 'data') {
-      const ctx = authCtx(req);
+      const ctx = await authCtx(req);
       if (!ctx) return json(res, { error: 'unauthorized' }, 401);
       const { sb } = ctx;
       const sub = seg[2];
@@ -187,7 +184,7 @@ async function api(req, res, url) {
     // the intraday screener backtest — run a saved strategy on real 1-minute bars over
     // the stocks a screen actually surfaced (Polygon bars, cache-first; point-in-time).
     if (seg[1] === 'intraday') {
-      const ctx = authCtx(req);
+      const ctx = await authCtx(req);
       if (!ctx) return json(res, { error: 'unauthorized' }, 401);
       const { sb, uid } = ctx;
       const sub = seg[2];
@@ -204,7 +201,7 @@ async function api(req, res, url) {
 
     // the dual-mode feed switch (the admin dashboard reads/writes this global config)
     if (seg[1] === 'admin') {
-      const ctx = authCtx(req);
+      const ctx = await authCtx(req);
       if (!ctx) return json(res, { error: 'unauthorized' }, 401);
       const { sb } = ctx;
       const sub = seg[2];
