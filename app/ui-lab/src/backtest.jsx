@@ -6,12 +6,27 @@
 // each stock, point-in-time (tradeable only from the minute it first appeared).
 import React, { useRef, useEffect, useState, useMemo, useLayoutEffect } from 'react';
 import { api } from './api.js';
+import { ASSUME } from './assume.js';
 import { cls, fmt, signed, pct, money, dateOf } from './lib.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#888';
 const TFS = [{ id: 'daily', label: 'Daily' }, { id: '1', label: '1-min' }, { id: '5', label: '5-min' }, { id: '15', label: '15-min' }];
-const FILLS_D = [{ id: 'desk', label: 'desk (honest)' }, { id: 'close', label: 'close' }, { id: 'next_open', label: 'next open' }, { id: 'live', label: 'live' }];
-const FILLS_I = [{ id: 'next_open', label: 'next bar open' }, { id: 'close', label: 'bar close' }, { id: 'desk', label: 'desk' }];
+
+// What exactly was tested: read from the record saved with the run, not from the form.
+function RunCard({ run }) {
+  if (!run) return <div className="muted small cov">This is an older run: what it tested was not fully recorded.</div>;
+  const e = run.eligibility, el = !e ? null : e.policy === 'same_day' ? 'only on the day it was found, after that minute' : e.policy === 'watch' ? 'any time after it was found' : `for ${e.days} market day${e.days === 1 ? '' : 's'} after it was found${e.policy === 'refresh' ? ', renewed each time it is found again' : ''}`;
+  const c = run.cost, st = run.strategy, rows = [
+    ['Stocks', run.screener ? `${run.screener.name}: ${run.screener.finds.toLocaleString('en-US')} finds, ${run.universe.symbols.toLocaleString('en-US')} stocks${run.screener.sources?.['old desk'] ? ` (${run.screener.sources['old desk'].toLocaleString('en-US')} from the old desk)` : ''}` : `${run.universe.symbols} stocks you chose, not a screener’s finds`],
+    el && ['Can be bought', el + (e.alreadyTrue === 'enter' ? '; also when the condition was already true' : '')],
+    ['Strategy', `${st.name}, ${st.side}, ${st.version ? `version ${st.version}` : st.unsaved ? 'with changes you had not saved' : 'not saved'}`],
+    ['Period', `${run.start || 'start'} to ${run.end || 'today'}, ${run.timeframe} candles`], ['Prices', run.provider || 'none yet'],
+    ['Buys at', (ASSUME.find((x) => x.id === run.entryAssumption) || {}).label], ['Cost', c.model === 'auto' ? 'estimated for each stock' : `${c.bps / 100}% each way`],
+  ].filter(Boolean);
+  const few = run.screener?.days < 20;
+  return <>{few && <div className="warn">This screener has found stocks on only {run.screener.days} day{run.screener.days === 1 ? '' : 's'} in this period. The test works, but it is too early to trust the result. Wait for at least 20 days.</div>}<details className="run-card"><summary>What was tested{run.status === 'partial' ? ' · not complete yet' : ''}</summary><dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></details></>;
+}
+const Already = ({ n, run }) => (n > 0 ? <div className="muted small cov">{n} time{n === 1 ? '' : 's'} the entry condition was already true when the stock was found. {run?.eligibility?.alreadyTrue === 'enter' ? 'Those were bought at the first chance.' : 'Those were not bought: there was no new signal.'}</div> : null);
 
 // A universe too big for one run is tested part by part; say so, and offer the next part.
 function Parts({ c, total, what, onPart }) {
@@ -95,6 +110,8 @@ function DailyReport({ rep, onPart }) {
       </div>
       {rep.warnings?.length > 0 && <div className="warn">{rep.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
       <div className="muted small cov">Coverage: {rep.coverage.withBars}/{rep.coverage.requested} symbols had data{rep.coverage.empty.length ? ` · no bars: ${rep.coverage.empty.join(', ')}` : ''}{rep.coverage.tooShort?.length ? ` · too little history: ${rep.coverage.tooShort.join(', ')}` : ''}{rep.coverage.failed?.length ? ` · could not be tested: ${rep.coverage.failed.map((f) => f.symbol).join(', ')}` : ''}{rep.coverage.pointInTime ? ' · each stock traded only from the day the screener first found it' : ''}</div>
+      <RunCard run={rep.run} />
+      <Already n={rep.coverage?.alreadyTrue} run={rep.run} />
       <Check c={rep.check} unit={m} cost={rep.avgCost} />
       <Parts c={rep.coverage} total={rep.coverage.found} what="stocks" onPart={onPart} />
       <details className="trades-wrap"><summary>{rep.trades?.length ? `All ${rep.trades.length} trades` : 'Trades'}</summary>
@@ -130,6 +147,8 @@ function IntradayReport({ rep, trades, onPart }) {
           <div className="muted small">{f.note}{f.capped && !f.parts ? ` ${f.capped}` : ''}</div>
         </div>
       )}
+      <RunCard run={rep.run} />
+      <Already n={rep.coverage?.alreadyTrue} run={rep.run} />
       <Check c={rep.check} unit="%" cost={rep.avgCost} />
       <Parts c={f} total={f?.universe} what="stock-days" onPart={onPart} />
       <div className="tiles">
@@ -162,7 +181,7 @@ function IntradayReport({ rep, trades, onPart }) {
 const today = () => new Date().toISOString().slice(0, 10);
 const yearsAgo = (y) => { const d = new Date(); d.setFullYear(d.getFullYear() - y); return d.toISOString().slice(0, 10); };
 
-export default function Backtest({ doc, saved }) {
+export default function Backtest({ doc, saved, meta, startScreen }) {
   const [screens, setScreens] = useState([]);
   const [key, setKey] = useState(null);               // { hasKey, masked } (for intraday)
   const [keyInput, setKeyInput] = useState('');
@@ -170,7 +189,7 @@ export default function Backtest({ doc, saved }) {
     strat: '__current__', tf: 'daily', uni: 'symbols',
     screen: '', symbols: 'AAPL, MSFT, NVDA, AMD, GOOGL, META, AMZN, TSLA',
     start: yearsAgo(2), end: today(), fill: 'desk', costModel: 'auto', costBps: 5,
-    mode: 'account', startEquity: 10000, riskPct: 1, feePerShare: 0.005, feeMin: 1,
+    policy: 'watch', days: 5, already: 'skip', mode: 'account', startEquity: 10000, riskPct: 1, feePerShare: 0.005, feeMin: 1,
   });
   const [result, setResult] = useState(null);         // { kind:'daily'|'intraday', report, trades }
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(null); const [note, setNote] = useState(null);
@@ -181,7 +200,13 @@ export default function Backtest({ doc, saved }) {
   const loadHistory = () => api.backtests().then((rows) => setHistory((rows || []).filter((r) => r.kind === 'daily' || r.kind === 'intraday'))).catch(() => {});
   useEffect(() => {
     loadHistory();
-    api.intradayScreens().then((rows) => setScreens(rows || [])).catch(() => {});
+    api.intradayScreens().then((rows) => {
+      setScreens(rows || []);
+      // opened from Radar's “Test a strategy on this”: that screener, ready to run
+      const s = startScreen && (rows || []).find((x) => x.screen === startScreen);
+      if (s) set({ uni: 'screener', screen: s.screen, start: s.first_day, end: today() });
+      else if (startScreen) setErr('This screener has not found any stocks yet. Give it a schedule in Radar; it appears here after its first scan.');
+    }).catch(() => {});
     api.intradayKey().then(setKey).catch(() => setKey({ hasKey: false }));
   }, []); // eslint-disable-line
   // default the strategy picker to the saved strategy currently open in the builder
@@ -190,14 +215,14 @@ export default function Backtest({ doc, saved }) {
   const curScreen = useMemo(() => screens.find((s) => s.screen === form.screen) || null, [screens, form.screen]);
   function pickTf(tf) {
     // intraday runs on a screener's real days; switch the universe to screener and pre-fill its window
-    if (tf !== 'daily' && form.uni !== 'screener') { const s = screens[0]; set({ tf, uni: 'screener', fill: 'next_open', screen: form.screen || s?.screen || '', start: form.screen ? form.start : (s?.first_day || form.start), end: form.screen ? form.end : (s?.last_day || form.end) }); }
+    if (tf !== 'daily' && form.uni !== 'screener') { const s = screens[0]; set({ tf, uni: 'screener', fill: 'next_open', screen: form.screen || s?.screen || '', start: form.screen ? form.start : (s?.first_day || form.start), end: today() }); }
     else set({ tf, ...(tf !== 'daily' && form.fill === 'desk' ? {} : {}) });
   }
   function pickUni(uni) {
-    if (uni === 'screener' && !form.screen && screens[0]) set({ uni, screen: screens[0].screen, start: screens[0].first_day || form.start, end: screens[0].last_day || form.end });
+    if (uni === 'screener' && !form.screen && screens[0]) set({ uni, screen: screens[0].screen, start: screens[0].first_day || form.start, end: today() });
     else set({ uni });
   }
-  function pickScreen(screen) { const s = screens.find((x) => x.screen === screen); set({ screen, ...(s ? { start: s.first_day || form.start, end: s.last_day || form.end } : {}) }); }
+  function pickScreen(screen) { const s = screens.find((x) => x.screen === screen); set({ screen, ...(s ? { start: s.first_day || form.start, end: today() } : {}) }); }
 
   async function saveKey() {
     const v = keyInput.trim(); if (!v) return;
@@ -215,8 +240,8 @@ export default function Backtest({ doc, saved }) {
       if (isIntraday) {
         if (form.uni !== 'screener') throw new Error('intraday timeframes run on a screener’s picks — choose the Screener universe');
         if (!form.screen) throw new Error('pick a screener');
-        if (!key?.hasKey) throw new Error('add your Polygon API key first (the field above)');
-        const out = await api.runIntraday({ screen: form.screen, start: form.start, end: form.end, interval: form.tf, fill: form.fill, costModel: form.costModel, costBps: +form.costBps || 0, strategy, part });
+        if (form.tf === '1' && !key?.hasKey) throw new Error('add your Polygon API key first (the field above)');
+        const out = await api.runIntraday({ screen: form.screen, start: form.start, end: form.end, interval: form.tf, fill: form.fill, costModel: form.costModel, costBps: +form.costBps || 0, strategy, part, eligibility: { alreadyTrue: form.already } });
         setResult({ kind: 'intraday', report: out.report, trades: out.trades });
       } else {
         const universe = form.uni === 'screener' ? { kind: 'screener', screen: form.screen, start: form.start, end: form.end }
@@ -224,7 +249,7 @@ export default function Backtest({ doc, saved }) {
             : { kind: 'symbols', symbols: form.symbols.split(/[,\s]+/).filter(Boolean) };
         if (form.uni === 'screener' && !form.screen) throw new Error('pick a screener');
         const spec = {
-          name: strategy.name, strategy, universe, part, start: form.start, end: form.end, fill: form.fill, costModel: form.costModel, costBps: +form.costBps,
+          name: strategy.name, strategy, universe, part, start: form.start, end: form.end, fill: form.fill, costModel: form.costModel, costBps: +form.costBps, eligibility: { policy: form.policy, days: +form.days, alreadyTrue: form.already },
           feePerShare: +form.feePerShare, feeMin: +form.feeMin,
           accounting: form.mode === 'account' ? { mode: 'account', startEquity: +form.startEquity, riskPct: +form.riskPct } : { mode: 'unit' },
         };
@@ -240,11 +265,12 @@ export default function Backtest({ doc, saved }) {
     catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
   }
 
-  const fills = isIntraday ? FILLS_I : FILLS_D;
+  const pol = meta?.eligibility?.policies || [], curPol = pol.find((p) => p.id === form.policy), assume = ASSUME.find((x) => x.id === form.fill);
 
   return (
     <div className="bt">
-      {isIntraday && (
+      {isIntraday && form.tf !== '1' && <div className="muted small cov">Uses the 5-minute prices Radar saves for every stock your screeners find. No Polygon key needed.</div>}
+      {form.tf === '1' && (
         <div className="id-key">
           <span className="muted small">Polygon API key</span>
           {key?.hasKey && <span className="id-key-ok">✓ saved {key.masked ? <code>{key.masked}</code> : null}</span>}
@@ -278,14 +304,17 @@ export default function Backtest({ doc, saved }) {
             <label>Screener</label>
             <select className="sel" value={form.screen} onChange={(e) => pickScreen(e.target.value)}>
               <option value="">{screens.length ? 'Pick a screener…' : 'No screeners with history'}</option>
-              {screens.map((s) => <option key={s.screen} value={s.screen}>{s.name} — {s.members} picks · {s.days}d</option>)}
+              {[['now', 'Your screeners'], ['old', 'Old desk (stopped)']].map(([g, title]) => (screens.some((s) => s.group === g) ? <optgroup key={g} label={title}>{screens.filter((s) => s.group === g).map((s) => <option key={s.screen} value={s.screen}>{s.name}: {s.members.toLocaleString('en-US')} finds, {s.days} days</option>)}</optgroup> : null))}
             </select>
           </div>
         )}
         {form.uni === 'symbols' && <div className="bt-field wide"><label>Symbols</label><input className="inp" value={form.symbols} onChange={(e) => set({ symbols: e.target.value })} placeholder="AAPL, MSFT, …" /></div>}
-        <div className="bt-field"><label>From</label><input className="inp" type="date" value={form.start} min={form.uni === 'screener' ? curScreen?.first_day : undefined} max={form.uni === 'screener' ? curScreen?.last_day : undefined} onChange={(e) => set({ start: e.target.value })} /></div>
-        <div className="bt-field"><label>To</label><input className="inp" type="date" value={form.end} min={form.uni === 'screener' ? curScreen?.first_day : undefined} max={form.uni === 'screener' ? curScreen?.last_day : undefined} onChange={(e) => set({ end: e.target.value })} /></div>
-        <div className="bt-field"><label>Fill</label><select className="sel" value={form.fill} onChange={(e) => set({ fill: e.target.value })}>{fills.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></div>
+        <div className="bt-field"><label>From</label><input className="inp" type="date" value={form.start} min={form.uni === 'screener' ? curScreen?.first_day : undefined} max={today()} onChange={(e) => set({ start: e.target.value })} /></div>
+        <div className="bt-field"><label>To</label><input className="inp" type="date" value={form.end} min={form.uni === 'screener' ? curScreen?.first_day : undefined} max={today()} onChange={(e) => set({ end: e.target.value })} /></div>
+        <div className="bt-field"><label>Backtest entry assumption</label><select className="sel" value={form.fill} onChange={(e) => set({ fill: e.target.value })}>{ASSUME.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></div>
+        {form.uni === 'screener' && !isIntraday && <div className="bt-field"><label>A found stock can be bought</label><select className="sel" value={form.policy} onChange={(e) => set({ policy: e.target.value })}>{pol.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></div>}
+        {form.uni === 'screener' && !isIntraday && curPol?.days && <div className="bt-field"><label>Market days</label><input className="inp num" type="number" min="1" max="60" value={form.days} onChange={(e) => set({ days: e.target.value })} /></div>}
+        {form.uni === 'screener' && <div className="bt-field"><label>If the signal was already on when found</label><select className="sel" value={form.already} onChange={(e) => set({ already: e.target.value })}>{(meta?.eligibility?.already || []).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></div>}
         <div className="bt-field"><label>Trading cost</label><select className="sel" value={form.costModel} onChange={(e) => set({ costModel: e.target.value })}><option value="auto">Realistic, per stock</option><option value="fixed">Same for all</option></select></div>
         {form.costModel === 'fixed' && <div className="bt-field"><label>Cost (bps/side)</label><input className="inp num" type="number" value={form.costBps} onChange={(e) => set({ costBps: +e.target.value })} /></div>}
         {!isIntraday && <div className="bt-field"><label>Accounting</label><select className="sel" value={form.mode} onChange={(e) => set({ mode: e.target.value })}><option value="account">account ($)</option><option value="unit">unit (%)</option></select></div>}
@@ -296,13 +325,14 @@ export default function Backtest({ doc, saved }) {
         <button className="btn primary run" onClick={() => run(1)} disabled={busy}>{busy ? 'Running…' : '▶ Run backtest'}</button>
       </div>
 
+      <p className="muted small cov">{form.uni === 'screener' ? `${isIntraday ? 'A stock can only be bought on the day it was found, after the minute it appeared.' : curPol?.about || ''} ` : ''}The entry assumption only sets the price used in this test. It never places an order.{assume?.warn ? ` ${assume.warn}` : ''}</p>
       {note && <div className="ok-note">{note}</div>}
       {err && <div className="err">⚠ {err}</div>}
       {!result && !busy && (
         <div className="muted pad">
           {isIntraday
-            ? 'Pick a strategy and a screener, then run. Your strategy trades each surfaced stock on real Polygon minute bars, after the minute it first appeared that day. Polygon’s free tier is ~5 requests/min, so the first run over a new range fetches a few stock-days and tells you how many remain — re-run to fill the rest; cached days are instant.'
-            : 'Pick a strategy, a universe (a Radar screener’s picks, your shortlist, or a symbol list) and a range, then run on daily bars. Trades enter the day after the signal — the honest desk fill.'}
+            ? 'Pick a strategy and a screener, then run. 5 and 15-minute tests use the prices Radar already saved. 1-minute tests need Polygon, which gives about 5 stock-days a minute on its free plan.'
+            : 'Pick a strategy, then the stocks to test it on: a screener’s finds, your watchlist, or symbols you type.'}
         </div>
       )}
       {result?.kind === 'daily' && <DailyReport rep={result.report} onPart={busy || result.past ? null : run} />}

@@ -2,7 +2,8 @@
 // cases where a backtest can quietly flatter itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { simulate, validateStrategy } from '../core/lab/evaluate.mjs';
+import { simulate } from '../core/lab/evaluate.mjs';
+import { checkStrategy as validateStrategy } from '../core/lab/validate.mjs';
 import { report } from '../core/lab/report.mjs';
 import { runBacktest } from '../core/lab/backtest.mjs';
 

@@ -23,5 +23,10 @@ db.tables.radar_signal_outcome = [['trend-leaders', 1.4], ['volume-surges', -1.5
   const x = edge + wobble(i * 2 + k, s), hold = (h) => ({ r: x + h / 10, up: 4 + h / 5, dn: -3 - h / 8, du: Math.ceil(h / 2), dd: 1, spy: h / 20, sec: h / 25 });
   return { owner_id: 'e2e-user', day, screener, ticker: `T${i}${k}`, rules: null, through: '2026-12-22', complete: false, o: { e: 50, m: 581, cost: 0.12, atr: 3, d: { r: x, up: Math.max(x, 0) + 2, dn: Math.min(x, 0) - 1, tu: 45, td: 80, spy: 0.1, pu: [5, 45, null], pd: [60, null] }, up: [0.05, 0.4, 2, 6, null], dn: [0.2, 3, null, null], h: Object.fromEntries([1, 5, 10, 20].filter((h) => i + h < weekdays.length).map((h) => ['d' + h, hold(h)])) } };
 })));
+// the user's own screener, built yesterday, with its first finds (made up)
+db.tables.radar_screener = [{ owner_id: 'e2e-user', id: 'mine-1', kind: 'custom', name: 'My First Screener', description: 'Made in the builder', filters: [], conditions: [], windows: [], sort: null, enabled: true }];
+db.tables.radar_register.push(...['AAPL', 'MSFT', 'NVDA'].flatMap((ticker) => ['2026-12-01', '2026-12-08'].map((day) => ({ ...db.tables.radar_register[0], screener: 'mine-1', ticker, day, first_seen: `${day}T14:46:20Z`, rules: 'abc' }))));
+db.tables.radar_snapshot_label.push(...['AAPL', 'MSFT', 'NVDA'].flatMap((ticker, k) => ['2026-12-01', '2026-12-08'].map((day, d) => ({ owner_id: 'e2e-user', day, ticker, bars: Array.from({ length: 78 }, (_, i) => { const p = 100 + 4 * Math.sin(i / 6 + k + d); return { t: Date.parse(`${day}T14:30:00Z`) / 1000 + i * 300, o: p, h: p + 0.5, l: p - 0.5, c: p + 0.1, v: 1000 }; }) }))));
+const rpc = db.rpc; db.rpc = async (name, a) => { const r = await rpc(name, a); if (name === 'radar_register_index') r.data = [...r.data, ['now', 'mine-1', '2026-12-01', 3], ['now', 'mine-1', '2026-12-08', 3]]; return r; };
 setClientFactory(() => db);
 start(+process.argv[2] || 8799, { scheduler: false });

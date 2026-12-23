@@ -277,3 +277,9 @@ table.trades td { padding: 6px 9px; border-bottom: 1px solid var(--surface3); }
 .qpchart-btn:disabled { opacity: .35; }
 
 /* the candles' own date and prices */.reg-facts{font-size:12px;margin:0 0 8px;color:var(--muted)}.reg-facts b{color:var(--text)}
+
+.b-assume { display: grid; gap: 4px; font-size: 12px; color: var(--muted); } .b-assume .sel { width: 100%; min-width: 0; }
+.run-card { background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.run-card summary { cursor: pointer; font-weight: 650; } .run-card dl { margin: 8px 0 2px; display: grid; gap: 6px; }
+.run-card dl div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; } .run-card dt { color: var(--muted); } .run-card dd { margin: 0; }
+@media (max-width: 700px) { .bt-field { min-width: 0; max-width: 100%; } .bt-field .sel { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; } }

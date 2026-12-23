@@ -11,6 +11,7 @@ import CandleChart from './chart.jsx';
 import Builder from './builder.jsx';
 import Backtest from './backtest.jsx';
 import Register from './register.jsx';
+import { setAssume } from './assume.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const RANGES = ['6mo', '1y', '2y', '5y'];
@@ -25,7 +26,8 @@ export default function App() {
   const [doc, setDoc] = useState(null);
   const [preview, setPreview] = useState(null);
   const [saved, setSaved] = useState([]);
-  const [tab, setTab] = useState('chart');
+  const [startScreen] = useState(() => { try { return new URLSearchParams(window.location.search).get('screen') || ''; } catch { return ''; } });   // “Test a strategy on this” in Radar
+  const [tab, setTab] = useState(startScreen ? 'backtest' : 'chart');
   const [theme, setTh] = useState(getTheme());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -46,7 +48,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const m = await api.meta(); setMeta(m);
+        const m = await api.meta(); setAssume(m.entryAssumptions); setMeta(m);
         const first = m.templates[0]?.doc ? clone(m.templates[0].doc) : { name: 'New strategy', side: 'long', fill: 'desk', entry: { logic: 'AND', rules: [] }, exit: { logic: 'OR', rules: [] }, risk: { sl: { type: 'pct', value: 8 } } };
         setDoc(first);
         api.strategies().then(setSaved).catch(() => {});
@@ -75,7 +77,7 @@ export default function App() {
     try { const r = await api.saveStrategy(doc, doc.id); setDoc((d) => ({ ...d, id: r.id })); setDirty(false); api.strategies().then(setSaved); flash(`Saved “${r.name}” · v${r.version}`); }
     catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
   }
-  async function onDelete(id) { try { await api.deleteStrategy(id); setSaved((s) => s.filter((x) => x.id !== id)); if (doc.id === id) setDoc((d) => ({ ...d, id: undefined })); flash('Deleted'); } catch (e) { setErr(String(e.message || e)); } }
+  async function onDelete(id) { if (!window.confirm('Delete this strategy and all its versions? Tests you already ran keep their own copy.')) return; try { await api.deleteStrategy(id); setSaved((s) => s.filter((x) => x.id !== id)); if (doc.id === id) setDoc((d) => ({ ...d, id: undefined })); flash('Deleted'); } catch (e) { setErr(String(e.message || e)); } }
   function onNew() { const d = BLANK(); setDoc(d); setDirty(false); flash('New strategy — build it, then Save'); runPreview(symbol, d, range); }
   const editDoc = (d) => { setDoc(d); setDirty(true); };
 
@@ -131,7 +133,7 @@ export default function App() {
           <aside className={cls('build-col', panel === 'strategy' && 'open')}>
             <button className="panel-close" onClick={() => setPanel(null)}>✕ Close builder</button>
             <Builder meta={meta} doc={doc} setDoc={editDoc} onEvaluate={() => runPreview()} onSave={onSave} onNew={onNew}
-              saved={saved} onLoad={onLoad} onDelete={onDelete} templates={meta.templates} onTemplate={onTemplate} busy={busy} dirty={dirty} />
+              saved={saved} onLoad={onLoad} onDelete={onDelete} templates={meta.templates} onTemplate={onTemplate} onVersion={(v) => { setDoc({ ...v.doc, id: doc.id }); setDirty(true); runPreview(symbol, v.doc, range); flash(`Version ${v.version} is open. Save to make it the newest.`); }} busy={busy} dirty={dirty} />
           </aside>
           <nav className="lab-rail" aria-label="Chart tools">
             <button className={cls(panel === 'strategy' && 'on')} onClick={() => setPanel((p) => (p === 'strategy' ? null : 'strategy'))} title="Strategy builder"><b>⚙</b><small>Strategy</small></button>
@@ -141,7 +143,7 @@ export default function App() {
         </div>
       )}
 
-      {tab === 'backtest' && <Backtest doc={doc} saved={saved} />}
+      {tab === 'backtest' && <Backtest doc={doc} saved={saved} meta={meta} startScreen={startScreen} />}
 
       {tab === 'register' && <Register />}
 

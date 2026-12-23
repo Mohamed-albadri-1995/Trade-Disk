@@ -21,6 +21,7 @@ export const api = {
   strategies: () => j('/api/lab/strategies'),
   strategy: (id) => j(`/api/lab/strategies/${encodeURIComponent(id)}`),
   saveStrategy: (doc, id) => post('/api/lab/strategies', { doc, id }),
+  versions: (id) => j(`/api/lab/strategies/${encodeURIComponent(id)}/versions`),
   deleteStrategy: (id) => j(`/api/lab/strategies/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // backtests
   backtest: (spec) => post('/api/lab/backtest', spec),

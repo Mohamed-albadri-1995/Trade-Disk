@@ -50,6 +50,7 @@ await step('each built-in runs', async () => {
 });
 
 await step('filters', async () => {
+  await page.locator('#preset').selectOption('volume-surges').catch(() => {}); await page.waitForTimeout(2500);   // one that has stocks
   const count = () => page.locator('.stockcard').count();
   const apply = async () => { await page.locator('button', { hasText: 'Apply Filters' }).click(); await page.waitForTimeout(300); };
   const before = await count();

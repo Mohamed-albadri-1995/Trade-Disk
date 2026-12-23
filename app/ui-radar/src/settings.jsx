@@ -109,6 +109,7 @@ function SavedScreener({ c, onEdit, onDelete }) {
         <small><b>RUN</b> {scheduleSummary(windows) || 'No schedule defined'} · {c.timezone || 'device'} time</small>
       </div>
       <div className="saved-screener-actions">
+        <a className="sc-test" href={`/lab/?screen=${encodeURIComponent(c.id)}`}>Test a strategy</a>
         <button onClick={() => onEdit(c.id)}>Edit</button>
         <button onClick={() => onDelete(c.id)}>Delete</button>
       </div>

@@ -10,7 +10,7 @@
 // real bracket order is priced; a gap through the stop is charged (filled at the
 // open), a target fills at its level. This is why a backtest here does not flatter.
 
-import { compute, source, resolve, SOURCES } from './library.mjs';
+import { compute, source, SOURCES } from './library.mjs';
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const NA = NaN;
@@ -219,10 +219,14 @@ export function simulate(bars, strat, opts = {}) {
   const entryMode = risk.entry_mode || 'edge';
   const n = bars.length;
   const trades = [];
-  let cooldownUntil = -1, perDay = {}, exitPreview = new Array(n).fill(false);
+  const step = fill === 'close' || fill === 'live' ? 0 : 1;
+  let alreadyTrue = 0, cooldownUntil = -1, perDay = {}, exitPreview = new Array(n).fill(false);
 
   for (let i = 0; i < n; i++) {
-    const fire = entryMode === 'edge' ? (entrySig[i] && !(i > 0 && entrySig[i - 1])) : entrySig[i];
+    let fire = entryMode === 'edge' ? (entrySig[i] && !(i > 0 && entrySig[i - 1])) : entrySig[i];
+    // the entry condition was already true when the stock could first be bought (its screener
+    // found it late): there is no new signal to act on. Counted, and bought only if asked.
+    if (!fire && entrySig[i] && i > 0 && opts.canEnter && i > cooldownUntil && i + step < n && opts.canEnter(i + step, i) && !opts.canEnter(i - 1 + step, i - 1)) { alreadyTrue++; fire = opts.alreadyTrue === 'enter'; }
     if (!fire || i <= cooldownUntil) continue;
 
     // where the fill lands and which price prices the brackets
@@ -349,34 +353,7 @@ export function simulate(bars, strat, opts = {}) {
     cooldownUntil = exitBar + (risk.cooldown_bars | 0);
     i = exitBar;                                        // flat-only: resume scanning after the exit
   }
-  return { trades, entrySig, exitPreview: hasExit ? exitPreview : null };
-}
-
-// ===== validation (used on save) ===========================================
-export function validateStrategy(strat) {
-  const errors = [];
-  if (!strat || typeof strat !== 'object') return { ok: false, errors: ['not an object'] };
-  if (!['long', 'short'].includes(strat.side)) errors.push('side must be long or short');
-  if (strat.fill && !FILLS.includes(strat.fill)) errors.push(`unknown fill model: ${strat.fill}`);
-  const scanGroup = (g, where) => {
-    for (const r of g.rules || []) {
-      if (r.logic) { scanGroup(r, where); continue; }
-      for (const side of ['left', 'right']) {
-        const op = r[side]; if (!op) continue;
-        if (op.kind === 'primitive' && !resolve(op.name)) errors.push(`unknown primitive: ${op.name}`);
-        if (op.kind === 'trade' && where === 'entry') errors.push('a trade operand cannot be used in the entry group');
-      }
-    }
-  };
-  if (strat.entry) scanGroup(strat.entry, 'entry'); else errors.push('an entry group is required');
-  if (strat.exit) scanGroup(strat.exit, 'exit');
-  const risk = strat.risk || {};
-  if (Array.isArray(risk.targets)) {
-    for (const t of risk.targets) if (t.r_multiple != null && !risk.sl) errors.push('an R-multiple target needs a stop');
-    const sum = risk.targets.reduce((a, t) => a + (+t.fraction || 0), 0);
-    if (sum > 1 + 1e-9) errors.push(`target fractions sum to ${sum.toFixed(2)} (over 1)`);
-  }
-  return { ok: errors.length === 0, errors };
+  return { trades, entrySig, alreadyTrue, exitPreview: hasExit ? exitPreview : null };
 }
 
 // A light preview over one bars frame, for the chart drawer.

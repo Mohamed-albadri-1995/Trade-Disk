@@ -28,7 +28,7 @@ const clock = (min) => { if (min == null) return null; const t = 570 + min; retu
 export async function run(pairs, barsByKey, strategy, opts = {}) {
   const fill = opts.fill || 'desk', costOf = typeof opts.costBps === 'function' ? opts.costBps : () => +opts.costBps || 0;
   const trades = [];
-  const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0, engineErrors: 0 };
+  const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0, alreadyTrue: 0, engineErrors: 0 };
   for (const p of pairs) {
     const all = barsByKey.get(`${p.day}|${p.ticker}`);
     if (!all || all.length < 5) { cov.noBars++; continue; }
@@ -44,7 +44,7 @@ export async function run(pairs, barsByKey, strategy, opts = {}) {
     let kept;
     // indicators from the REAL qp library (Python) on this day's minute bars — the
     // same values the live algo trades; null → the JS library (bar-for-bar verified).
-    try { const prims = await qpPrims(bars, strategy); kept = simulate(bars, strategy, { fill, costBps: costOf(p), prims, canEnter }).trades || []; }
+    try { const prims = await qpPrims(bars, strategy); const sim = simulate(bars, strategy, { fill, costBps: costOf(p), prims, canEnter, alreadyTrue: opts.alreadyTrue }); kept = sim.trades; cov.alreadyTrue += sim.alreadyTrue; }
     catch (e) { cov.engineErrors++; cov.firstError ||= `${p.ticker} ${p.day}: ${String(e.message || e).slice(0, 160)}`; continue; }
     if (!kept.length) { cov.noSignal++; continue; }
     for (const t of kept) trades.push({
@@ -81,10 +81,10 @@ function summarise(trades, cov, opts) {
     equityCurveR: curve,
     headline: n
       ? `${n} trades · ${wins}W/${losses}L${scratch ? `/${scratch}=` : ''} · ${resolved ? Math.round(wins / resolved * 100) : 0}% win · ${r3(sumR)}R total · ${withR.length ? r3(sumR / withR.length) : 0}R/trade`
-      : (cov.withBars ? 'No signals — the strategy produced no entries on the stocks that had bars.' : 'No minute bars yet for this screen/range — run again to fetch more (5/min on free Polygon).'),
+      : (cov.withBars ? 'No signals — the strategy produced no entries on the stocks that had bars.' : 'No minute prices yet for this screener and period.'),
     notes: [
-      `Your strategy ran on real 1-minute bars; a stock was tradeable only after the minute it first appeared on the screen that day.`,
-      cov.noBars ? `${cov.noBars} of ${cov.pairs} stock-days have no minute bars cached yet — re-run to fetch more (Polygon free tier is ~5 requests/min).` : `All ${cov.pairs} stock-days had minute bars.`,
+      `Your strategy ran on real ${opts.interval || 1}-minute prices; a stock was tradeable only after the minute it first appeared on the screen that day.`,
+      cov.noBars ? `${cov.noBars} of ${cov.pairs} stock-days have no minute prices yet and are not in the result.` : `All ${cov.pairs} stock-days had minute bars.`,
       ...(cov.engineErrors ? [`${cov.engineErrors} stock-days could not be tested and are NOT in the result. First one: ${cov.firstError}`] : []),
       `Positions still open are sold at the market's close.`,
       `R is the strategy's own risk unit (its stop). Costs: ${costNote(opts)}.`,

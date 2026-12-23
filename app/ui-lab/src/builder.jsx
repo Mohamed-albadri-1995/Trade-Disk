@@ -2,7 +2,9 @@
 // operands (a price, a library indicator, or a number), an operator, and groups
 // (AND / OR / at-least / then). A risk block adds the stop, targets and discipline.
 // It emits the exact strategy document the engine evaluates — no second grammar.
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from './api.js';
+import { ASSUME } from './assume.js';
 import { cls } from './lib.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -142,7 +144,20 @@ function Risk({ risk, onChange }) {
   );
 }
 
-export default function Builder({ meta, doc, setDoc, onEvaluate, onSave, onNew, saved, onLoad, onDelete, templates, onTemplate, busy, dirty }) {
+// Every saved version, newest first, with what changed. Old ones are never overwritten.
+const nice = (p) => p.replace(/\.?rules\.(\d+)/g, (_, n) => ` condition ${+n + 1}`).replace(/\.?targets\.(\d+)/g, (_, n) => ` target ${+n + 1}`).replace(/\./g, ' ').replace(/_/g, ' ').trim();
+function Versions({ id, latest, onOpen }) {
+  const [list, setList] = useState(null);
+  useEffect(() => { let on = true; api.versions(id).then((l) => on && setList(l)).catch(() => on && setList([])); return () => { on = false; }; }, [id, latest]);
+  if (!list || list.length < 2) return null;
+  return (
+    <details className="b-saved"><summary className="muted small">Older versions ({list.length - 1})</summary>
+      {list.map((v, i) => <div key={v.version} className="saved-row"><button className="saved-name" onClick={() => onOpen(v)} disabled={i === 0}>Version {v.version}{i === 0 ? ' (newest)' : ''} <em>{new Date(v.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{v.changed.length ? ` · changed: ${v.changed.slice(0, 3).map(nice).join(', ')}${v.changed.length > 3 ? ` and ${v.changed.length - 3} more` : ''}` : ''}</em></button></div>)}
+    </details>
+  );
+}
+
+export default function Builder({ meta, doc, setDoc, onEvaluate, onSave, onNew, saved, onLoad, onDelete, templates, onTemplate, onVersion, busy, dirty }) {
   if (!meta) return <div className="muted pad">Loading the builder…</div>;
   const d = doc;
   return (
@@ -150,10 +165,13 @@ export default function Builder({ meta, doc, setDoc, onEvaluate, onSave, onNew, 
       <div className="b-id">
         <input className="inp name" value={d.name} onChange={(e) => setDoc({ ...d, name: e.target.value })} placeholder="Strategy name" />
         <select className="sel" value={d.side} onChange={(e) => setDoc({ ...d, side: e.target.value })}><option value="long">Long</option><option value="short">Short</option></select>
-        <select className="sel" value={d.fill || 'desk'} onChange={(e) => setDoc({ ...d, fill: e.target.value })} title="fill model">
-          {meta.fills.map((f) => <option key={f} value={f}>{f}</option>)}
-        </select>
       </div>
+      <label className="b-assume">Backtest entry assumption
+        <select className="sel" value={d.fill === 'live' ? 'close' : d.fill || 'desk'} onChange={(e) => setDoc({ ...d, fill: e.target.value })}>
+          {ASSUME.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+        <small>Only the price used in tests. It never places an order.</small>
+      </label>
 
       <Group meta={meta} title="Entry when" group={d.entry} onChange={(g) => setDoc({ ...d, entry: g })} />
       <Group meta={meta} title="Exit when" group={d.exit} onChange={(g) => setDoc({ ...d, exit: g })} />
@@ -165,6 +183,8 @@ export default function Builder({ meta, doc, setDoc, onEvaluate, onSave, onNew, 
         <button className="btn" onClick={onNew} disabled={busy} title="Start a new blank strategy">＋ New</button>
         {d.id && <button className="btn danger" onClick={() => onDelete(d.id)} disabled={busy} title="Delete this strategy">🗑</button>}
       </div>
+
+      {d.id && <Versions id={d.id} latest={saved.find((s) => s.id === d.id)?.version} onOpen={onVersion} />}
 
       <div className="b-templates">
         <div className="muted small">Start from a template</div>
