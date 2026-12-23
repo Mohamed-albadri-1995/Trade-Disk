@@ -27,6 +27,8 @@
 //  • Target and stop are in ATR, matching the data; realized R is normalised to the
 //    stop (win = target/stop R, loss = −1R), minus any per-trade cost in R.
 
+import { oldScreen } from './screenNames.mjs';
+
 const DAY = 'day', TICK = 'ticker';
 
 // Page through a filtered table (PostgREST caps a page at 1000 rows).
@@ -63,6 +65,7 @@ export async function screenReplay(sb, spec = {}) {
 
   const cat = (await fetchAll(sb, 'radar_screen_catalog', (q) => q.eq('screen', screen)))[0];
   if (!cat) throw new Error(`unknown screen "${screen}"`);
+  cat.name = oldScreen(screen, cat.name).name;
   const start = spec.start || cat.first_day;
   const end = spec.end || cat.last_day;
 

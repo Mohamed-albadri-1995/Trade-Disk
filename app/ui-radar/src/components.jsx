@@ -111,8 +111,8 @@ export function StockCard({ s, selected, saved, onOpen, onToggleStar, variant = 
 }
 
 const CHECK_LABELS = {
-  premarket: 'Pre-Market Movers', earnings: 'Earnings Catalyst', canslimfilter: 'CAN SLIM Setup',
-  ema: 'Above 20 EMA', stacked: '9 > 13 > 20 > 50 EMA', hot: 'Hot Stocks', newsfilter: 'News in last 24h',
+  premarket: 'Moved 2%+ before the open', earnings: 'Earnings within 7 days', canslimfilter: 'Earnings growth 25%+',
+  ema: 'Above 20 EMA', stacked: '9 > 13 > 20 > 50 EMA', hot: 'Up 4%+ today', newsfilter: 'News in last 24h',
 };
 
 // The left filter panel — the approved screener layout, controlled by App state.
