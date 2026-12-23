@@ -16,6 +16,7 @@
 
 const UA = 'Trade-Disk research tool admin@trade-disk.app';
 const TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json';
+import { dashed } from './yahoo.mjs';
 const FACTS_URL = (cik) => `https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`;
 
 const DAY = 86400000;
@@ -42,7 +43,7 @@ async function resolveCik(ticker) {
       }
     }
   }
-  return _tickerMap.get(String(ticker).toUpperCase()) || null;
+  return _tickerMap.get(dashed(ticker)) || null;
 }
 
 // ── small helpers ───────────────────────────────────────────────────────────
