@@ -10,7 +10,7 @@ import { COLUMNS, listScreeners, getScreener, toCard, delayOf } from '../core/sc
 import { conditionsToFilters, CLASSIFICATION } from '../core/screenerTranslate.mjs';
 import { background, cachedNews, warmNews } from '../core/newsFlags.mjs';
 import { allRows } from '../lib/pages.mjs';
-import { scorecard as buildScorecard } from '../core/scorecard.mjs';
+import { research } from '../core/research.mjs';
 import { runScreener, readRegister, tickerStamps } from '../core/register.mjs';
 import { collect, collectionStatus } from '../core/collect.mjs';
 import { computeLabels } from '../core/labels.mjs';
@@ -159,13 +159,12 @@ export async function collectStatus(sb) { return collectionStatus(sb); }
 // Compute today's outcome labels now (normally the scheduler does this after the close).
 // `day` (YYYY-MM-DD, optional) back-fills a past day — Yahoo keeps 5-minute bars for about a month.
 export async function labelsNow(sb, uid, day) { return /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? computeLabels(sb, uid, day) : computeLabels(sb, uid); }
-// Does each screener work? Every stock it surfaced, bought at the first bar after it was
-// seen, sold at the close, after costs and against SPY (core/scorecard.mjs).
-export async function scorecard(sb) {
-  const [raw, cfg] = await Promise.all([sb.rpc('radar_pick_outcomes', {}).then(chk), screenerConfigs(sb)]);
-  const picks = (raw || []).map(([day, screener, ticker, entry, close, hi, lo, adr, spyEntry, spyClose]) => ({ day, screener, ticker, entry, close, hi, lo, adr, spyEntry, spyClose }));
-  const names = Object.fromEntries([...listScreeners().map((s) => [s.key, s.name]), ...cfg.custom.map((c) => [c.id, c.name])]);
-  return buildScorecard(picks, { names });
+// Does each screener work, for day trades and for holding? Reads what the nightly job worked
+// out for every stock found (core/outcomes.mjs) and judges it (core/research.mjs).
+export async function scorecard(sb, { from, to } = {}) {
+  const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
+  const [rows, cfg] = await Promise.all([allRows(() => sb.from('radar_signal_outcome').select('day,screener,ticker,rules,o').order('day').order('screener').order('ticker')), screenerConfigs(sb)]);
+  return research(rows, { from: date(from), to: date(to), names: Object.fromEntries([...listScreeners().map((s) => [s.key, s.name]), ...cfg.custom.map((c) => [c.id, c.name])]) });
 }
 // Export a day's collected data (owner-scoped) as JSON, for model-building offline.
 export async function exportData(sb, day) {

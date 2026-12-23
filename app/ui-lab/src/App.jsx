@@ -58,7 +58,7 @@ export default function App() {
     if (!d) return;
     setBusy(true); setErr(null);
     try {
-      const p = await api.preview(sym, d, { range: rg, fill: d.fill, costBps: 2 });
+      const p = await api.preview(sym, d, { range: rg, fill: d.fill, costModel: 'auto' });
       if (p.error) { setErr(p.error); setPreview((prev) => prev); } else setPreview(p);
     } catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
   }, [symbol, doc, range]);

@@ -113,7 +113,7 @@ async function api(req, res, url) {
         if (sub === 'register-days') return json(res, await registers.days(sb, url.searchParams.get('screen')));
         if (sub === 'register-day') return json(res, await registers.day(sb, url.searchParams.get('screen'), url.searchParams.get('day')));
         if (sub === 'intraday-bars') return json(res, await registers.intradayBars(sb, uid, url.searchParams.get('ticker'), url.searchParams.get('day'), url.searchParams.get('interval')));
-        if (sub === 'scorecard') return json(res, await radar.scorecard(sb));
+        if (sub === 'scorecard') return json(res, await radar.scorecard(sb, { from: url.searchParams.get('from'), to: url.searchParams.get('to') }));
         if (sub === 'collection') return json(res, await radar.collectStatus(sb));
         if (sub === 'export') return json(res, await radar.exportData(sb, url.searchParams.get('day')));
         if (sub === 'analysis' && seg[3]) return json(res, await radar.analysis(sb, decodeURIComponent(seg[3]), { n: url.searchParams.get('name'), sec: url.searchParams.get('sec'), cap: url.searchParams.get('cap'), capBand: url.searchParams.get('capBand'), tags: (url.searchParams.get('tags') || '').split(',').filter(Boolean) }, uid));

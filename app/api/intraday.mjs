@@ -16,6 +16,9 @@
 
 import { bars as fetchBars, hasKey } from '../providers/polygon.mjs';
 import { run as runEngine } from '../core/intradayBacktest.mjs';
+import { sideBps, dollarVolBefore } from '../core/costs.mjs';
+import { finished } from '../core/outcomes.mjs';
+import * as yahoo from '../providers/yahoo.mjs';
 import { spread, takePart } from '../core/sample.mjs';
 import { validateStrategy } from '../core/lab/evaluate.mjs';
 import { renameCatalog, oldScreen } from '../core/screenNames.mjs';
@@ -95,6 +98,14 @@ async function fillCache(sb, uid, pairs, cache, key, mult, interval) {
   return { fetched, rateLimited, needed: need.length };
 }
 
+// What trading each stock-day costs, from its daily prices before that day. A stock whose
+// daily prices cannot be read gets the middle estimate.
+async function stockCosts(pairs) {
+  const daily = {}, list = [...new Set(pairs.map((p) => p.ticker))];
+  for (let i = 0; i < list.length; i += 8) { const { out } = await yahoo.charts(list.slice(i, i + 8), { range: '1y', interval: '1d' }); for (const [t, r] of Object.entries(out)) daily[t] = finished(r.bars, new Date()); }
+  return (p) => { const d = daily[p.ticker], i = d ? d.findIndex((b) => b.day === p.day) : -1; return i > 0 ? sideBps({ price: d[i].o, dollarVol: dollarVolBefore(d, i) }) : sideBps({}); };
+}
+
 // Run one intraday backtest, persist it (kind 'intraday' in lab_backtest), return it.
 export async function runIntraday(sb, uid, spec = {}) {
   const key = await getKey(sb);
@@ -118,7 +129,7 @@ export async function runIntraday(sb, uid, spec = {}) {
   const cache = await loadCache(sb, pairs, interval);
   const fill = await fillCache(sb, uid, pairs, cache, key, mult, interval);
 
-  const opts = { fill: spec.fill || 'next_open', costBps: Math.max(0, +spec.costBps || 0) };
+  const opts = { fill: spec.fill || 'next_open', costBps: spec.costModel === 'auto' ? await stockCosts(pairs.filter((p) => cache.get(pairKey(p))?.length)) : Math.max(0, +spec.costBps || 0) }, costSaved = spec.costModel === 'auto' ? 'auto' : opts.costBps;
   const { report, trades } = await runEngine(pairs, cache, strategy, opts);
 
   const cached = pairs.filter((p) => cache.has(`${p.day}|${p.ticker}`)).length;
@@ -139,10 +150,10 @@ export async function runIntraday(sb, uid, spec = {}) {
   const name = `${cat.name} · ${tf} · ${start}→${end}${pick.parts > 1 ? ` · part ${pick.part}/${pick.parts}` : ''}`;
   chk(await sb.from('lab_backtest').insert({
     owner_id: uid, id, name, status: 'done',
-    spec: { kind: 'intraday', part: pick.part, screen, screenName: cat.name, start, end, interval, fill: opts.fill, costBps: opts.costBps, strategy },
+    spec: { kind: 'intraday', part: pick.part, screen, screenName: cat.name, start, end, interval, fill: opts.fill, costBps: costSaved, strategy },
     report, trades,
   }));
-  return { id, name, report, trades, spec: { kind: 'intraday', screen, start, end, interval, fill: opts.fill, costBps: opts.costBps } };
+  return { id, name, report, trades, spec: { kind: 'intraday', screen, start, end, interval, fill: opts.fill, costBps: costSaved } };
 }
 
 export async function listIntraday(sb) {

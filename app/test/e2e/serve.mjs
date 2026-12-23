@@ -18,5 +18,10 @@ db.tables.radar_snapshot = Array.from({ length: 12 }, (_, i) => ({ owner_id: 'e2
 db.tables.radar_snapshot_facts = [{ owner_id: 'e2e-user', day: '2026-12-01', ticker: 'T0', taken_at: '2026-12-01T14:46:20Z', analysis: await buildAnalysis('AAPL', { scan: { sec: 'Phones' } }) }];
 db.rpc = async (name) => ({ error: null, data: name === 'radar_storage_mb' ? 415.5 : name === 'radar_register_index' ? [['now', 'trend-leaders', '2026-12-01', 1], ['now', 'volume-surges', '2026-12-01', 1], ['old', 'big-move', '2026-10-16', 2], ['old', 'gap-volume', '2026-08-04', 1], ['old', 'vwap-reclaim-mirror', '2026-08-04', 1]] : [['trend-leaders', 0.9], ['ma-stack-breakout', 0], ['volume-surges', -1.4]].flatMap(([key, edge], s) =>
   Array.from({ length: 90 }, (_, i) => [`2026-1${i % 2}-${String(1 + (i % 28)).padStart(2, '0')}`, key, 'T' + i, 100, 100 + edge + wobble(i, s), 103, 98, 2, 500, 500.5])) });
+const weekdays = Array.from({ length: 80 }, (_, i) => new Date(Date.UTC(2026, 8, 7 + i))).filter((d) => d.getUTCDay() % 6).map((d) => d.toISOString().slice(0, 10));
+db.tables.radar_signal_outcome = [['trend-leaders', 1.4], ['volume-surges', -1.5], ['growth-pullback', 0.1]].flatMap(([screener, edge], s) => weekdays.flatMap((day, i) => [0, 1].map((k) => {
+  const x = edge + wobble(i * 2 + k, s), hold = (h) => ({ r: x + h / 10, up: 4 + h / 5, dn: -3 - h / 8, du: Math.ceil(h / 2), dd: 1, spy: h / 20, sec: h / 25 });
+  return { owner_id: 'e2e-user', day, screener, ticker: `T${i}${k}`, rules: null, through: '2026-12-22', complete: false, o: { e: 50, m: 581, cost: 0.12, atr: 3, d: { r: x, up: Math.max(x, 0) + 2, dn: Math.min(x, 0) - 1, tu: 45, td: 80, spy: 0.1, pu: [5, 45, null], pd: [60, null] }, up: [0.05, 0.4, 2, 6, null], dn: [0.2, 3, null, null], h: Object.fromEntries([1, 5, 10, 20].filter((h) => i + h < weekdays.length).map((h) => ['d' + h, hold(h)])) } };
+})));
 setClientFactory(() => db);
 start(+process.argv[2] || 8799, { scheduler: false });

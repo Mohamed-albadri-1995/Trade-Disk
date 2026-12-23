@@ -7,6 +7,7 @@
 // times. The register is per account, per screener, per ET trading day, persisted in
 // radar_register (which also becomes the historical daily record the Lab can backtest).
 
+import { createHash } from 'node:crypto';
 import * as tv from '../providers/tradingview.mjs';
 import { COLUMNS, toCard, delayOf } from './screeners.mjs';
 import { cachedNews } from './newsFlags.mjs';
@@ -21,6 +22,10 @@ const COLORS = ['', 'blue', 'purple', 'orange', 'green'];
 export const etDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 const etTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }) + ' ET' : null);
 
+// A short fingerprint of a screener's rules, kept with every find: results earned by old
+// rules must not be credited to new ones.
+export const rulesOf = ({ filters, anyOf = null, sort, limit = 50 }) => createHash('sha256').update(JSON.stringify([filters, anyOf, sort, limit])).digest('hex').slice(0, 10);
+
 // Run one screener (built-in or custom) and merge its results into today's register.
 // `spec` = { key, filters, sort, limit }. Returns the full merged list for the UI.
 export async function runScreener(sb, uid, spec) {
@@ -31,15 +36,15 @@ export async function runScreener(sb, uid, spec) {
 
   const day = etDay();
   const now = new Date().toISOString();
-  const existing = chk(await sb.from('radar_register').select('ticker, sym, card, first_seen, last_live').eq('owner_id', uid).eq('day', day).eq('screener', key));
+  const existing = chk(await sb.from('radar_register').select('ticker, sym, card, first_seen, last_live, rules').eq('owner_id', uid).eq('day', day).eq('screener', key));
   const prevBy = Object.fromEntries(existing.map((e) => [e.ticker, e]));
 
-  const toWrite = [];
+  const toWrite = [], rules = rulesOf(spec);
   // 1) the stocks this scan returned — live now, data fresh from the scan
   for (const { card, sym } of liveCards) {
     const prev = prevBy[card.t];
     toWrite.push({ owner_id: uid, day, screener: key, ticker: card.t, sym: sym || prev?.sym || null,
-      card, live: true, first_seen: prev?.first_seen || now, last_live: now, updated_at: now });
+      card, live: true, first_seen: prev?.first_seen || now, last_live: now, updated_at: now, rules: prev ? prev.rules ?? null : rules });
   }
   // 2) the stocks carried over from earlier today — not live now, but KEPT and their
   //    data re-quoted so the list stays current (data of all stocks updated each scan)
@@ -53,7 +58,7 @@ export async function runScreener(sb, uid, spec) {
   }
   for (const e of carried) {
     toWrite.push({ owner_id: uid, day, screener: key, ticker: e.ticker, sym: e.sym,
-      card: refreshed[e.ticker] || e.card, live: false, first_seen: e.first_seen, last_live: e.last_live, updated_at: now });
+      card: refreshed[e.ticker] || e.card, live: false, first_seen: e.first_seen, last_live: e.last_live, updated_at: now, rules: e.rules ?? null });
   }
 
   // stamp each card with the news flag when it is already known (looked up in the background)

@@ -23,6 +23,16 @@ function Parts({ c, total, what, onPart }) {
   );
 }
 
+// Did it still work on the last part of the period? The part to leave alone while tuning.
+function Check({ c, unit, cost }) {
+  const f = (x) => (x == null ? '—' : unit === '$' ? money(x) : pct(x));
+  const say = { held: 'It still made money in the check period.', failed: 'It made money before, then lost in the check period. That is what a strategy fitted to the past looks like.', few: 'Too few trades in the check period to tell.', none: 'It did not make money in the first part either.' };
+  return (<>
+    {cost != null && <div className="muted small cov">Trading cost used: {fmt(cost, 2)}% per trade on average, in and out. An estimate, not a quote.</div>}
+    {c && <div className={c.verdict === 'failed' ? 'warn' : 'muted small cov'}><b>Check period (from {c.from}):</b> {f(c.after.average)} a trade over {c.after.trades} trades, against {f(c.before.average)} over {c.before.trades} before it. {say[c.verdict]} Change your strategy by looking only at the earlier part.</div>}
+  </>);
+}
+
 // ───────────────────────── daily report ─────────────────────────
 function EquityCurve({ curve, money: isMoney }) {
   const wrap = useRef(null), cv = useRef(null); const [w, setW] = useState(600);
@@ -85,6 +95,7 @@ function DailyReport({ rep, onPart }) {
       </div>
       {rep.warnings?.length > 0 && <div className="warn">{rep.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
       <div className="muted small cov">Coverage: {rep.coverage.withBars}/{rep.coverage.requested} symbols had data{rep.coverage.empty.length ? ` · no bars: ${rep.coverage.empty.join(', ')}` : ''}{rep.coverage.tooShort?.length ? ` · too little history: ${rep.coverage.tooShort.join(', ')}` : ''}{rep.coverage.failed?.length ? ` · could not be tested: ${rep.coverage.failed.map((f) => f.symbol).join(', ')}` : ''}{rep.coverage.pointInTime ? ' · each stock traded only from the day the screener first found it' : ''}</div>
+      <Check c={rep.check} unit={m} cost={rep.avgCost} />
       <Parts c={rep.coverage} total={rep.coverage.found} what="stocks" onPart={onPart} />
       <details className="trades-wrap"><summary>{rep.trades?.length ? `All ${rep.trades.length} trades` : 'Trades'}</summary>
         <div className="tbl-scroll"><table className="trades"><thead><tr><th>Symbol</th><th>Side</th><th>Entry</th><th>Exit</th><th>In</th><th>Out</th><th>{isM ? 'P&L' : 'Return'}</th><th>R</th><th>Reason</th><th>Held</th></tr></thead>
@@ -119,6 +130,7 @@ function IntradayReport({ rep, trades, onPart }) {
           <div className="muted small">{f.note}{f.capped && !f.parts ? ` ${f.capped}` : ''}</div>
         </div>
       )}
+      <Check c={rep.check} unit="%" cost={rep.avgCost} />
       <Parts c={f} total={f?.universe} what="stock-days" onPart={onPart} />
       <div className="tiles">
         <Tile label="Trades" value={C.trades} />
@@ -157,7 +169,7 @@ export default function Backtest({ doc, saved }) {
   const [form, setForm] = useState({
     strat: '__current__', tf: 'daily', uni: 'symbols',
     screen: '', symbols: 'AAPL, MSFT, NVDA, AMD, GOOGL, META, AMZN, TSLA',
-    start: yearsAgo(2), end: today(), fill: 'desk', costBps: 2,
+    start: yearsAgo(2), end: today(), fill: 'desk', costModel: 'auto', costBps: 5,
     mode: 'account', startEquity: 10000, riskPct: 1, feePerShare: 0.005, feeMin: 1,
   });
   const [result, setResult] = useState(null);         // { kind:'daily'|'intraday', report, trades }
@@ -204,7 +216,7 @@ export default function Backtest({ doc, saved }) {
         if (form.uni !== 'screener') throw new Error('intraday timeframes run on a screener’s picks — choose the Screener universe');
         if (!form.screen) throw new Error('pick a screener');
         if (!key?.hasKey) throw new Error('add your Polygon API key first (the field above)');
-        const out = await api.runIntraday({ screen: form.screen, start: form.start, end: form.end, interval: form.tf, fill: form.fill, costBps: +form.costBps || 0, strategy, part });
+        const out = await api.runIntraday({ screen: form.screen, start: form.start, end: form.end, interval: form.tf, fill: form.fill, costModel: form.costModel, costBps: +form.costBps || 0, strategy, part });
         setResult({ kind: 'intraday', report: out.report, trades: out.trades });
       } else {
         const universe = form.uni === 'screener' ? { kind: 'screener', screen: form.screen, start: form.start, end: form.end }
@@ -212,7 +224,7 @@ export default function Backtest({ doc, saved }) {
             : { kind: 'symbols', symbols: form.symbols.split(/[,\s]+/).filter(Boolean) };
         if (form.uni === 'screener' && !form.screen) throw new Error('pick a screener');
         const spec = {
-          name: strategy.name, strategy, universe, part, start: form.start, end: form.end, fill: form.fill, costBps: +form.costBps,
+          name: strategy.name, strategy, universe, part, start: form.start, end: form.end, fill: form.fill, costModel: form.costModel, costBps: +form.costBps,
           feePerShare: +form.feePerShare, feeMin: +form.feeMin,
           accounting: form.mode === 'account' ? { mode: 'account', startEquity: +form.startEquity, riskPct: +form.riskPct } : { mode: 'unit' },
         };
@@ -257,7 +269,7 @@ export default function Backtest({ doc, saved }) {
           <label>Universe</label>
           <div className="ranges">
             <button className={cls('range', form.uni === 'screener' && 'on')} onClick={() => pickUni('screener')}>Screener</button>
-            <button className={cls('range', form.uni === 'shortlist' && 'on')} onClick={() => !isIntraday && pickUni('shortlist')} disabled={isIntraday} title={isIntraday ? 'Intraday runs on a screener' : ''}>Shortlist</button>
+            <button className={cls('range', form.uni === 'shortlist' && 'on')} onClick={() => !isIntraday && pickUni('shortlist')} disabled={isIntraday} title={isIntraday ? 'Intraday runs on a screener' : ''}>Watchlist</button>
             <button className={cls('range', form.uni === 'symbols' && 'on')} onClick={() => !isIntraday && pickUni('symbols')} disabled={isIntraday} title={isIntraday ? 'Intraday runs on a screener' : ''}>Symbols</button>
           </div>
         </div>
@@ -274,7 +286,8 @@ export default function Backtest({ doc, saved }) {
         <div className="bt-field"><label>From</label><input className="inp" type="date" value={form.start} min={form.uni === 'screener' ? curScreen?.first_day : undefined} max={form.uni === 'screener' ? curScreen?.last_day : undefined} onChange={(e) => set({ start: e.target.value })} /></div>
         <div className="bt-field"><label>To</label><input className="inp" type="date" value={form.end} min={form.uni === 'screener' ? curScreen?.first_day : undefined} max={form.uni === 'screener' ? curScreen?.last_day : undefined} onChange={(e) => set({ end: e.target.value })} /></div>
         <div className="bt-field"><label>Fill</label><select className="sel" value={form.fill} onChange={(e) => set({ fill: e.target.value })}>{fills.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></div>
-        <div className="bt-field"><label>Cost (bps/side)</label><input className="inp num" type="number" value={form.costBps} onChange={(e) => set({ costBps: +e.target.value })} /></div>
+        <div className="bt-field"><label>Trading cost</label><select className="sel" value={form.costModel} onChange={(e) => set({ costModel: e.target.value })}><option value="auto">Realistic, per stock</option><option value="fixed">Same for all</option></select></div>
+        {form.costModel === 'fixed' && <div className="bt-field"><label>Cost (bps/side)</label><input className="inp num" type="number" value={form.costBps} onChange={(e) => set({ costBps: +e.target.value })} /></div>}
         {!isIntraday && <div className="bt-field"><label>Accounting</label><select className="sel" value={form.mode} onChange={(e) => set({ mode: e.target.value })}><option value="account">account ($)</option><option value="unit">unit (%)</option></select></div>}
         {!isIntraday && form.mode === 'account' && <>
           <div className="bt-field"><label>Start $</label><input className="inp num" type="number" value={form.startEquity} onChange={(e) => set({ startEquity: +e.target.value })} /></div>

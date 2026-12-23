@@ -259,3 +259,13 @@ keys were stored where every user could read them; half days; failed captures we
 Still open: delete the old readable `polygon_api_key` row in `app_setting` (the code no longer
 uses it) and replace that key; trading costs by liquidity; out-of-sample and walk-forward tests;
 automatic tests on GitHub; several server copies would run the schedule twice.
+
+## 23 December 2026: Research
+
+- The menu is Screener, Watchlist, Market, Research, Settings. Results and Registers became Research (Overview, Same day, Held longer, History), with one screener choice and one period. The database is under Settings.
+- `core/research.mjs` judges each screener twice from the same buy: sold the same day, and held 1, 5, 10 or 20 sessions. Holds are judged on separate blocks of sessions, a stock that stays on the list is one signal, and the proof asked for is p < 0.002 because about 25 questions are asked at once. "Proven" also needs days from 24 December 2026, after these rules were fixed.
+- `core/outcomes.mjs` works the outcomes out after the close into `radar_signal_outcome`. Screeners now carry a fingerprint of their rules; finds from older rules are not credited to new ones. Finds before 23 December 2026 have no fingerprint.
+- `core/costs.mjs`: estimated cost per stock from price and dollars traded. Estimates, not quotes. The Lab uses it by default and reports the last 30% of the period apart (check period).
+- `.github/workflows/test.yml` runs every test and builds every screen on each change.
+- Not done: comparison with similar stocks the screener did not pick; sector comparison uses the closest sector fund for TradingView's sector names; market-condition splits.
+- Still open: the old copy of the Polygon key in `app_setting` has not been deleted.

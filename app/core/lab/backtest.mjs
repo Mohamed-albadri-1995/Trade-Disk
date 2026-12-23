@@ -10,11 +10,15 @@ import * as yahoo from '../../providers/yahoo.mjs';
 import { simulate } from './evaluate.mjs';
 import { qpPrims } from './qpprims.mjs';
 import { report } from './report.mjs';
+import { sideBps, dollarVolBefore } from '../costs.mjs';
 
 const etDate = (sec) => new Date(sec * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 // `from` = { day, min }: when the screener first found the stock. A signal counts from that
 // day's close; a fill AT that close needs the stock to have been found before it (min < 390).
 export const eligible = (bars, from) => (!from ? null : (entryBar, signalBar) => { const d = etDate(bars[signalBar].t); return d > from.day || (d === from.day && (entryBar > signalBar || (from.min ?? 0) < 390)); });
+
+// Costs that follow the stock: its price and what it traded over the 20 days before.
+export const stockCost = (bars) => (i) => sideBps({ price: bars[i].o, dollarVol: dollarVolBefore(bars, i) });
 
 const toUnix = (d) => Math.floor(new Date(d + 'T00:00:00Z').getTime() / 1000);
 
@@ -56,7 +60,7 @@ export async function runBacktest(spec, deps = {}) {
       let trades;
       try {
         const prims = await qpPrims(usable, spec.strategy);      // the REAL qp library (Python); null → JS fallback
-        ({ trades } = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costBps, prims, canEnter: eligible(usable, spec.universe?.foundAt?.[sym]) }));
+        ({ trades } = simulate(usable, spec.strategy, { fill: spec.fill, costBps: spec.costModel === 'auto' ? stockCost(usable) : spec.costBps, prims, canEnter: eligible(usable, spec.universe?.foundAt?.[sym]) }));
       } catch (e) { coverage.failed.push({ symbol: sym, error: String(e.message || e).slice(0, 200) }); return; }
       const inRange = trades.filter((t) => t.entry_ts >= start && t.entry_ts < end).map((t) => ({ ...t, symbol: sym }));
       coverage.perSymbol[sym] = inRange.length;

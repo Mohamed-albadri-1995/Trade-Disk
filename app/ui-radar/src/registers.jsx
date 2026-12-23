@@ -15,9 +15,8 @@ const TFS = [['D', 'Daily'], ['1', '1m'], ['5', '5m'], ['15', '15m']];
 const PRICE_GROUPS = new Set(['ma', 'vwap', 'levels', 'pivots', 'structure', 'extremes']);
 const isPriceKey = (meta) => !!meta && (PRICE_GROUPS.has(meta.group) || meta.key === 'volatility.bb' || meta.key === 'volatility.bb_ema');
 
-export function RegisterView() {
-  const [screens, setScreens] = useState(null);
-  const [screen, setScreen] = useState('');
+// screens: what is recorded per screener; screen: the one chosen in Research; from / to: its period
+export function RegisterView({ screens, screen, from, to }) {
   const [days, setDays] = useState([]); const [day, setDay] = useState('');
   const [rows, setRows] = useState(null);
   const [pick, setPick] = useState(null);                 // { ticker, name, day }
@@ -35,17 +34,19 @@ export function RegisterView() {
   const addMeta = metaByKey[addKey];
 
   useEffect(() => {
-    api.registerScreens().then((s) => { setScreens(s || []); if (s?.[0]) pickScreen(s[0].screen); }).catch((e) => setErr(String(e.message || e)));
     api.primitives().then((r) => setCat((r.primitives || []).filter((p) => !p.compute_tf))).catch(() => {});  // fixed-tf primitives need special bars; hide for now
   }, []); // eslint-disable-line
 
+  const asked = useRef('');
+  useEffect(() => { if (screen) pickScreen(screen); }, [screen, from, to]); // eslint-disable-line
   async function pickScreen(scr) {
-    setScreen(scr); setRows(null); setDay(''); setDays([]); setPick(null); setErr(null);
-    try { const d = await api.registerDays(scr); setDays(d || []); if (d?.[0]) loadDay(scr, d[0].day); } catch (e) { setErr(String(e.message || e)); }
+    const mine = asked.current = `${scr}|${from}|${to}`;   // a slow answer for an earlier choice is dropped
+    setRows(null); setDay(''); setDays([]); setPick(null); setErr(null);
+    try { const d = ((await api.registerDays(scr)) || []).filter((x) => (!from || x.day >= from) && (!to || x.day <= to)); if (asked.current !== mine) return; setDays(d); if (d[0]) loadDay(scr, d[0].day); else setRows([]); } catch (e) { setErr(String(e.message || e)); }
   }
   async function loadDay(scr, dy) {
     setDay(dy); setPick(null); setErr(null);
-    try { const r = await api.registerDay(scr, dy); setRows(r || []); } catch (e) { setErr(String(e.message || e)); setRows([]); }
+    try { const mine = asked.current, r = await api.registerDay(scr, dy); if (asked.current === mine) setRows(r || []); } catch (e) { setErr(String(e.message || e)); setRows([]); }
   }
 
   // load bars for the picked stock + timeframe
@@ -89,7 +90,6 @@ export function RegisterView() {
     return { priceOverlays: price, oscOverlays: osc };
   }, [series, inds, metaByKey]);
 
-  if (!screens) return <div className="muted pad">{err ? <span className="err">⚠ {err}</span> : 'Loading registers…'}</div>;
   if (!screens.length) return <div className="muted pad">No screeners with recorded history yet.</div>;
   const curDay = days.find((d) => d.day === day);
   const curScreen = screens.find((s) => s.screen === screen);
@@ -100,12 +100,6 @@ export function RegisterView() {
   return (
     <div className="reg">
       <div className="reg-controls">
-        <label>Screener
-          <select className="sel" value={screen} onChange={(e) => pickScreen(e.target.value)}>
-            {[['now', 'Your screeners'], ['old', 'Old desk (stopped)']].map(([g, title]) => (screens.some((s) => s.group === g) ? (
-              <optgroup key={g} label={title}>{screens.filter((s) => s.group === g).map((s) => <option key={s.screen} value={s.screen}>{s.name}</option>)}</optgroup>) : null))}
-          </select>
-        </label>
         <label>Day
           <select className="sel" value={day} onChange={(e) => loadDay(screen, e.target.value)}>
             {!days.length && <option value="">No recorded days</option>}
@@ -127,7 +121,7 @@ export function RegisterView() {
             </button>
           ))}
         </div>
-      ) : <div className="muted pad">No stocks recorded on {day}.</div>)}
+      ) : <div className="muted pad">{day ? `No stocks recorded on ${day}.` : 'Nothing recorded in this period.'}</div>)}
 
       {pick && (
         <div className="reg-chartwrap">

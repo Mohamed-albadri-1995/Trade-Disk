@@ -14,33 +14,32 @@ export function Spark({ points }) {
 // The top bar: brand (also the way back to the Station), theme toggle, the live/demo
 // badge, search, bell. The brand is a link home, so no separate Station button.
 const LIVE_BADGE = { color: '#5df0b7', borderColor: '#1a6555', background: '#0c302a' };
-export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, onNav }) {
+export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen, onNav }) {
   const live = !!badge?.live;
   return (
     <header className="appbar">
       <a className="brand" href="/" title="Back to the Trading Station" aria-label="Back to the Trading Station" style={{ textDecoration: 'none', color: 'inherit' }}><span className="logo">↗</span><span>Trade-Disk <em>· Radar</em></span></a>
+      <nav className="topnav" aria-label="Main">{NAV.map(([id, , label]) => <button key={id} data-screen={id} aria-current={home(screen) === id ? 'page' : undefined} onClick={() => onNav(id)}>{label}</button>)}</nav>
       <div className="app-actions">
         <button className="iconbtn" id="themeBtn" aria-label="Toggle light or dark theme" title="Toggle light or dark theme" onClick={onToggleTheme}>{theme === 'dark' ? '☾' : '☀'}</button>
         {!badge?.hide && (live
           ? <span className="demo" style={LIVE_BADGE} title={badge.title || ''}>● {badge.label}</span>
           : <span className="demo" title={badge?.title || ''}>● {badge?.label || 'DEMO DATA'}</span>)}
         <button className="iconbtn" aria-label="Search" onClick={onSearch}>⌕</button>
-        <button className="iconbtn" aria-label="Results" title="Results — does each screener work?" onClick={() => onNav && onNav('scorecard')}>✓</button>
-        <button className="iconbtn" aria-label="Registers" title="Registers — a screener&#39;s picks by day, charted" onClick={() => onNav && onNav('registers')}>▤</button>
-        <button className="iconbtn" aria-label="Database" title="Database — browse &amp; export your data" onClick={() => onNav && onNav('data')}>▦</button>
-        <button className="iconbtn" aria-label="Settings" title="Settings &amp; scan schedule" onClick={() => onNav && onNav('settings')}>⚙</button>
       </div>
     </header>
   );
 }
 
 // The mobile bottom nav (hidden above 700px by the CSS, exactly as the prototype).
-const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Shortlist'], ['market', '◉', 'Market'], ['scorecard', '✓', 'Results'], ['registers', '▤', 'Registers'], ['data', '▦', 'Data'], ['settings', '⚙', 'Settings']];
+const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Watchlist'], ['market', '◉', 'Market'], ['research', '✓', 'Research'], ['settings', '⚙', 'Settings']];
+// a page opened from another one keeps that one lit in the menu
+const home = (screen) => ({ data: 'settings', analysis: 'screener' })[screen] || screen;
 export function BottomNav({ screen, onNav }) {
   return (
     <nav className="bottomnav">
       {NAV.map(([id, icon, label]) => (
-        <button key={id} className={screen === id ? 'active' : ''} data-screen={id} onClick={() => onNav(id)}><b>{icon}</b>{label}</button>
+        <button key={id} className={home(screen) === id ? 'active' : ''} data-screen={id} onClick={() => onNav(id)}><b>{icon}</b>{label}</button>
       ))}
     </nav>
   );

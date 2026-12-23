@@ -8,8 +8,7 @@ import { Market } from './market.jsx';
 import { Settings } from './settings.jsx';
 import { Analysis } from './analysis.jsx';
 import { DataView } from './data.jsx';
-import { RegisterView } from './registers.jsx';
-import { Scorecard } from './scorecard.jsx';
+import { Research } from './research.jsx';
 
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 700;
 
@@ -88,7 +87,7 @@ export default function App() {
     setShortlist((prev) => { const n = new Set(prev); n.has(t) ? n.delete(t) : n.add(t); return n; });
     api.toggleShortlist(t)
       .then(({ saved }) => setShortlist((prev) => { const n = new Set(prev); saved ? n.add(t) : n.delete(t); return n; }))
-      .catch(() => toast('Could not reach the server — shortlist not saved.'));
+      .catch(() => toast('Could not reach the server — watchlist not saved.'));
   };
 
   // filterStocks(): narrow once from the full universe; on mobile, fold the panel.
@@ -167,7 +166,7 @@ export default function App() {
   // holds those same live cards. So the badge reads LIVE throughout — it only falls
   // back to DEMO in Commercial mode before a licensed engine is wired.
   const badge = useMemo(() => {
-    if (screen === 'analysis' || screen === 'data' || screen === 'registers' || screen === 'scorecard') return { hide: true };   // these own their own header / need no live badge
+    if (screen === 'analysis' || screen === 'data' || screen === 'research') return { hide: true };   // these own their own header / need no live badge
     // the scanner says how far behind the market its data is (15 minutes without a paid TradingView feed)
     const delay = screen !== 'market' && scanInfo?.delayMin ? ` · ${scanInfo.delayMin}-MIN DELAYED` : '';
     // outside trading hours nothing is moving: say so instead of "LIVE"
@@ -189,7 +188,7 @@ export default function App() {
 
   return (
     <>
-      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} onNav={nav} />
+      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} />
       <main>
         {screen === 'screener' && (
           <Screener
@@ -205,10 +204,9 @@ export default function App() {
           <Shortlist saved={savedCards} shortlist={shortlist} onToggleStar={onToggleStar} onOpen={onOpen} onNav={nav} />
         )}
         {screen === 'market' && <Market snapshot={market} onNav={nav} onToast={toast} />}
-        {screen === 'settings' && <Settings onToast={toast} />}
-        {screen === 'data' && <DataView onToast={toast} />}
-        {screen === 'registers' && <RegisterView />}
-        {screen === 'scorecard' && <Scorecard />}
+        {screen === 'settings' && <Settings onToast={toast} onNav={nav} />}
+        {screen === 'data' && <DataView onToast={toast} onBack={() => nav('settings')} />}
+        {screen === 'research' && <Research />}
         {screen === 'analysis' && (
           <Analysis stock={selectedStock} saved={!!selectedStock && shortlist.has(selectedStock.t)} onToggleStar={onToggleStar} onNav={nav} onToast={toast} />
         )}
