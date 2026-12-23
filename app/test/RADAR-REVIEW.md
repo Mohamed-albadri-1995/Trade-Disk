@@ -223,7 +223,7 @@ healthy: about 340 runs a day, 97% of stocks labelled (it was about 15%).
    are stored, and one market row covers screeners that fire together.
 2. **Results screen** (`core/scorecard.mjs`, `radar_pick_outcomes`): each screener judged on
    what happened after it found a stock: bought at the first bar after it was seen, sold at
-   the close, after costs, against SPY. Tested on daily averages, with a stricter bar because
+   the close, after costs, against SPY. Buying is only in market hours and from 09:35 ET. Tested on daily averages, with a stricter bar because
    several screeners are tested at once. SPY is now stored with each day's labels.
 3. **A night, weekend or holiday scan was recorded as today's find** although the scanner
    still showed the last session. It is now shown but not recorded (`core/calendar.mjs`).

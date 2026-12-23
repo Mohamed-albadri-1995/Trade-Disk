@@ -1,5 +1,5 @@
 -- One row per stock a screener surfaced: the price at the first 5-minute bar after it was
--- first seen, the day's close, the high/low in between, and SPY over the same minutes
+-- first seen (never before 09:35 ET, never outside market hours), the day's close, the high/low in between, and SPY over the same minutes
 -- (SPY is stored by the labels job as a normal label row). Feeds the scorecard. Runs as the
 -- caller, so row security limits it to their own rows. Compact arrays keep the reply small:
 -- [day, screener, ticker, entry, close, high, low, adr, spy_entry, spy_close]
@@ -11,7 +11,9 @@ returns jsonb language sql stable security invoker set search_path = public as $
   join radar_snapshot_label l using (owner_id, day, ticker)
   cross join lateral (
     select (b->>'o')::float8 o, (b->>'t')::bigint t from jsonb_array_elements(l.bars) b
-    where (b->>'t')::bigint >= extract(epoch from r.first_seen) and (b->>'v')::float8 > 0
+    where (b->>'t')::bigint >= greatest(extract(epoch from r.first_seen), extract(epoch from (r.day || ' 09:35')::timestamp at time zone 'America/New_York'))
+      and (b->>'t')::bigint < extract(epoch from (r.day || ' 16:00')::timestamp at time zone 'America/New_York')
+      and (b->>'v')::float8 > 0
     order by (b->>'t')::bigint limit 1) e
   cross join lateral (
     select max((b->>'h')::float8) hi, min((b->>'l')::float8) lo from jsonb_array_elements(l.bars) b

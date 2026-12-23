@@ -1,7 +1,8 @@
 // Trade-Disk — the screener scorecard: does buying what a screener finds make money?
 //
 // For every stock a screener surfaced: buy at the open of the first 5-minute bar AFTER
-// it was first seen (never earlier — no look-ahead), sell at that day's close, subtract
+// it was first seen (never earlier — no look-ahead), and never before 09:35 ET or outside
+// market hours: a stock seen before then is bought at 09:35. Sell at that day's close, subtract
 // a round-trip cost, and subtract what SPY did over the same minutes. What is left is
 // what the screener itself added.
 //
@@ -14,7 +15,9 @@
 
 export const COST_PCT = 0.2;       // round trip, spread + slippage, in %
 export const MIN_DAYS = 20, MIN_PICKS = 30;
-const T_EDGE = 2.6, T_HINT = 2;
+// 3, not 2: about five screeners are tested at once, on only a few dozen days each, and more
+// than one buying rule has been tried on the same data.
+const T_EDGE = 3, T_HINT = 2;
 
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
