@@ -138,7 +138,7 @@ function Grid({ table, onToast }) {
   );
 }
 
-export function DataView({ onToast }) {
+export function DataView({ onToast, onBack }) {
   const [list, setList] = useState(null); const [err, setErr] = useState(null);
   const [sel, setSel] = useState(() => { try { return localStorage.getItem('td-table') || 'radar_register'; } catch { return 'radar_register'; } });
   useEffect(() => { api.dataTables().then((r) => (r.error ? setErr(r.error) : setList(r.tables || []))).catch((e) => setErr(String(e.message || e))); }, []);
@@ -151,6 +151,7 @@ export function DataView({ onToast }) {
         <nav className="gr-side" aria-label="Tables">{groups.map((g) => <React.Fragment key={g}><h2>{g}</h2>{list.filter((t) => t.group === g).map((t) => (
           <button key={t.table} data-table={t.table} aria-current={t.table === cur} onClick={() => go(t.table)}>{t.label}<em>{t.count.toLocaleString('en-US')}</em></button>))}</React.Fragment>)}</nav>
         <div className="gr-main">
+          <button className="ghost gr-back" onClick={onBack}>← Settings</button>
           <h1>Database</h1>
           <label className="gr-select">Table<select className="select" value={cur} onChange={(e) => go(e.target.value)}>{groups.map((g) => <optgroup key={g} label={g}>{list.filter((t) => t.group === g).map((t) => <option key={t.table} value={t.table}>{t.label} ({t.count.toLocaleString('en-US')})</option>)}</optgroup>)}</select></label>
           <Grid key={cur} table={cur} onToast={onToast} />

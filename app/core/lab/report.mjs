@@ -9,6 +9,17 @@ const mean = (a) => (a.length ? sum(a) / a.length : 0);
 const r2 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
 const r3 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 1000) / 1000);
 
+// The check period: the last 30% of the time covered. Tune a strategy while looking only at
+// the first part; if the last part is much worse, it was fitted to the past.
+export function checkPeriod(trades, tsOf, val) {
+  if (trades.length < 10) return null;
+  const ts = trades.map(tsOf), a = Math.min(...ts), cut = a + 0.7 * (Math.max(...ts) - a);
+  const part = (l) => ({ trades: l.length, average: r2(mean(l.map(val))), winRate: l.length ? Math.round(100 * l.filter((t) => val(t) > 0).length / l.length) : null });
+  const before = part(trades.filter((t) => tsOf(t) < cut)), after = part(trades.filter((t) => tsOf(t) >= cut));
+  const verdict = after.trades < 10 ? 'few' : before.average > 0 && after.average <= 0 ? 'failed' : before.average > 0 && after.average > 0 ? 'held' : 'none';
+  return { from: new Date(cut * 1000).toISOString().slice(0, 10), before, after, verdict };
+}
+
 // trades: the simulate() rows, each augmented by accounting with { pnl, equityAfter }
 // when mode==='account'. `field` is 'ret' (unit %) or 'pnl' ($).
 export function report(trades, { mode = 'unit', startEquity = 10000 } = {}) {
@@ -82,7 +93,7 @@ export function report(trades, { mode = 'unit', startEquity = 10000 } = {}) {
     r: { total: r3(sum(rs)), average: r3(mean(rs)), best: r3(rs.length ? Math.max(...rs) : null), worst: r3(rs.length ? Math.min(...rs) : null), distribution: rBuckets },
     holding: { average: r2(mean(held)), longest: held.length ? Math.max(...held) : 0, shortest: held.length ? Math.min(...held) : 0, winnersAvg: r2(mean(heldW)), losersAvg: r2(mean(heldL)) },
     equity: { start: r2(curve[0].equity), end: r2(curve.at(-1).equity), curve, maxDrawdown: r2(mddAbs), maxDrawdownPct: r2(mddPct), drawdownLen: ddLen, maxWinStreak: maxW, maxLossStreak: maxL },
-    ratios,
+    ratios, check: checkPeriod(closed, (t) => t.entry_ts, val), avgCost: r2(mean(closed.map((t) => t.cost ?? 0))),
     splits: { byReason, bySymbol, bySide },
     open: open.map((t) => ({ symbol: t.symbol, side: t.side, entry: t.entry, unrealised: mode === 'account' ? r2(t.pnl) : r2(t.ret) })),
     warnings,

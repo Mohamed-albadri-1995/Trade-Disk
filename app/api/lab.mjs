@@ -8,7 +8,7 @@ import * as yahoo from '../providers/yahoo.mjs';
 import { catalogue, compute, LIB } from '../core/lab/library.mjs';
 import { simulate, validateStrategy, FILLS, primKey } from '../core/lab/evaluate.mjs';
 import { qpPrims } from '../core/lab/qpprims.mjs';
-import { runBacktest } from '../core/lab/backtest.mjs';
+import { runBacktest, stockCost } from '../core/lab/backtest.mjs';
 import { screenReplay } from '../core/replay.mjs';
 import { allRows } from '../lib/pages.mjs';
 import { renameCatalog } from '../core/screenNames.mjs';
@@ -61,7 +61,7 @@ export async function preview(symbol, strategy, opts = {}) {
   // engine trades those exact series and the chart draws them (JS fallback if qp is
   // down or doesn't cover a primitive), so the overlay you see IS what it traded.
   const prims = await qpPrims(bars, strategy);
-  const { trades, entrySig } = simulate(bars, strategy, { fill: opts.fill, costBps: +opts.costBps || 0, prims });
+  const { trades, entrySig } = simulate(bars, strategy, { fill: opts.fill, costBps: opts.costModel === 'auto' ? stockCost(bars) : +opts.costBps || 0, prims });
   const overlays = {};
   for (const ov of indicatorsIn(strategy)) {
     try {

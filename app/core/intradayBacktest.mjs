@@ -8,6 +8,7 @@
 // bars (already fetched/cached) plus the strategy; it returns trades + an honest report.
 
 import { closeMinute } from './calendar.mjs';
+import { checkPeriod } from './lab/report.mjs';
 import { simulate } from './lab/evaluate.mjs';
 import { qpPrims } from './lab/qpprims.mjs';
 
@@ -23,9 +24,9 @@ const etMinFromOpen = (tSec) => {
 const clock = (min) => { if (min == null) return null; const t = 570 + min; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(((t % 60) + 60) % 60).padStart(2, '0')}`; };
 
 // pairs: [{day, ticker, firstSeenMin}] ; barsByKey: Map('day|ticker' -> [{t,o,h,l,c,v}])
-// strategy: a Lab strategy doc ; opts: { fill, costBps }
+// strategy: a Lab strategy doc ; opts: { fill, costBps } — costBps may be a function of the pair
 export async function run(pairs, barsByKey, strategy, opts = {}) {
-  const fill = opts.fill || 'desk', costBps = +opts.costBps || 0;
+  const fill = opts.fill || 'desk', costOf = typeof opts.costBps === 'function' ? opts.costBps : () => +opts.costBps || 0;
   const trades = [];
   const cov = { pairs: pairs.length, withBars: 0, noBars: 0, noSignal: 0, engineErrors: 0 };
   for (const p of pairs) {
@@ -43,13 +44,13 @@ export async function run(pairs, barsByKey, strategy, opts = {}) {
     let kept;
     // indicators from the REAL qp library (Python) on this day's minute bars — the
     // same values the live algo trades; null → the JS library (bar-for-bar verified).
-    try { const prims = await qpPrims(bars, strategy); kept = simulate(bars, strategy, { fill, costBps, prims, canEnter }).trades || []; }
+    try { const prims = await qpPrims(bars, strategy); kept = simulate(bars, strategy, { fill, costBps: costOf(p), prims, canEnter }).trades || []; }
     catch (e) { cov.engineErrors++; cov.firstError ||= `${p.ticker} ${p.day}: ${String(e.message || e).slice(0, 160)}`; continue; }
     if (!kept.length) { cov.noSignal++; continue; }
     for (const t of kept) trades.push({
       day: p.day, ticker: p.ticker, firstSeen: clock(fsm), entryEt: clock(etMinFromOpen(t.entry_ts)),
       entry: r2(t.entry), exit: r2(t.exit), ret: r2(t.ret), r: t.r == null ? null : r3(t.r),
-      reason: t.reason, side: t.side, barsHeld: t.bars_held,
+      cost: t.cost, reason: t.reason, side: t.side, barsHeld: t.bars_held,
     });
   }
   trades.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.entryEt || '').localeCompare(b.entryEt || '')));
@@ -76,7 +77,7 @@ function summarise(trades, cov, opts) {
     totalR: r3(sumR),
     avgReturnPct: n ? r2(sumRet / n) : null,
     profitFactor: neg ? r2(pos / neg) : (pos ? Infinity : null),
-    maxDrawdownR: r3(mdd),
+    maxDrawdownR: r3(mdd), avgCost: n ? r2(trades.reduce((s, t) => s + (t.cost || 0), 0) / n) : null, check: checkPeriod(trades, (t) => Date.parse(t.day) / 1000, (t) => t.ret),
     equityCurveR: curve,
     headline: n
       ? `${n} trades · ${wins}W/${losses}L${scratch ? `/${scratch}=` : ''} · ${resolved ? Math.round(wins / resolved * 100) : 0}% win · ${r3(sumR)}R total · ${withR.length ? r3(sumR / withR.length) : 0}R/trade`
@@ -90,4 +91,4 @@ function summarise(trades, cov, opts) {
     ],
   };
 }
-const costNote = (opts) => (+opts.costBps ? `${opts.costBps} bps/side` : 'none');
+const costNote = (opts) => (typeof opts.costBps === 'function' ? 'estimated for each stock from its price and how much it trades' : +opts.costBps ? `${opts.costBps} bps/side` : 'none');

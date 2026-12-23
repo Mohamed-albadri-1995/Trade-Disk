@@ -94,7 +94,7 @@ await step('market', async () => {
 });
 
 await step('settings · builder', async () => {
-  await page.locator('[aria-label="Settings"]').click(); await page.waitForTimeout(1500);
+  await go('settings'); await page.waitForTimeout(1500);
   out('settings · top', await text('main', 500));
   const mk = page.locator('button', { hasText: /New screener|Create|Add screener|Build/i }).first();
   out('settings · create button', await mk.innerText().catch(() => '(none found)'));
@@ -108,11 +108,18 @@ await step('settings · builder', async () => {
   await shot('5-builder');
 });
 
-await step('registers + data', async () => {
-  await page.locator('[aria-label="Registers"]').click(); await page.waitForTimeout(1500);
-  out('registers', await text('main', 300));
-  await page.locator('[aria-label="Database"]').click(); await page.waitForTimeout(1500);
+await step('research + database', async () => {
+  out('menu', await page.locator('.topnav button').allInnerTexts());
+  await go('research'); await page.waitForSelector('.sc-card');
+  for (const v of ['overview', 'day', 'held', 'history']) { await page.locator(`[data-view="${v}"]`).click(); await page.waitForTimeout(700); out('research · ' + v, await text('.rs', 700)); await shot('6-research-' + v); }
+  await page.locator('.rs-pick select').first().selectOption('volume-surges'); await page.locator('.reg-card').first().click({ timeout: 8000 }); await page.waitForTimeout(1500); await shot('6-research-chart');
+  await page.locator('[data-view="overview"]').click();
+  await page.locator('.rs-pick select').first().selectOption('trend-leaders'); await page.locator('.rs-pick select').nth(1).selectOption('30'); await page.waitForTimeout(900);
+  out('research · one screener, 30 days', await text('.rs', 500));
+  await go('settings'); await page.locator('button', { hasText: 'Open the database' }).click(); await page.waitForTimeout(1500);
   out('database', await text('main', 300));
+  await page.locator('[data-table="radar_signal_outcome"]').click(); await page.waitForTimeout(1200); out('database · after each find', await text('.gr-main', 500)); await shot('7-database');
+  await page.locator('.gr-back').click(); await page.waitForTimeout(400); out('back to', await text('h1', 40));
 });
 
 out('PROBLEMS', problems.length ? [...new Set(problems)] : 'none');

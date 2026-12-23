@@ -17,6 +17,7 @@
 
 import { admin } from '../lib/supabase.mjs';
 import { collect } from './collect.mjs';
+import { updateOutcomes } from './outcomes.mjs';
 import { computeLabels, backfillLabels } from './labels.mjs';
 import { MARKET_HOLIDAYS, marketOpenDay, parts } from './calendar.mjs';
 export { MARKET_HOLIDAYS, marketOpenDay, parts };
@@ -74,12 +75,15 @@ export async function tick(client = admin, now = new Date()) {
     if (slot && lastLabelRun !== `${et.date}|${slot}`) {
       lastLabelRun = `${et.date}|${slot}`;
       const owners = [...new Set(scheds.map((s) => s.owner_id))];
-      for (const o of owners) jobs.push(computeLabels(client, o, et.date).then((r) => console.log('[scheduler] labels', slot, JSON.stringify(r))).catch(() => {}));
+      for (const o of owners) jobs.push(computeLabels(client, o, et.date).then((r) => console.log('[scheduler] labels', slot, JSON.stringify(r))).catch(() => {}).then(() => outcomes(client, o, now)));
     }
     if (firedThisMinute.size > 5000) firedThisMinute.clear();
   } catch (e) { console.log('[scheduler] tick error', e.message); }
   return { fired, done: Promise.all(jobs) };
 }
+
+// what happened after each signal, for the Research screen (needs the day's labels first)
+const outcomes = (client, o, now) => updateOutcomes(client, o, { now }).then((r) => console.log('[scheduler] outcomes', JSON.stringify(r))).catch((e) => console.log('[scheduler] outcomes error', e.message));
 
 export function startScheduler() {
   if (timer) return;
@@ -96,5 +100,6 @@ export async function backfillAll(client) {
   const owners = [...new Set((chk(await client.from('radar_screener').select('owner_id'))).map((r) => r.owner_id))];
   for (const o of owners) {
     for (const r of await backfillLabels(client, o)) console.log('[scheduler] back-fill labels', JSON.stringify(r));
+    await outcomes(client, o);
   }
 }

@@ -82,3 +82,7 @@ test('data: column names are words, values stay as stored', () => {
   assert.deepEqual([cell(12.3456789, 'num'), cell(true, 'bool'), cell(null), cell(0, 'num'), cell('2026-12-01T14:46:20Z', 'time'), cell('2026-12-01', 'day')], ['12.3456789', 'Yes', '', '0', '2026-12-01 09:46', '2026-12-01']);
   assert.equal(quiet('card->color'), true); assert.equal(quiet('card->p'), false);
 });
+test('data tab: what happened after a find has a name of its own in every column', () => {
+  const name = (c) => columnName(c, 'radar_signal_outcome');
+  assert.deepEqual(['o->e', 'o->d->r', 'o->h->d1->r', 'o->h->d20->spy', 'o->sec->etf', 'complete', 'ticker'].map(name), ['Buy price', 'Same day: result %', 'After 1 day: result %', 'After 20 days: SPY %', 'Sector fund', 'Finished', 'Stock']);
+});

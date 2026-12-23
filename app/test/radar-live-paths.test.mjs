@@ -287,7 +287,7 @@ test('schedule: outcome labels run after the close and again after the after-hou
   const f = stubFetch(() => ({ json: yahoo })); t.after(f.restore);
   const db = scheduleDb(); db.tables.radar_snapshot = [{ owner_id: 'u1', day: '2026-11-12', ticker: 'AAA' }];
   const at = (hm) => tick(db, new Date(`2026-11-12T${hm}:00Z`));          // Thursday; ET = UTC−5
-  const count = () => f.calls.length;
+  const count = () => f.calls.filter((c) => !String(c.url ?? c).includes('interval=1d')).length;   // the Research job's daily prices are not labels
   await (await at('20:30')).done; assert.equal(count(), 0, '15:30 ET — before the close, no labels');
   await (await at('21:05')).done; assert.equal(count(), 2, '16:05 ET — labels run');
   await (await at('21:06')).done; assert.equal(count(), 2, 'only once');

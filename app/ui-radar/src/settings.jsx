@@ -242,7 +242,7 @@ function DataCollection({ screeners, onToast }) {
 
 // The Settings screen: the built-in screeners' schedules, the custom-screener
 // overview, and the on-demand editor. All server-persisted.
-export function Settings({ onToast }) {
+export function Settings({ onToast, onNav }) {
   const [configs, setConfigs] = useState([]);
   const [schedules, setSchedules] = useState({});
   const [names, setNames] = useState(null);   // the scanner's sector / industry / exchange / country names
@@ -421,6 +421,10 @@ export function Settings({ onToast }) {
           </div>
         </section>
       )}
+      <section className="card set-adv">
+        <div><h2>Advanced: database</h2><p className="subtitle">Every table Radar has saved for you, exactly as stored. For checking and exporting, not for daily use.</p></div>
+        <button className="ghost" onClick={() => onNav('data')}>Open the database</button>
+      </section>
     </section>
   );
 }

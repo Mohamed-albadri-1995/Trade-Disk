@@ -208,7 +208,8 @@ function levelDist(spec, ref, atr) {
 export function simulate(bars, strat, opts = {}) {
   const fill = opts.fill || strat.fill || 'desk';
   if (!FILLS.includes(fill)) throw new Error(`unknown fill model: ${fill}`);
-  const costBps = +opts.costBps || 0;                 // per side
+  // per side: one number, or a function of the entry bar (costs that follow the stock)
+  const costAt = typeof opts.costBps === 'function' ? opts.costBps : () => +opts.costBps || 0;
   const dir = dirOf(strat);
   const risk = strat.risk || {};
   const cache = new Map();
@@ -335,14 +336,14 @@ export function simulate(bars, strat, opts = {}) {
     if (exitBar == null) continue;
     const exitPx = bankedFr > 0 ? bankedPx / bankedFr : bars[exitBar].c;
     const grossPct = (exitPx - entryFill) / entryFill * 100 * dir;
-    const netPct = grossPct - 2 * costBps / 100;        // round trip pays costs twice
+    const costBps = costAt(entryBar), netPct = grossPct - 2 * costBps / 100;        // round trip pays costs twice
     const r = riskPerShare != null ? (netPct / 100 * entryFill) / riskPerShare : null;
     trades.push({
       side: strat.side || 'long', entryBar, exitBar,
       entry_ts: bars[entryBar].t, exit_ts: bars[exitBar].t,
       entry: +entryFill.toFixed(4), exit: +exitPx.toFixed(4), stop: stopPrice != null ? +stopPrice.toFixed(4) : null,
       ret: +netPct.toFixed(4), gross: +grossPct.toFixed(4), r: r != null ? +r.toFixed(3) : null,
-      reason: exitReason, bars_held: exitBar - entryBar, fill,
+      cost: +(2 * costBps / 100).toFixed(4), reason: exitReason, bars_held: exitBar - entryBar, fill,
     });
     perDay[day] = (perDay[day] || 0) + 1;
     cooldownUntil = exitBar + (risk.cooldown_bars | 0);

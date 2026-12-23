@@ -11,10 +11,10 @@ export function Screener({ filters, setFilters, visibleSorted, visibleCount, scr
         <div>
           <div className="eyebrow">Market discovery</div>
           <h1>Screener</h1>
-          <p className="subtitle">Scan, compare and shortlist stocks with strong momentum.</p>
+          <p className="subtitle">Scan, compare and save stocks with strong momentum.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <button className="ghost" onClick={() => onNav('shortlist')}>☆ Shortlist</button>
+          <button className="ghost" onClick={() => onNav('shortlist')}>☆ Watchlist</button>
           <button className="ghost" onClick={() => onNav('market')}>◉ Market</button>
           <span className="tag">✦ Approved screener layout</span>
         </div>
@@ -72,7 +72,7 @@ export function Shortlist({ saved, shortlist, onToggleStar, onOpen, onNav }) {
       <div className="page-head">
         <div>
           <div className="eyebrow">Your saved candidates</div>
-          <h1>Shortlist</h1>
+          <h1>Watchlist</h1>
           <p className="subtitle">Keep an eye on stocks you want to review. Tap any stock to open its analysis.</p>
         </div>
         <span className="tag">Saved to your account</span>
@@ -80,7 +80,7 @@ export function Shortlist({ saved, shortlist, onToggleStar, onOpen, onNav }) {
       <section className="panel results">
         <div className="results-top">
           <div>
-            <h2>Shortlisted stocks</h2>
+            <h2>Saved stocks</h2>
             <p>Use the star on any stock to add or remove it.</p>
           </div>
           <button className="ghost" onClick={() => onNav('screener')}>← Back to Screener</button>
@@ -89,7 +89,7 @@ export function Shortlist({ saved, shortlist, onToggleStar, onOpen, onNav }) {
           {saved.length ? saved.map((s) => (
             <StockCard key={s.t} s={s} saved variant="shortlist" onToggleStar={onToggleStar} onOpen={onOpen} />
           )) : (
-            <div className="shortlist-empty"><strong>Your shortlist is empty</strong>Use the ☆ beside any ticker in the Screener to save it here.</div>
+            <div className="shortlist-empty"><strong>Your watchlist is empty</strong>Use the ☆ beside any ticker in the Screener to save it here.</div>
           )}
         </div>
       </section>
