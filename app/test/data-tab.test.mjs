@@ -8,29 +8,42 @@ import { show, nameOf, plain, isBars } from '../ui-radar/src/datafmt.js';
 const reg = (ticker, day, o = {}) => ({ owner_id: 'u', day, screener: 'volume-surges', ticker, first_seen: `${day}T14:46:00Z`, card: { n: ticker + ' Inc', p: 12.5, c: -3, r: 11, cap: '1B', sec: 'Biotech', extra: { deep: 1 } }, ...o });
 const db = () => fakeDb({ radar_register: [reg('AAA', '2026-12-01'), reg('AAB', '2026-12-02'), reg('ZZZ', '2026-12-02', { screener: 'scr-1' })], radar_screener: [{ id: 'scr-1', name: 'My own', kind: 'custom' }], radar_history: [{ screen: 'big-move', day: '2026-10-01', ticker: 'OLD' }] });
 
-test('data: lines are readable — names instead of codes, values lifted out of JSON', async () => {
-  const r = await data.rows(db(), 'radar_register');
-  assert.equal(r.total, 3); assert.equal(r.label, 'Stocks found');
-  assert.deepEqual([r.rows[0].ticker, r.rows[0].name, r.rows[0].screener, r.rows[0].price, r.rows[2].screener], ['AAA', 'AAA Inc', 'Volume Surges', 12.5, 'My own']);
-  assert.equal((await data.rows(db(), 'radar_history')).rows[0].screen, 'Volume Surges (old desk)');
-  assert.ok(!JSON.stringify(r).includes('owner_id'));
+const ask = (o) => data.rows(db(), 'radar_register', { ...o, f: o?.f && JSON.stringify(o.f) });
+const tick = async (o) => (await ask(o)).rows.map((x) => x.ticker);
+test('data: a table shows every stored column, JSON opened up, screeners by name', async () => {
+  const r = await ask({}); const ids = r.columns.map((c) => c.id);
+  assert.deepEqual(ids.slice(0, 4), ['ticker', 'card->n', 'screener', 'day']);
+  for (const k of ['first_seen', 'card->p', 'card->extra->deep']) assert.ok(ids.includes(k), k);
+  const row = r.rows.find((x) => x.ticker === 'AAA'); assert.deepEqual([row['card->p'], row['card->extra->deep'], row.screener], [12.5, 1, 'Volume Surges']);
+  assert.equal(r.columns.find((c) => c.id === 'card->p').type, 'num'); assert.equal(r.columns.find((c) => c.id === 'first_seen').type, 'time');
+  assert.equal(r.total, 3); assert.ok(!JSON.stringify(r).includes('owner_id')); assert.equal(r.keys.length, 3);
 });
-test('data: search and day narrow the lines; an odd search is harmless', async () => {
-  const f = async (o) => (await data.rows(db(), 'radar_register', o)).rows.map((x) => x.ticker);
-  assert.deepEqual(await f({ q: 'aa' }), ['AAA', 'AAB']); assert.deepEqual(await f({ day: '2026-12-02' }), ['AAB', 'ZZZ']);
-  assert.deepEqual(await f({ q: 'aa', day: '2026-12-02' }), ['AAB']); assert.equal((await f({ q: '%_' })).length, 3); assert.equal((await f({ day: 'x', page: -4, size: 1e9 })).length, 3);
+test('data: any column sorts and filters, inside JSON too', async () => {
+  assert.deepEqual(await tick({ sort: 'ticker', dir: 'desc' }), ['ZZZ', 'AAB', 'AAA']); assert.deepEqual(await tick({ q: 'aa', sort: 'ticker', dir: 'asc' }), ['AAA', 'AAB']);
+  assert.deepEqual(await tick({ f: [{ c: 'card->n', op: 'has', v: 'zzz' }] }), ['ZZZ']); assert.deepEqual(await tick({ f: [{ c: 'screener', op: 'is', v: 'scr-1' }] }), ['ZZZ']);
+  assert.equal((await tick({ f: [{ c: 'card->p', op: 'min', v: '13' }] })).length, 0); assert.equal((await tick({ f: [{ c: 'card->p', op: 'max', v: '13' }] })).length, 3);
+  assert.deepEqual(await tick({ f: [{ c: 'day', op: 'is', v: '2026-12-01' }] }), ['AAA']); assert.equal((await tick({ f: [{ c: 'card->none', op: 'empty' }] })).length, 3);
+  assert.equal((await ask({ page: -4, size: 1e9 })).rows.length, 3);
+});
+test('data: a filter that is not a real column or value is refused', async () => {
+  for (const f of [[{ c: 'owner_id', op: 'is', v: 'x' }], [{ c: 'a;drop', op: 'is', v: 'x' }], [{ c: 'ticker', op: 'or', v: 'x' }], 'x', Array(20).fill({ c: 'day', op: 'full' })]) await assert.rejects(ask({ f }), /could not be read/);
+  await assert.rejects(ask({ f: [{ c: 'card->p', op: 'min', v: 'abc' }] }), /number or a date/); await assert.rejects(ask({ sort: 'owner_id' }), /cannot be sorted/);
 });
 test('data: a record is complete, and only listed tables can be read', async () => {
-  const line = (await data.rows(db(), 'radar_register')).rows[0];
+  const line = { _key: (await data.rows(db(), 'radar_register')).keys[0] };
   const r = await data.record(db(), 'radar_register', JSON.stringify(line._key));
   assert.equal(r.record.card.extra.deep, 1); assert.equal(r.record.owner_id, undefined); assert.equal(r.record.screener, 'Volume Surges');
   await assert.rejects(data.record(db(), 'radar_register', '{"day":"2026-12-01"}'), /which record/); await assert.rejects(data.record(db(), 'radar_register', 'x'), /which record/);
   for (const t of ['app_secret', 'app_setting', 'profile', 'constructor', '__proto__']) await assert.rejects(data.rows(db(), t), /unknown table/, t);
 });
-test('data: CSV has the readable columns, JSON has everything, both respect the filter', async () => {
-  const c = await data.exportTable(db(), 'radar_register', 'csv', { q: 'zzz' });
-  assert.match(c.content, /^\uFEFFStock,Company,Screener,Day/); assert.equal(c.content.split('\n').length, 2); assert.match(c.content, /ZZZ Inc,My own/);
+test('data: CSV has every column, JSON keeps the nesting, both respect the filter', async () => {
+  const c = await data.exportTable(db(), 'radar_register', 'csv', { q: 'zzz' }), [head, line, more] = c.content.split('\n');
+  assert.match(head, /^\uFEFFticker,card\.n,screener,day/); assert.match(head, /card\.extra\.deep/); assert.match(line, /^ZZZ,ZZZ Inc,My own/); assert.equal(more, undefined);
   assert.equal(JSON.parse((await data.exportTable(db(), 'radar_register', 'json')).content)[0].card.extra.deep, 1);
+});
+test('data: large analysis rows are read in parts and still opened up', async () => {
+  const r = await data.rows(fakeDb({ radar_snapshot_facts: [{ day: '2026-12-01', ticker: 'A', taken_at: 'x', analysis: { name: 'A Co', bars: [1, 2, 3], technical: { rsi14: 50, macd: { line: 1 } } } }] }), 'radar_snapshot_facts');
+  assert.deepEqual([r.rows[0]['analysis->technical->rsi14'], r.rows[0]['analysis->technical->macd->line'], r.rows[0]['analysis->bars']], [50, 1, undefined]);
 });
 test('data: values and names in plain words', () => {
   assert.deepEqual([show(-3.204, 'pct'), show(14, 'pct'), show(12.5, 'money'), show(-5, 'signed'), show(null, 'money'), show(true), show('2026-12-01T14:46:20Z', 'time'), show('2026-12-01', 'day')], ['−3.2%', '+14%', '$12.50', '−$5.00', '—', 'Yes', '09:46 NY', 'Tue, Dec 1, 2026']);
@@ -62,9 +75,10 @@ test('stock page: opens with only part of the data, and says when nothing is sav
   assert.equal(d.outcome, null); assert.match(d.missing[0], /analysis/); assert.ok(d.sections.length >= 3);
   await assert.rejects(data.stock(fakeDb(), { ticker: 'NOPE', day: '2026-12-01' }), /Nothing is saved/); await assert.rejects(data.stock(fakeDb(), { ticker: 'A' }), /which stock/);
 });
-test('data: lines can be narrowed to one screener', async () => {
-  const r = await data.rows(db(), 'radar_register', { screener: 'scr-1' });
-  assert.deepEqual(r.rows.map((x) => x.ticker), ['ZZZ']); assert.ok(r.screeners.some((s) => s.name === 'My own') && r.screeners.some((s) => s.name === 'Trend Leaders'));
-  assert.equal((await data.rows(db(), 'radar_snapshot_label')).screeners, null);
-  assert.equal((await data.exportTable(db(), 'radar_register', 'csv', { screener: 'scr-1' })).rows, 1);
+import { columnName, cell, quiet } from '../ui-radar/src/datafmt.js';
+test('data: column names are words, values stay as stored', () => {
+  assert.equal(columnName('card->n', 'radar_register'), 'Company'); assert.equal(columnName('n', 'polygon_bars'), 'Prices');
+  assert.deepEqual(['ticker', 'card->p', 'first_seen', 'analysis->technical->macd->line', 'analysis->technical->rsi14', 'analysis->fundamental->pe'].map((c) => columnName(c)), ['Stock', 'Price', 'First seen', 'MACD: Line', 'RSI (14)', 'P/E']);
+  assert.deepEqual([cell(12.3456789, 'num'), cell(true, 'bool'), cell(null), cell(0, 'num'), cell('2026-12-01T14:46:20Z', 'time'), cell('2026-12-01', 'day')], ['12.3456789', 'Yes', '', '0', '2026-12-01 09:46', '2026-12-01']);
+  assert.equal(quiet('card->color'), true); assert.equal(quiet('card->p'), false);
 });

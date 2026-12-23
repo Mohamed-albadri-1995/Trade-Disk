@@ -1,9 +1,10 @@
-// Trade-Disk — the Data tab's API: the account's own records, in plain words. Read-only
-// and owner-scoped: every read runs through the signed-in user's client, so row security
-// returns only their rows, and only the tables in SPEC can be read.
+// Trade-Disk — the Data tab's API: the account's database tables as they are, every column,
+// readable. Read-only and owner-scoped: every read runs through the signed-in user's client,
+// so row security returns only their rows, and only the tables in SPEC can be read.
 //
-// The list shows a few readable columns (values inside JSON columns are lifted out by the
-// database, so a page stays small); opening a line fetches that one record in full.
+// A JSON column is opened up into one column per value ('card->p'), so nothing hides in a
+// blob; a list of records inside a cell is summarised there and shown in full on its row.
+// Any column can be sorted or filtered, including those inside JSON.
 
 import { listScreeners } from '../core/screeners.mjs';
 import { oldScreen, HIDDEN } from '../core/screenNames.mjs';
@@ -11,14 +12,15 @@ import { parts } from '../core/calendar.mjs';
 import { stockSections, dayOutcome } from '../core/stockDay.mjs';
 import { allRows } from '../lib/pages.mjs';
 
-// cols: 'key|Label|kind|json path'. The first column is the line's title, the second its
-// subtitle. key = what identifies one record. find = the column the search box looks in.
+// cols: 'key|label|kind|json path' — the columns that come first; every other column follows.
+// key = what identifies one row. find = the column the search box looks in. lift = the parts
+// of a large JSON column to read (the rest of it is on the row's own page).
 const SPEC = {
   radar_register: { stock: true, group: 'What your screeners found', label: 'Stocks found', about: 'Every stock each screener found, one line per day.', key: ['day', 'screener', 'ticker'], find: 'ticker', by: 'screener', day: 'day', order: [['day', false], ['first_seen', false]],
     cols: ['ticker|Stock', 'name|Company|text|card->>n', 'screener|Screener|screener', 'day|Day|day', 'first_seen|First seen|time', 'price|Price|money|card->p', 'change|Change|pct|card->c', 'rvol|Relative volume|times|card->r', 'cap|Market cap|text|card->>cap', 'sector|Industry|text|card->>sec'] },
   radar_snapshot: { stock: true, group: 'What your screeners found', label: 'Every scan', about: 'What each scan returned, every 5 minutes while the market is open.', key: ['day', 'screener', 'taken_at', 'ticker'], find: 'ticker', by: 'screener', day: 'day', order: [['taken_at', false], ['ticker', true]],
     cols: ['ticker|Stock', 'name|Company|text|card->>n', 'screener|Screener|screener', 'taken_at|Scanned|datetime', 'price|Price|money|card->p', 'change|Change|pct|card->c', 'rvol|Relative volume|times|card->r', 'score|Activity|num|card->s'] },
-  radar_snapshot_facts: { stock: true, group: 'What your screeners found', label: 'Stock analysis', about: 'The full analysis saved for each stock, once a day.', key: ['day', 'ticker'], find: 'ticker', day: 'day', order: [['day', false], ['ticker', true]], max: 1500,
+  radar_snapshot_facts: { stock: true, lift: { analysis: ['name', 'asOf', 'technical', 'fundamental', 'canslim', 'overview'] }, group: 'What your screeners found', label: 'Stock analysis', about: 'The full analysis saved for each stock, once a day.', key: ['day', 'ticker'], find: 'ticker', day: 'day', order: [['day', false], ['ticker', true]], max: 1500,
     cols: ['ticker|Stock', 'name|Company|text|analysis->>name', 'day|Day|day', 'price|Price|money|analysis->technical->price', 'rsi|RSI|num|analysis->technical->rsi14', 'from_high|From 52-week high|pct|analysis->technical->distFromHighPct', 'taken_at|Saved|datetime'] },
   radar_shortlist: { group: 'What your screeners found', label: 'Shortlist', about: 'The stocks you starred.', key: ['ticker'], find: 'ticker', order: [['added_at', false]], cols: ['ticker|Stock', 'added_at|Starred|datetime'] },
   radar_screener: { group: 'What your screeners found', label: 'Screener settings', about: 'Your own screeners and the times each one runs.', key: ['id'], find: 'name', order: [['updated_at', false]], cols: ['name|Screener', 'description|Description', 'timezone|Time zone', 'updated_at|Last changed|datetime'] },
@@ -39,23 +41,73 @@ const SPEC = {
     cols: ['ticker|Stock', 'screen|Screener|screener', 'day|Day|day', 'first_seen|First seen|time'] },
   radar_history_outcome: { group: 'Old desk (before 20 October)', label: 'Day results', about: 'How far each of those stocks moved, measured in normal daily ranges.', key: ['src', 'day', 'ticker', 'variant'], find: 'ticker', day: 'day', order: [['day', false], ['ticker', true]],
     cols: ['ticker|Stock', 'day|Day|day', 'entry_price|Entry|money', 'up_r|Best move up|times', 'down_r|Worst move down|times', 'hh|Highest|money', 'll|Lowest|money'] },
+  polygon_bars: { group: 'What happened next', label: 'Minute prices', about: 'The 1, 5 and 15-minute prices kept for charts you opened.', key: ['ticker', 'day', 'interval'], find: 'ticker', day: 'day', order: [['fetched_at', false]], max: 500, cols: ['ticker|Stock', 'day|Day|day', 'interval|Minutes', 'n|Prices|num', 'fetched_at|Saved|datetime'] },
   radar_screen_catalog: { group: 'Old desk (before 20 October)', label: 'Screener list', about: 'The screeners the old desk ran.', key: ['screen'], find: 'name', order: [['members', false]], cols: ['screen|Screener|screener', 'first_day|First day|day', 'last_day|Last day|day', 'days|Days|num'] },
 };
 
 const MAX_EXPORT = 50000;
 const int = (n, d, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+n || d)));
-const parsed = (spec) => spec.cols.map((c) => { const [key, label, kind = 'text', path] = c.split('|'); return { key, label, kind, path }; });
 const specOf = (table) => { const s = Object.hasOwn(SPEC, table) ? SPEC[table] : null; if (!s) throw new Error('unknown table'); return s; };
-// a value lifted by the database arrives under its key; otherwise walk the JSON path here
-const valueOf = (r, c) => (r[c.key] !== undefined || !c.path ? r[c.key] : c.path.split(/->>?/).reduce((v, k) => v?.[k], r)) ?? null;
-const lightSelect = (spec, cols) => [...new Set([...spec.key, ...cols.map((c) => (c.path ? `${c.key}:${c.path}` : c.key))])].join(',');
+const TIMES = new Set(['first_seen', 'last_live', 'taken_at', 'updated_at', 'created_at', 'computed_at', 'added_at', 'fetched_at']);
+const DAYS = new Set(['day', 'date', 'first_day', 'last_day']);
+// a column id is a database column, or a path inside a JSON column: 'card->p'
+const okId = (id) => typeof id === 'string' && id !== 'owner_id' && /^[a-z][a-z0-9_]*(->[A-Za-z0-9_]+){0,4}$/.test(id);
+const asText = (id) => id.replace(/->(?!.*->)/, '->>');            // the last step as text
+const firstIds = (spec) => spec.cols.map((c) => { const [key, , , path] = c.split('|'); return path ? path.replace(/->>/g, '->') : key; });
 
-function narrow(q, spec, { q: text, day, screener }) {
+const selectOf = (spec) => (spec.lift ? ['ticker', 'day', 'taken_at', ...Object.entries(spec.lift).flatMap(([c, ks]) => ks.map((k) => `${c}__${k}:${c}->${k}`))].join(',') : '*');
+function unlift(spec, r) {
+  if (!spec.lift) return r;
+  const out = { ...r };
+  for (const [c, ks] of Object.entries(spec.lift)) { const o = {}; for (const k of ks) { const v = r[`${c}__${k}`] !== undefined ? r[`${c}__${k}`] : r[c]?.[k]; delete out[`${c}__${k}`]; if (v != null) o[k] = v; } out[c] = o; }
+  return out;
+}
+
+// One database row → { columnId: value }, JSON opened up.
+export function flatten(row) {
+  const out = {};
+  const walk = (v, id, depth) => {
+    if (Array.isArray(v)) {
+      if (!v.some((x) => x && typeof x === 'object')) out[id] = v.length ? v.join(', ') : null;
+      else if (v.every((x) => x?.sym && x?.price)) out[id] = v.map((x) => `${x.sym} ${x.price}`).join(', ');
+      else out[id] = `${v.length} ${v.length === 1 ? 'item' : 'items'}`;
+    } else if (v && typeof v === 'object' && depth < 4) { for (const [k, x] of Object.entries(v)) walk(x, `${id}->${k}`, depth + 1); }
+    else out[id] = v && typeof v === 'object' ? JSON.stringify(v) : v;
+  };
+  for (const [k, v] of Object.entries(row)) if (k !== 'owner_id') walk(v, k, 0);
+  return out;
+}
+const typeOf = (id, rows) => { if (TIMES.has(id)) return 'time'; if (DAYS.has(id)) return 'day'; const v = rows.map((r) => r[id]).find((x) => x != null); return typeof v === 'number' ? 'num' : typeof v === 'boolean' ? 'bool' : 'text'; };
+
+// midnight in New York on a calendar day, as an instant
+function nyMidnight(day, plus = 0) {
+  const d = new Date(Date.parse(day + 'T00:00:00Z') + plus * 86400e3).toISOString().slice(0, 10);
+  for (const h of [4, 5]) { const t = new Date(`${d}T0${h}:00:00Z`), p = parts('America/New_York', t); if (p.hh === 0 && p.date === d) return t.toISOString(); }
+  return `${d}T05:00:00Z`;
+}
+export function parseFilters(json) {
+  let list; try { list = json ? JSON.parse(json) : []; } catch { list = null; }
+  if (!Array.isArray(list) || list.length > 12) throw new Error('That filter could not be read.');
+  return list.map((f) => { if (!okId(f?.c) || !['has', 'is', 'min', 'max', 'yes', 'no', 'empty', 'full'].includes(f.op)) throw new Error('That filter could not be read.'); return { c: f.c, op: f.op, v: String(f.v ?? '').trim() }; });
+}
+function narrow(q, spec, { q: text, f, sort, dir }) {
   const t = String(text || '').trim().replace(/[%_\\]/g, '');
   if (t && spec.find) q = q.ilike(spec.find, spec.find === 'ticker' || spec.find === 'symbol' ? `${t}%` : `%${t}%`);
-  if (spec.day && /^\d{4}-\d{2}-\d{2}$/.test(day || '')) q = q.eq(spec.day, day);
-  if (spec.by && screener) q = q.eq(spec.by, screener);
-  for (const [c, asc] of spec.order) q = q.order(c, { ascending: asc });
+  for (const { c, op, v } of parseFilters(f)) {
+    const time = TIMES.has(c), date = /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (['has', 'is', 'min', 'max'].includes(op) && !v) continue;
+    if ((time && ['min', 'max'].includes(op) && !date) || (['min', 'max'].includes(op) && !time && !DAYS.has(c) && !Number.isFinite(+v))) throw new Error('That filter needs a number or a date.');
+    if (op === 'has') q = q.ilike(asText(c), `%${v.replace(/[%_\\]/g, '')}%`);
+    else if (op === 'is') q = q.filter(asText(c), 'eq', v);
+    else if (op === 'min') q = q.filter(c, 'gte', time ? nyMidnight(v) : v);
+    else if (op === 'max') q = time ? q.filter(c, 'lt', nyMidnight(v, 1)) : q.filter(c, 'lte', v);
+    else if (op === 'yes' || op === 'no') q = q.filter(c, 'eq', op === 'yes');
+    else q = op === 'empty' ? q.filter(asText(c), 'is', null) : q.not(asText(c), 'is', null);
+    // a stored JSON null counts as smaller than any number, so blanks are left out by name
+    if (op === 'max' && c.includes('->')) q = q.not(asText(c), 'is', null);
+  }
+  if (sort) { if (!okId(sort)) throw new Error('That column cannot be sorted.'); q = q.order(sort, { ascending: dir !== 'desc', nullsFirst: false }); for (const k of spec.key) if (k !== sort) q = q.order(k, { ascending: false }); }
+  else for (const [c, asc] of spec.order) q = q.order(c, { ascending: asc });
   return q;
 }
 
@@ -65,7 +117,6 @@ async function screenerNames(sb) {
 }
 const named = (table, names) => (v) => (table.startsWith('radar_history') || table === 'radar_screen_catalog' ? oldScreen(v).name : names[v] || v);
 
-// The screeners a list can be narrowed to.
 async function choices(sb, spec, names) {
   if (!spec.by) return null;
   if (spec.by === 'screener') return Object.entries(names).map(([key, name]) => ({ key, name }));
@@ -73,29 +124,29 @@ async function choices(sb, spec, names) {
   return (data || []).filter((r) => !HIDDEN.has(r.screen)).map((r) => ({ key: r.screen, name: oldScreen(r.screen, r.name).name }));
 }
 
-// The list of records, grouped, each with a sentence saying what it is and how many lines.
+// The tables, grouped, with what each holds and how many rows it has.
 export async function tables(sb) {
   const entries = Object.entries(SPEC);
   const counts = await Promise.all(entries.map(async ([t]) => { try { return (await sb.from(t).select('*', { count: 'exact', head: true })).count || 0; } catch { return 0; } }));
   return { tables: entries.map(([t, s], i) => ({ table: t, label: s.label, group: s.group, about: s.about, count: counts[i] })) };
 }
 
-// One page of readable lines. Each carries `_key`, which opens the full record.
-export async function rows(sb, table, { page = 1, size = 50, q = '', day = '', screener = '' } = {}) {
-  const spec = specOf(table), cols = parsed(spec);
+function shape(table, spec, raw, nm) {
+  const rows = raw.map((r) => { const x = flatten(unlift(spec, r)); for (const k of ['screener', 'screen']) if (x[k]) x[k] = nm(x[k]); return x; });
+  const ids = new Set(firstIds(spec)); for (const r of rows) for (const k of Object.keys(r)) ids.add(k);
+  return { rows, columns: [...ids].map((id) => ({ id, type: typeOf(id, rows) })) };
+}
+
+// One page of a table: every column, sorted and filtered by any of them.
+export async function rows(sb, table, { page = 1, size = 50, ...by } = {}) {
+  const spec = specOf(table);
   page = int(page, 1, 1, 1e6); size = int(size, 50, 1, 200);
   const from = (page - 1) * size;
-  const [res, names] = await Promise.all([
-    narrow(sb.from(table).select(lightSelect(spec, cols), { count: 'exact' }), spec, { q, day, screener }).range(from, from + size - 1),
-    cols.some((c) => c.kind === 'screener') ? screenerNames(sb) : {}]);
+  const [res, names] = await Promise.all([narrow(sb.from(table).select(selectOf(spec), { count: 'exact' }), spec, by).range(from, from + size - 1), screenerNames(sb)]);
   if (res.error) throw new Error(res.error.message);
-  const nm = named(table, names);
-  return {
-    table, label: spec.label, group: spec.group, about: spec.about, canFind: !!spec.find, findIn: parsed(spec).find((c) => c.key === spec.find)?.label || '', hasDay: !!spec.day, stock: !!spec.stock, screeners: await choices(sb, spec, names),
-    columns: cols.map(({ key, label, kind }) => ({ key, label, kind })),
-    rows: (res.data || []).map((r) => ({ _key: Object.fromEntries(spec.key.map((k) => [k, r[k]])), ...Object.fromEntries(cols.map((c) => { const v = valueOf(r, c); return [c.key, c.kind === 'screener' && v ? nm(v) : v]; })) })),
-    page, size, total: res.count || 0,
-  };
+  const raw = res.data || [], out = shape(table, spec, raw, named(table, names));
+  return { table, label: spec.label, group: spec.group, about: spec.about, find: spec.find || null, stock: !!spec.stock, screenerCol: spec.by || null, screeners: await choices(sb, spec, names),
+    columns: out.columns, rows: out.rows, keys: raw.map((r) => Object.fromEntries(spec.key.map((k) => [k, r[k]]))), page, size, total: res.count || 0 };
 }
 
 // One record with everything in it.
@@ -144,23 +195,20 @@ export async function stock(sb, { ticker, day, screener = '', at = '' } = {}) {
 
 const csvCell = (v) => { if (v == null) return ''; const s = typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
-// Download what is on screen (same search and day). CSV: the readable columns, for a
-// spreadsheet. JSON: every field of every record. `cut` says when the limit was reached.
-export async function exportTable(sb, table, format = 'csv', filter = {}) {
-  const spec = specOf(table), cols = parsed(spec), csv = format !== 'json';
-  const max = csv ? MAX_EXPORT : Math.min(spec.max || MAX_EXPORT, MAX_EXPORT), step = csv || !spec.max ? 1000 : 100;
-  const all = [];
+// Download the table as filtered: CSV with every column, or JSON with everything nested as
+// it is stored. `cut` says when the size limit was reached.
+export async function exportTable(sb, table, format = 'csv', by = {}) {
+  const spec = specOf(table), max = Math.min(spec.max || MAX_EXPORT, MAX_EXPORT), step = spec.max ? 100 : 1000, all = [];
   while (all.length < max) {
     const n = Math.min(step, max - all.length);
-    const { data, error } = await narrow(sb.from(table).select(csv ? lightSelect(spec, cols) : '*'), spec, filter).range(all.length, all.length + n - 1);
+    const { data, error } = await narrow(sb.from(table).select(selectOf(spec)), spec, by).range(all.length, all.length + n - 1);
     if (error) throw new Error(error.message);
     all.push(...(data || []));
     if (!data || data.length < n) break;
   }
-  const name = `${spec.label} ${filter.day || new Date().toISOString().slice(0, 10)}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-  const base = { rows: all.length, cut: all.length >= max };
-  if (!csv) return { ...base, filename: `${name}.json`, mime: 'application/json', content: JSON.stringify(all) };
-  const nm = named(table, cols.some((c) => c.kind === 'screener') ? await screenerNames(sb) : {});
-  const lines = [cols.map((c) => csvCell(c.label)).join(','), ...all.map((r) => cols.map((c) => { const v = valueOf(r, c); return csvCell(c.kind === 'screener' && v ? nm(v) : v); }).join(','))];
+  const base = { rows: all.length, cut: all.length >= max }, name = `${table}-${new Date().toISOString().slice(0, 10)}`;
+  if (format === 'json') return { ...base, filename: `${name}.json`, mime: 'application/json', content: JSON.stringify(all.map((r) => { const { owner_id, ...x } = unlift(spec, r); return x; })) };
+  const { rows: flat, columns } = shape(table, spec, all, named(table, await screenerNames(sb)));
+  const lines = [columns.map((c) => csvCell(c.id.replace(/->/g, '.'))).join(','), ...flat.map((r) => columns.map((c) => csvCell(r[c.id])).join(','))];
   return { ...base, filename: `${name}.csv`, mime: 'text/csv', content: '\uFEFF' + lines.join('\n') };
 }

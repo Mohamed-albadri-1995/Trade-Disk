@@ -1,17 +1,16 @@
-// Trade-Disk — the Data tab: everything the tool has saved for this account, in plain
-// words. A list of records → its lines (cards on a phone, a table on a wide screen) →
-// one line in full. Read-only.
-import React, { useState, useEffect } from 'react';
+// Trade-Disk — the Data tab: the account's database, table by table, exactly as stored but
+// readable. Pick a table and it opens as a grid: every column (JSON opened up), a frozen
+// first column, and sorting and filtering from each column's own name. Read-only.
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from './api.js';
 import { StockDay } from './stockday.jsx';
-import { show, toneOf, nameOf, plain, isBars, HIDE } from './datafmt.js';
+import { nameOf, plain, isBars, HIDE, columnName, quiet, cell } from './datafmt.js';
 
 function download(filename, content, mime) {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
 }
-const lines = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`;
 
 // ── one record in full: every field, nested parts as titled blocks ──
 function ListTable({ items, inside }) {
@@ -54,83 +53,108 @@ function Record({ table, row, title, onBack }) {
   );
 }
 
-// ── the lines of one kind of record ──
-function Lines({ table, onBack, onToast }) {
+// ── the table itself: every column, sorted and filtered from its own header ──
+const OPS = { text: [['has', 'contains'], ['is', 'is exactly'], ['full', 'is filled in'], ['empty', 'is empty']], num: [['min', 'at least'], ['max', 'at most'], ['full', 'is filled in'], ['empty', 'is empty']],
+  time: [['min', 'from day'], ['max', 'up to day']], day: [['is', 'on day'], ['min', 'from day'], ['max', 'up to day']], bool: [['yes', 'is Yes'], ['no', 'is No']] };
+const opName = (type, op) => (OPS[type] || OPS.text).find((o) => o[0] === op)?.[1] || op;
+const remember = { get: (t) => { try { return JSON.parse(localStorage.getItem('td-cols-' + t)); } catch { return null; } }, set: (t, v) => { try { localStorage.setItem('td-cols-' + t, JSON.stringify(v)); } catch { /* private mode */ } } };
+
+function ColumnMenu({ col, name, table, sort, onSort, onFilter, onHide, onClose, screeners }) {
+  const ops = screeners ? [['is', 'is']] : OPS[col.type] || OPS.text;
+  const [op, setOp] = useState(ops[0][0]); const [v, setV] = useState('');
+  const needs = ['has', 'is', 'min', 'max'].includes(op), date = ['time', 'day'].includes(col.type);
+  const words = col.type === 'num' ? ['Smallest first', 'Largest first'] : date ? ['Oldest first', 'Newest first'] : col.type === 'bool' ? ['No first', 'Yes first'] : ['A to Z', 'Z to A'];
+  const apply = (e) => { e.preventDefault(); if (needs && !v) return; onFilter({ c: col.id, op, v, type: col.type, show: screeners?.find((s) => s.key === v)?.name }); };
+  return (
+    <form className="gr-menu" onSubmit={apply}>
+      <header><div><b>{name}</b><code>{table}.{col.id.replace(/->/g, '.')}</code></div><button type="button" className="ghost" onClick={onClose} aria-label="Close">✕</button></header>
+      <div className="gr-row">{[['asc', words[0]], ['desc', words[1]]].map(([d, w]) => <button key={d} type="button" className="ghost" aria-pressed={sort.c === col.id && sort.d === d} onClick={() => onSort(d)}>{w}</button>)}
+        <button type="button" className="ghost" onClick={onHide}>Hide column</button></div>
+      <div className="gr-row"><span>Show only rows where it</span>
+        <select className="select" aria-label="Condition" value={op} onChange={(e) => setOp(e.target.value)}>{ops.map(([o, w]) => <option key={o} value={o}>{w}</option>)}</select>
+        {needs && (screeners ? <select className="select" aria-label="Screener" value={v} onChange={(e) => setV(e.target.value)}><option value="">Choose…</option>{screeners.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}</select>
+          : <input className="input" aria-label="Value" type={date ? 'date' : 'text'} inputMode={col.type === 'num' ? 'decimal' : undefined} value={v} onChange={(e) => setV(e.target.value)} />)}
+        <button className="primary" disabled={needs && !v}>Filter</button></div>
+    </form>
+  );
+}
+
+function Grid({ table, onToast }) {
   const [data, setData] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false);
-  const [page, setPage] = useState(1); const [text, setText] = useState(''); const [q, setQ] = useState(''); const [day, setDay] = useState(''); const [scr, setScr] = useState('');
-  const [open, setOpen] = useState(null);
+  const [page, setPage] = useState(1); const [text, setText] = useState(''); const [q, setQ] = useState(''); const [filters, setFilters] = useState([]); const [sort, setSort] = useState({ c: '', d: 'desc' });
+  const [menu, setMenu] = useState(null); const [picking, setPicking] = useState(false); const [shown, setShown] = useState(() => remember.get(table) || {}); const [open, setOpen] = useState(null);
+  const box = useRef(null);
+  const by = { ...(q ? { q } : {}), ...(filters.length ? { f: JSON.stringify(filters.map(({ c, op, v }) => ({ c, op, v }))) } : {}), ...(sort.c ? { sort: sort.c, dir: sort.d } : {}) }, key = JSON.stringify(by);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 350); return () => clearTimeout(t); }, [text]);
   useEffect(() => {
     let on = true; setBusy(true); setErr(null);
-    api.dataRows(table, { page, size: 50, q, day, screener: scr }).then((r) => { if (on) (r.error ? setErr(r.error) : setData(r)); }).catch((e) => { if (on) setErr(String(e.message || e)); }).finally(() => { if (on) setBusy(false); });
+    api.dataRows(table, { page, size: 50, ...by }).then((r) => { if (on) { if (r.error) setErr(r.error); else { setData(r); if (box.current) box.current.scrollTop = 0; } } }).catch((e) => { if (on) setErr(String(e.message || e)); }).finally(() => { if (on) setBusy(false); });
     return () => { on = false; };
-  }, [table, page, q, day, scr]);
+  }, [table, page, key]); // eslint-disable-line
+  const isOn = (id) => shown[id] ?? !quiet(id);
+  const toggle = (id, v) => { const n = { ...shown, [id]: v }; setShown(n); remember.set(table, n); };
   const save = async (format) => {
     setSaving(true);
-    try { const r = await api.dataExport(table, format, { q, day, screener: scr }); if (r.error) throw new Error(r.error); download(r.filename, r.content, r.mime); onToast?.(`Saved ${lines(r.rows)}${r.cut ? ' (the most one file can hold; pick a day for the rest)' : ''}.`); }
+    try { const r = await api.dataExport(table, format, by); if (r.error) throw new Error(r.error); download(r.filename, r.content, r.mime); onToast?.(`Saved ${r.rows.toLocaleString('en-US')} rows${r.cut ? ' (the most one file can hold; filter by day for the rest)' : ''}.`); }
     catch (e) { onToast?.(String(e.message || e)); } finally { setSaving(false); }
   };
-  const goBack = () => setOpen(null);
-  if (open && data.stock) return <StockDay query={open._q} onBack={goBack} />;
-  if (open) return <Record table={table} row={open} title={show(open[data.columns[0].key], data.columns[0].kind)} onBack={goBack} />;
-  const openRow = (r) => { const k = r._key; setOpen({ ...r, _q: { ticker: k.ticker || '', day: k.day || '', screener: k.screener || '', at: k.taken_at || '' } }); window.scrollTo(0, 0); };
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1, filtered = q || day || scr;
+  if (open) return open.stock ? <StockDay query={open.query} onBack={() => setOpen(null)} /> : <Record table={table} row={open} title={open.title} onBack={() => setOpen(null)} />;
+  if (!data) return err ? <div className="empty"><b>Could not load this table</b>{err}</div> : <div className="empty"><b>Loading…</b></div>;
+  const cols = data.columns.filter((c) => isOn(c.id)), hidden = data.columns.length - cols.length, name = (id) => columnName(id, table), menuCol = data.columns.find((c) => c.id === menu);
+  const openRow = (r, k) => setOpen(data.stock ? { stock: true, query: { ticker: k.ticker || '', day: k.day || '', screener: k.screener || '', at: k.taken_at || '' } } : { _key: k, title: cell(r[cols[0]?.id], cols[0]?.type) || data.label });
+  const first = data.total ? (data.page - 1) * data.size + 1 : 0, last = Math.min(data.total, data.page * data.size), num = (x) => x.toLocaleString('en-US');
   return (
-    <div className="dt">
-      <button className="ghost dt-back" onClick={onBack}>← All data</button>
-      <h1>{data?.label || 'Loading…'}</h1>
-      {data && <p className="subtitle">{data.about}</p>}
-      {data && (
-        <div className="dt-tools">
-          {data.canFind && <label>Find<input className="input" type="search" placeholder={`Find by ${data.findIn.toLowerCase()}`} value={text} onChange={(e) => setText(e.target.value)} /></label>}
-          {data.screeners && <label>Screener<select className="select" value={scr} onChange={(e) => { setScr(e.target.value); setPage(1); }}><option value="">All screeners</option>{data.screeners.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></label>}
-          {data.hasDay && <label>Only this day<input className="input" type="date" value={day} onChange={(e) => { setDay(e.target.value); setPage(1); }} /></label>}
-          {filtered && <button className="ghost" onClick={() => { setText(''); setQ(''); setDay(''); setScr(''); setPage(1); }}>Clear</button>}
-        </div>)}
-      {err ? <div className="empty"><b>Could not load this</b>{err}</div> : !data ? <div className="empty"><b>Loading…</b></div>
-        : !data.rows.length ? <div className="empty"><b>{filtered ? 'Nothing matches' : 'Nothing here yet'}</b>{filtered ? 'Try another name or day.' : ''}</div> : (
-          <div className={busy ? 'dt-busy' : ''}>
-            <p className="dt-count">{lines(data.total)}. Tap one to see everything in it.</p>
-            <table className="dt-lines">
-              <thead><tr>{data.columns.map((c) => <th key={c.key} className={['money', 'signed', 'pct', 'times', 'num'].includes(c.kind) ? 'dt-num' : ''}>{c.label}</th>)}</tr></thead>
-              <tbody>{data.rows.map((r) => (
-                <tr key={JSON.stringify(r._key)} onClick={() => openRow(r)}>
-                  {data.columns.map((c, i) => (
-                    <td key={c.key} data-label={c.label} className={[['money', 'signed', 'pct', 'times', 'num'].includes(c.kind) ? 'dt-num' : '', toneOf(r[c.key], c.kind)].join(' ')}>
-                      {i === 0 ? <button className="dt-open" onClick={(e) => { e.stopPropagation(); openRow(r); }}>{show(r[c.key], c.kind)}</button> : <span>{show(r[c.key], c.kind)}</span>}
-                    </td>))}
-                </tr>))}</tbody>
-            </table>
-            <div className="dt-pager">
-              <button className="ghost" disabled={page <= 1 || busy} onClick={() => { setPage(page - 1); window.scrollTo(0, 0); }}>← Newer</button>
-              <span>Page {data.page.toLocaleString('en-US')} of {pages.toLocaleString('en-US')}</span>
-              <button className="ghost" disabled={page >= pages || busy} onClick={() => { setPage(page + 1); window.scrollTo(0, 0); }}>Older →</button>
-            </div>
-            <div className="dt-save"><span>Save {filtered ? 'these lines' : 'to your phone or computer'}:</span>
-              <button className="ghost" disabled={saving} onClick={() => save('csv')}>Spreadsheet (CSV)</button>
-              <button className="ghost" disabled={saving} onClick={() => save('json')}>Everything (JSON)</button></div>
-          </div>)}
-    </div>
+    <>
+      <p className="subtitle gr-about">{data.about} <code>{table}</code></p>
+      <div className="gr-bar">
+        {data.find && <input className="input" type="search" placeholder={`Search ${columnName(data.find, table).toLowerCase()}`} aria-label={`Search ${columnName(data.find, table)}`} value={text} onChange={(e) => setText(e.target.value)} />}
+        {data.screeners && <button className="ghost" onClick={() => { setMenu(data.screenerCol); setPicking(false); }}>Screener</button>}
+        <button className="ghost" aria-expanded={picking} onClick={() => { setPicking(!picking); setMenu(null); }}>Columns{hidden ? ` (${hidden} hidden)` : ''}</button>
+        <button className="ghost" disabled={saving} onClick={() => save('csv')}>CSV ↓</button><button className="ghost" disabled={saving} onClick={() => save('json')}>JSON ↓</button>
+      </div>
+      {(filters.length > 0 || sort.c) && <div className="gr-chips">
+        {filters.map((f, i) => <button key={i} onClick={() => { setFilters(filters.filter((_, k) => k !== i)); setPage(1); }}>{name(f.c)} {opName(f.type, f.op)} {f.show || f.v} ✕</button>)}
+        {sort.c && <button onClick={() => { setSort({ c: '', d: 'desc' }); setPage(1); }}>Sorted by {name(sort.c)} {sort.d === 'asc' ? '↑' : '↓'} ✕</button>}</div>}
+      {menuCol && <ColumnMenu key={menuCol.id} col={menuCol} name={name(menuCol.id)} table={table} sort={sort} screeners={menuCol.id === data.screenerCol ? data.screeners : null} onClose={() => setMenu(null)}
+        onSort={(d) => { setSort({ c: menuCol.id, d }); setPage(1); setMenu(null); }} onHide={() => { toggle(menuCol.id, false); setMenu(null); }} onFilter={(f) => { setFilters([...filters.filter((x) => !(x.c === f.c && x.op === f.op)), f]); setPage(1); setMenu(null); }} />}
+      {picking && <div className="gr-menu"><header><b>Columns to show</b><button className="ghost" aria-label="Close" onClick={() => setPicking(false)}>✕</button></header>
+        <div className="gr-pick">{data.columns.map((c) => <label key={c.id}><input type="checkbox" checked={isOn(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} />{name(c.id)}</label>)}</div>
+        <div className="gr-row"><button className="ghost" onClick={() => { const n = Object.fromEntries(data.columns.map((c) => [c.id, true])); setShown(n); remember.set(table, n); }}>Show every column</button><button className="ghost" onClick={() => { setShown({}); remember.set(table, {}); }}>Back to normal</button></div></div>}
+      {err && <p className="err">⚠ {err}</p>}
+      <div ref={box} className={`gr-box${busy ? ' dt-busy' : ''}`} tabIndex={0} role="region" aria-label={`${data.label} table`}>
+        <table className="gr"><thead><tr>{cols.map((c) => (
+          <th key={c.id} className={c.type === 'num' ? 'gr-n' : ''} aria-sort={sort.c === c.id ? (sort.d === 'asc' ? 'ascending' : 'descending') : undefined}>
+            <button onClick={() => { setMenu(menu === c.id ? null : c.id); setPicking(false); }}>{name(c.id)}{sort.c === c.id ? (sort.d === 'asc' ? ' ↑' : ' ↓') : ''}<i aria-hidden="true">▾</i></button></th>))}</tr></thead>
+          <tbody>{data.rows.map((r, i) => (
+            <tr key={JSON.stringify(data.keys[i])}>{cols.map((c, j) => { const v = cell(r[c.id], c.type); return (
+              <td key={c.id} className={[c.type === 'num' ? 'gr-n' : '', v.length > 34 ? 'gr-long' : ''].join(' ')}>{j === 0 ? <button className="dt-open" onClick={() => openRow(r, data.keys[i])}>{v || 'Open'}</button> : v}</td>); })}</tr>))}</tbody></table>
+        {!data.rows.length && <div className="empty"><b>{filters.length || q ? 'No rows match' : 'This table is empty'}</b></div>}
+      </div>
+      <div className="dt-pager"><button className="ghost" disabled={page <= 1 || busy} onClick={() => setPage(page - 1)}>← Previous</button>
+        <span>Rows {num(first)} to {num(last)} of {num(data.total)}</span>
+        <button className="ghost" disabled={last >= data.total || busy} onClick={() => setPage(page + 1)}>Next →</button></div>
+      <p className="dt-count">Tap a column’s name to sort, filter or hide it. Tap the first column to open the whole row. Times are New York time.</p>
+    </>
   );
 }
 
 export function DataView({ onToast }) {
-  const [list, setList] = useState(null); const [err, setErr] = useState(null); const [sel, setSel] = useState(null);
+  const [list, setList] = useState(null); const [err, setErr] = useState(null);
+  const [sel, setSel] = useState(() => { try { return localStorage.getItem('td-table') || 'radar_register'; } catch { return 'radar_register'; } });
   useEffect(() => { api.dataTables().then((r) => (r.error ? setErr(r.error) : setList(r.tables || []))).catch((e) => setErr(String(e.message || e))); }, []);
-  const go = (t) => { setSel(t); window.scrollTo(0, 0); };
-  if (sel) return <section id="data" className="screen active"><Lines key={sel} table={sel} onBack={() => go(null)} onToast={onToast} /></section>;
-  const groups = [...new Set((list || []).map((t) => t.group))];
+  const go = (t) => { setSel(t); try { localStorage.setItem('td-table', t); } catch { /* private mode */ } };
+  if (!list) return <section id="data" className="screen active"><div className="dt"><h1>Database</h1><div className="empty"><b>{err ? 'Could not load your tables' : 'Loading…'}</b>{err}</div></div></section>;
+  const cur = list.some((t) => t.table === sel) ? sel : list[0].table, groups = [...new Set(list.map((t) => t.group))];
   return (
     <section id="data" className="screen active">
-      <div className="dt">
-        <h1>Your data</h1>
-        <p className="subtitle">Everything the tool has saved for you. Pick one to look inside.</p>
-        {err ? <div className="empty"><b>Could not load your data</b>{err}</div> : !list ? <div className="empty"><b>Loading…</b></div>
-          : groups.map((g) => (
-            <section key={g} className="dt-group"><h2>{g}</h2>
-              <div className="dt-cards">{list.filter((t) => t.group === g).map((t) => (
-                <button key={t.table} data-table={t.table} disabled={!t.count} onClick={() => go(t.table)}><span><b>{t.label}</b><em>{t.count ? lines(t.count) : 'Empty'}</em></span><small>{t.about}</small></button>))}</div>
-            </section>))}
+      <div className="dt gr-layout">
+        <nav className="gr-side" aria-label="Tables">{groups.map((g) => <React.Fragment key={g}><h2>{g}</h2>{list.filter((t) => t.group === g).map((t) => (
+          <button key={t.table} data-table={t.table} aria-current={t.table === cur} onClick={() => go(t.table)}>{t.label}<em>{t.count.toLocaleString('en-US')}</em></button>))}</React.Fragment>)}</nav>
+        <div className="gr-main">
+          <h1>Database</h1>
+          <label className="gr-select">Table<select className="select" value={cur} onChange={(e) => go(e.target.value)}>{groups.map((g) => <optgroup key={g} label={g}>{list.filter((t) => t.group === g).map((t) => <option key={t.table} value={t.table}>{t.label} ({t.count.toLocaleString('en-US')})</option>)}</optgroup>)}</select></label>
+          <Grid key={cur} table={cur} onToast={onToast} />
+        </div>
       </div>
     </section>
   );
