@@ -3,6 +3,7 @@
 // one line in full. Read-only.
 import React, { useState, useEffect } from 'react';
 import { api } from './api.js';
+import { StockDay } from './stockday.jsx';
 import { show, toneOf, nameOf, plain, isBars, HIDE } from './datafmt.js';
 
 function download(filename, content, mime) {
@@ -56,21 +57,24 @@ function Record({ table, row, title, onBack }) {
 // ── the lines of one kind of record ──
 function Lines({ table, onBack, onToast }) {
   const [data, setData] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false);
-  const [page, setPage] = useState(1); const [text, setText] = useState(''); const [q, setQ] = useState(''); const [day, setDay] = useState('');
+  const [page, setPage] = useState(1); const [text, setText] = useState(''); const [q, setQ] = useState(''); const [day, setDay] = useState(''); const [scr, setScr] = useState('');
   const [open, setOpen] = useState(null);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 350); return () => clearTimeout(t); }, [text]);
   useEffect(() => {
     let on = true; setBusy(true); setErr(null);
-    api.dataRows(table, { page, size: 50, q, day }).then((r) => { if (on) (r.error ? setErr(r.error) : setData(r)); }).catch((e) => { if (on) setErr(String(e.message || e)); }).finally(() => { if (on) setBusy(false); });
+    api.dataRows(table, { page, size: 50, q, day, screener: scr }).then((r) => { if (on) (r.error ? setErr(r.error) : setData(r)); }).catch((e) => { if (on) setErr(String(e.message || e)); }).finally(() => { if (on) setBusy(false); });
     return () => { on = false; };
-  }, [table, page, q, day]);
+  }, [table, page, q, day, scr]);
   const save = async (format) => {
     setSaving(true);
-    try { const r = await api.dataExport(table, format, { q, day }); if (r.error) throw new Error(r.error); download(r.filename, r.content, r.mime); onToast?.(`Saved ${lines(r.rows)}${r.cut ? ' (the most one file can hold; pick a day for the rest)' : ''}.`); }
+    try { const r = await api.dataExport(table, format, { q, day, screener: scr }); if (r.error) throw new Error(r.error); download(r.filename, r.content, r.mime); onToast?.(`Saved ${lines(r.rows)}${r.cut ? ' (the most one file can hold; pick a day for the rest)' : ''}.`); }
     catch (e) { onToast?.(String(e.message || e)); } finally { setSaving(false); }
   };
-  if (open) return <Record table={table} row={open} title={show(open[data.columns[0].key], data.columns[0].kind)} onBack={() => setOpen(null)} />;
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1, filtered = q || day;
+  const goBack = () => setOpen(null);
+  if (open && data.stock) return <StockDay query={open._q} onBack={goBack} />;
+  if (open) return <Record table={table} row={open} title={show(open[data.columns[0].key], data.columns[0].kind)} onBack={goBack} />;
+  const openRow = (r) => { const k = r._key; setOpen({ ...r, _q: { ticker: k.ticker || '', day: k.day || '', screener: k.screener || '', at: k.taken_at || '' } }); window.scrollTo(0, 0); };
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1, filtered = q || day || scr;
   return (
     <div className="dt">
       <button className="ghost dt-back" onClick={onBack}>← All data</button>
@@ -79,8 +83,9 @@ function Lines({ table, onBack, onToast }) {
       {data && (
         <div className="dt-tools">
           {data.canFind && <label>Find<input className="input" type="search" placeholder={`Find by ${data.findIn.toLowerCase()}`} value={text} onChange={(e) => setText(e.target.value)} /></label>}
+          {data.screeners && <label>Screener<select className="select" value={scr} onChange={(e) => { setScr(e.target.value); setPage(1); }}><option value="">All screeners</option>{data.screeners.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></label>}
           {data.hasDay && <label>Only this day<input className="input" type="date" value={day} onChange={(e) => { setDay(e.target.value); setPage(1); }} /></label>}
-          {filtered && <button className="ghost" onClick={() => { setText(''); setQ(''); setDay(''); setPage(1); }}>Clear</button>}
+          {filtered && <button className="ghost" onClick={() => { setText(''); setQ(''); setDay(''); setScr(''); setPage(1); }}>Clear</button>}
         </div>)}
       {err ? <div className="empty"><b>Could not load this</b>{err}</div> : !data ? <div className="empty"><b>Loading…</b></div>
         : !data.rows.length ? <div className="empty"><b>{filtered ? 'Nothing matches' : 'Nothing here yet'}</b>{filtered ? 'Try another name or day.' : ''}</div> : (
@@ -89,10 +94,10 @@ function Lines({ table, onBack, onToast }) {
             <table className="dt-lines">
               <thead><tr>{data.columns.map((c) => <th key={c.key} className={['money', 'signed', 'pct', 'times', 'num'].includes(c.kind) ? 'dt-num' : ''}>{c.label}</th>)}</tr></thead>
               <tbody>{data.rows.map((r) => (
-                <tr key={JSON.stringify(r._key)} onClick={() => setOpen(r)}>
+                <tr key={JSON.stringify(r._key)} onClick={() => openRow(r)}>
                   {data.columns.map((c, i) => (
                     <td key={c.key} data-label={c.label} className={[['money', 'signed', 'pct', 'times', 'num'].includes(c.kind) ? 'dt-num' : '', toneOf(r[c.key], c.kind)].join(' ')}>
-                      {i === 0 ? <button className="dt-open" onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{show(r[c.key], c.kind)}</button> : <span>{show(r[c.key], c.kind)}</span>}
+                      {i === 0 ? <button className="dt-open" onClick={(e) => { e.stopPropagation(); openRow(r); }}>{show(r[c.key], c.kind)}</button> : <span>{show(r[c.key], c.kind)}</span>}
                     </td>))}
                 </tr>))}</tbody>
             </table>
