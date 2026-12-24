@@ -5,7 +5,10 @@ import { METHOD } from '../core/evaluation/method.mjs';
 import { candidates, clock, entryBar, entryFor, nextSession, sameEntry, secondsAt } from '../core/evaluation/time.mjs';
 import { baseline, intradayWindows, outcome, rank, swingWindows } from '../core/evaluation/movement.mjs';
 import { referenceTrade } from '../core/evaluation/trade.mjs';
-import { TESTS, matchControls, matchReport } from '../core/evaluation/controls.mjs';
+import { ageOf, matchControls, matchReport } from '../core/evaluation/controls.mjs';
+import { TESTS } from '../core/evaluation/tests.mjs';
+import { checkBorrow } from '../core/evaluation/borrow.mjs';
+import { finalLook, freeze, intact } from '../core/evaluation/freeze.mjs';
 import { blockOf, clustered, falseDiscovery, overlapShare, random, spanOf, tQuantile, tTail } from '../core/evaluation/stats.mjs';
 import { assess, decide, evaluate } from '../core/evaluation/verdict.mjs';
 import { describe } from '../core/evaluation/report.mjs';
@@ -24,6 +27,9 @@ test('clock change: 09:35 New York is the right moment in summer, in winter and 
   assert.equal(utc('2026-10-30'), '2026-10-30T13:35:00.000Z'); assert.equal(utc('2026-11-02'), '2026-11-02T14:35:00.000Z');   // and back on 1 November
   for (const d of ['2026-03-08', '2026-11-01']) for (const m of [0, 575, 1439]) assert.deepEqual([clock(secondsAt(d, m)).day, clock(secondsAt(d, m)).min], [d, m]);
   assert.throws(() => secondsAt('2026-03-08', 150), /no such/, '02:30 did not exist that day');
+});
+test('clock: the engine’s own clock agrees with the calendar’s, every hour of a year', () => {
+  for (let s = Date.UTC(2026, 0, 1) / 1000; s < Date.UTC(2027, 0, 2) / 1000; s += 3600 * 1.75) { const p = parts('America/New_York', new Date(s * 1000)); assert.deepEqual(clock(s), { day: p.date, min: p.hh * 60 + p.mm, weekday: p.weekday }); }
 });
 test('clock change: the schedule, Radar’s session check and the Research clock follow New York', () => {
   for (const [iso, open] of [['2026-10-30T13:35:00Z', true], ['2026-11-02T14:35:00Z', true], ['2026-03-06T14:35:00Z', true], ['2026-03-09T13:35:00Z', true], ['2026-11-02T08:59:00Z', false], ['2026-10-30T08:00:00Z', true]]) {
@@ -49,8 +55,8 @@ test('entry: the past and the controls start at the same minute as the find, nev
   const s = Array.from({ length: 30 }, (_, i) => ({ day: `d${10 + i}`, close: 100 })), asked = new Set(), price = (d, m) => { asked.add(m); return 100; };
   swingWindows(s, 5, { session: 'd35', minute: 611 }, price); assert.deepEqual([...asked], [611], 'a find at 10:10 is compared with 10:11 on every past day');
   for (const minute of [570, 572, 574, undefined]) { assert.throws(() => sameEntry({ session: 'x', minute }), /before 09:35/); assert.throws(() => swingWindows(s, 5, { session: 'd35', minute }, price), /before 09:35/); assert.throws(() => intradayWindows([], 60, { session: 'd35', minute }, (t) => t), /before 09:35/); }
-  const rows = market({ seed: 1, days: 3 }), bad = (x) => assess([x], 'long', { track: 'swing', horizon: 5, method: M }); assert.throws(() => bad({ ...rows[0], entry: { ...rows[0].entry, minute: 572 } }), /before 09:35/);
-  for (const e of [{ session: rows[0].session, minute: 576 }, { session: '2027-01-09', minute: 575 }]) assert.throws(() => bad({ ...rows[0], controls: [{ ...rows[0].controls[0], entry: e }] }), /same minute/);
+  const rows = market({ seed: 1, days: 3 }), bad = (x) => assess([x], 'long', AT(M)); assert.throws(() => bad({ ...rows[0], entry: { ...rows[0].entry, minute: 572 } }), /before 09:35/);
+  for (const e of [{ session: rows[0].session, minute: 576 }, { session: '2027-01-11', minute: 575 }]) assert.throws(() => bad({ ...rows[0], controls: [{ ...rows[0].controls[0], entry: e }] }), /same minute/);
 });
 test('entry: the bar in progress is never used, a wait is counted, no trade means no price', () => {
   const e = entryFor(at('2026-12-21', 10, 0, 20)), b = (h, m, v = 5) => ({ t: at('2026-12-21', h, m), o: 10, h: 10, l: 10, c: 10, v });
@@ -94,15 +100,15 @@ test('intraday past: same time of day and same length; a half day too short for 
 });
 
 /* ---------------------------------------------------------------- moves */
-const FREE = { roundTripPct: 0, source: 'test', borrow: { status: 'unverified' } };
-const B = { U: 0.02, status: 'ok', returns: Array.from({ length: 100 }, (_, i) => (i - 50) / 1000) }, bar = (o, h, l, c, i) => ({ o, h, l, c, at: i });
+const FREE = { roundTripPct: 0, source: 'test', borrow: { records: [] } };
+const B = { U: 0.02, status: 'ok', returns: Array.from({ length: 100 }, (_, i) => (i - 50) / 1000) }, bar = (o, h, l, c, i) => ({ o, h, l, c, at: i, day: '2026-12-21' });
 test('moves: where it ended, how far it went and what it touched first are three separate facts', () => {
   const o = outcome({ entry: 100, base: B, complete: true, steps: [bar(100, 104, 99, 103, 1), bar(103, 103, 95, 96, 2)] }), c = o.closing, x = o.excursion;
   near(c.ret, -0.04); near(c.z, Math.log(0.96) / 0.02); assert.deepEqual([c.band, c.exceptional], ['down', 'down']); near(c.percentile, rank(B.returns, Math.log(0.96)));
   near(x.longMfe, 0.04); near(x.longMae, -0.05); near(x.shortMfe, 0.05); near(x.shortMae, -0.04); near(x.highU, Math.log(1.04) / 0.02); assert.deepEqual([x.reachedUp, x.reachedDown], [1, 2], 'it reached both levels, and ended down');
   // went up 1.5 U, touched the target, and ended where it began: a touch, not a strong closing move
   const steps = [bar(100, 104, 99.5, 103, 1), bar(103, 103, 99.5, 100, 2)], q = outcome({ entry: 100, base: B, complete: true, steps }), t = referenceTrade({ side: 'long', entry: 100, U: 0.02, steps, costs: FREE }); assert.deepEqual([q.closing.band, q.excursion.reachedUp, t.exit], ['inside', 1, 'target']);
-  const rows = [{ outcome: o, controls: [{ outcome: q }], trades: { long: t } }, { outcome: q, controls: [{ outcome: q }, { outcome: o }], trades: { long: t } }, { outcome: { status: 'no-prices' } }], d = describe(rows);
+  const rows = [{ outcome: o, controls: [{ outcome: q }], trades: { long: t } }, { outcome: q, controls: [{ outcome: q }, { outcome: o }], trades: { long: t } }, { outcome: { status: 'no-prices' } }], d = describe(rows, { fewest: 1 }); assert.equal(describe(rows).closing.controls, null, 'fewer than 3 controls are not described');
   assert.deepEqual([d.closing.finds.completed, d.closing.finds.strongUp, d.closing.finds.strongDown, d.closing.finds.inside], [2, 0, 0.5, 0.5]); assert.deepEqual([d.excursion.finds.reachedUp, d.excursion.finds.reachedDown, d.excursion.finds.reachedBoth], [1, 0.5, 0.5]); assert.deepEqual([d.firstTouch.long.target, d.firstTouch.long.stop, d.firstTouch.long.timeToTarget], [1, 0, 1]);
   assert.equal(d.closing.controls.strongDown, 0.25, 'each find’s controls share one vote'); assert.deepEqual(d.missing, { 'no-prices': 1 });
 });
@@ -113,50 +119,88 @@ test('moves: unfinished, missing or unruled outcomes are never a zero return', (
 
 /* ---------------------------------------------------------------- reference trade */
 test('trade: target, stop, end of period, gaps, unknown order, both sides', () => {
-  const T = (side, steps, roundTripPct = 0) => referenceTrade({ side, entry: 100, U: 0.02, steps, costs: { ...FREE, roundTripPct } }), up = 100 * Math.exp(0.03), dn = 100 * Math.exp(-0.02);
+  const T = (side, steps, roundTripPct = 0) => referenceTrade({ side, entry: 100, U: 0.02, steps, costs: { ...FREE, roundTripPct }, at: { symbol: 'AAA', session: '2026-12-21', minute: 575 } }), up = 100 * Math.exp(0.03), dn = 100 * Math.exp(-0.02);
   let t = T('long', [bar(100, 101, 99, 100, 1), bar(100, 104, 99.9, 103, 2)]); assert.deepEqual([t.exit, t.at, t.ambiguous], ['target', 2, false]); near(t.price, up); near(t.r, (up - 100) / (100 - dn));
   t = T('long', [bar(100, 101, 97, 98, 1)]); assert.equal(t.exit, 'stop'); near(t.r, -1);
   t = T('long', [bar(100, 101, 99, 100.5, 1)]); assert.equal(t.exit, 'time'); near(t.net, 0.005);
   t = T('long', [bar(100, 100, 99, 99, 1), bar(90, 91, 89, 90, 2)]); assert.equal(t.price, 90); assert.ok(t.r < -5, 'a gap costs more than 1 R'); t = T('long', [bar(100, 100, 99, 99, 1), bar(110, 111, 80, 90, 2)]); assert.deepEqual([t.exit, t.price], ['target', 110]);
   t = T('long', [bar(100, 105, 95, 100, 1)]); assert.deepEqual([t.exit, t.ambiguous], ['stop', true]); near(t.r, -1); assert.ok(t.kinderR > 1.4);
-  t = T('short', [bar(100, 101, 96, 97, 1)]); assert.equal(t.exit, 'target'); near(t.price, 100 * Math.exp(-0.03)); assert.ok(t.r > 0); assert.equal(t.borrow, 'unverified');
+  t = T('short', [bar(100, 101, 96, 97, 1)]); assert.equal(t.exit, 'target'); near(t.price, 100 * Math.exp(-0.03)); assert.ok(t.r > 0); assert.deepEqual([t.borrow.status, t.borrow.why], ['unverified', 'no-record-of-this-stock']);
   t = T('short', [bar(100, 103, 99, 102, 1)]); assert.equal(t.exit, 'stop'); near(t.r, -1); t = T('short', [bar(100, 100, 99, 100, 1), bar(108, 109, 107, 108, 2)]); assert.equal(t.price, 108); assert.ok(t.r < -3);
   near(T('long', [bar(100, 101, 97, 98, 1)], 0.5).r, -1 - 0.005 / (1 - Math.exp(-0.02))); assert.equal(referenceTrade({ side: 'long', entry: 100, U: null, costs: FREE, steps: [bar(1, 1, 1, 1, 1)] }).status, 'no-trade');
 });
 
-test('trade: costs must be stated for both sides, and a short must say whether it could be borrowed', () => {
-  const T = (side, costs, days = 10) => referenceTrade({ side, entry: 100, U: 0.02, costs, steps: [{ ...bar(100, 101, 99, 100, 1), days }] }), c = { roundTripPct: 0.3, source: 'measured spread' };
+/* ---------------------------------------------------------------- borrowing a short */
+const HELD = ['2026-12-23', '2026-12-24', '2026-12-28'], WHERE = { symbol: 'AAA', session: HELD[0], minute: 611 }, look = (date, x = {}) => ({ symbol: 'AAA', date, recordedAt: at(date, 9, 0), available: 5000, feePctPerYear: 36, source: 'broker list', ...x }), LEDGER = HELD.map((d) => look(d));
+const lend = (records, x = {}) => checkBorrow({ at: WHERE, price: 100, held: HELD, records, ...x }), other = (i, x) => LEDGER.map((q, k) => (k === i ? { ...q, ...x } : q));
+test('trade: costs must be stated for both sides, and a flag that says "verified" is worth nothing', () => {
+  const steps = HELD.map((day, i) => ({ ...bar(100, 101, 99, 100, i), day })), T = (side, costs) => referenceTrade({ side, entry: 100, U: 0.02, costs, steps, at: WHERE }), c = { roundTripPct: 0.3, source: 'measured spread' };
   for (const side of ['long', 'short']) for (const bad of [undefined, {}, { roundTripPct: 0.3 }, { source: 'x' }, { ...c, roundTripPct: -1 }, { ...c, roundTripPct: NaN }]) assert.throws(() => T(side, bad), /stated cost/);
-  assert.throws(() => T('short', c), /borrowing/); assert.throws(() => T('short', { ...c, borrow: { status: 'verified' } }), /yearly fee/); assert.throws(() => T('both', c), /long or short/);
+  for (const borrow of [undefined, true, 'verified', { status: 'verified' }, { status: 'verified', feePctPerYear: 5, source: 'x' }]) assert.throws(() => T('short', { ...c, borrow }), /borrow records/); assert.throws(() => T('both', c), /long or short/);
   near(T('long', c).net, -0.003); assert.deepEqual([T('long', c).borrow, T('long', c).costSource], [null, 'measured spread']);
-  const no = T('short', { ...c, borrow: { status: 'unverified' } }); near(no.net, -0.003); assert.match(no.label, /borrowing not verified/);
-  const yes = T('short', { ...c, borrow: { status: 'verified', feePctPerYear: 36, source: 'broker list' } }); near(yes.net, -0.003 - 0.36 * 10 / 360); assert.equal(yes.label, null); assert.throws(() => T('short', { ...c, borrow: { status: 'verified', feePctPerYear: 36, source: 'x' } }, null), /days held/);
+  const no = T('short', { ...c, borrow: { status: 'verified', records: [] } }); assert.equal(no.borrow.status, 'unverified'); near(no.net, -0.003); assert.match(no.label, /borrowing not verified/);
+  const yes = T('short', { ...c, borrow: { records: LEDGER } }); assert.deepEqual([yes.borrow.status, yes.borrow.shares, yes.label, yes.held], ['verified', 100, null, HELD]); near(yes.net, -0.003 - 0.36 * 5 / 360, 1e-12);
+  assert.equal(referenceTrade({ side: 'short', entry: 100, U: 0.02, costs: { ...c, borrow: { records: LEDGER } }, steps }).borrow.status, 'unverified', 'a trade that does not say which stock and day');
+});
+test('borrowing: this stock, this day, before the entry, enough shares, a fee for every day held', () => {
+  const ok = lend(LEDGER); assert.deepEqual([ok.status, ok.records.length], ['verified', 3]); near(ok.feePct, 36 * 5 / 360);
+  const bad = { 'no records': [[], 'no-record-of-this-stock'], 'another stock': [LEDGER.map((q) => ({ ...q, symbol: 'BBB' })), 'no-record-of-this-stock'], 'the day before': [other(0, { date: '2026-12-22', recordedAt: at('2026-12-22', 9, 0) }), 'no-record-before-the-entry-that-day'], 'looked up after the entry': [other(0, { recordedAt: at(HELD[0], 10, 12) }), 'no-record-before-the-entry-that-day'],
+    'date and timestamp disagree': [other(0, { recordedAt: at('2026-12-22', 9, 0) }), 'no-record-before-the-entry-that-day'], 'too few shares': [other(0, { available: 99 }), 'not-enough-shares'], 'a held day without a record': [LEDGER.slice(0, 2), 'no-record-for-a-held-day'] };
+  for (const k of ['recordedAt', 'available', 'feePctPerYear', 'source']) for (const i of [0, 1]) bad[`no ${k} on day ${i}`] = [other(i, { [k]: undefined }), i ? 'no-record-for-a-held-day' : 'no-record-before-the-entry-that-day']; for (const v of [null, '5000', 12.5, -1]) for (const i of [0, 1]) bad[`quantity ${JSON.stringify(v)} on day ${i}`] = [other(i, { available: v }), i ? 'no-record-for-a-held-day' : 'no-record-before-the-entry-that-day']; bad['blank source'] = [other(0, { source: ' ' }), 'no-record-before-the-entry-that-day']; bad['negative fee'] = [other(0, { feePctPerYear: -1 }), 'no-record-before-the-entry-that-day'];
+  for (const [name, [records, why]] of Object.entries(bad)) { const x = lend(records); assert.deepEqual([x.status, x.why], ['unverified', why], name); }
+  assert.equal(lend(other(0, { recordedAt: at(HELD[0], 10, 11) })).status, 'verified', 'at the entry minute is in time'); assert.equal(lend(LEDGER, { held: [HELD[0], HELD[2]] }).why, 'a-held-day-is-missing'); assert.equal(lend(LEDGER, { price: 1 }).why, 'not-enough-shares', 'a cheap stock needs more shares');
+  near(lend([...LEDGER, look(HELD[1], { feePctPerYear: 90 })]).feePct, (36 * 1 + 90 * 4) / 360, 1e-12); assert.equal(lend([...LEDGER, look(HELD[0], { recordedAt: at(HELD[0], 10, 5), available: 10 })]).why, 'not-enough-shares', 'the last look before the entry decides');
 });
 
 /* ---------------------------------------------------------------- controls */
-const ev = { symbol: 'EVT', session: '2026-12-21', asOf: '2026-12-18', price: 50, dollarVol: 1e7, volatility: 0.03, sector: 'Tech' }, u = (symbol, x = {}) => ({ symbol, asOf: '2026-12-18', price: 50, dollarVol: 1e7, volatility: 0.03, sector: 'Tech', ...x });
-const V = { feature: 'relativeVolume', drop: [] }, pick = (e, all, picked = [], tests = V) => matchControls(e, all, { picked: new Set(picked), tests }), two = [u('X1'), u('X2')];
+const ev = { symbol: 'EVT', session: '2026-12-21' }, u = (symbol, x = {}) => ({ symbol, asOf: '2026-12-18', price: 50, dollarVol: 1e7, volatility: 0.03, sector: 'Tech', ...x }), list = (stocks, asOf = '2026-12-18') => ({ id: `market ${asOf}`, asOf, stocks });
+const V = { features: [{ key: 'relativeVolume', name: 'Volume', main: true }], drop: [] }, pick = (own, all, picked = [], tests = V) => matchControls(ev, list([u('EVT', own), ...all]), { picked: new Set(picked), tests }), two = [u('X1'), u('X2')], three = [...two, u('X3')];
 test('controls: similar, not picked, not itself, nearest first, never forced; every reason is counted', () => {
-  const m = pick(ev, [u('EVT'), u('PICKED'), u('FAR', { price: 500 }), u('OTHER', { sector: 'Energy' }), u('B', { price: 55 }), u('A', { price: 55 }), u('C'), u('NOVOL', { volatility: null }), u('NOSEC', { sector: null })], ['EVT', 'PICKED']);
-  assert.deepEqual(m.controls.map((c) => c.symbol), ['C', 'A', 'B']); assert.deepEqual([m.matched, m.available], [3, 3]); assert.deepEqual(m.left, { picked: 1, 'sector-unknown': 1, 'other-sector': 1, 'facts-missing': 1, 'not-similar': 1 });
-  assert.match(pick({ ...ev, volatility: null }, [u('C')]).why, /volatility/); assert.deepEqual([pick(ev, Array.from({ length: 9 }, (_, i) => u(`S${i}`))).matched, pick(ev, Array.from({ length: 9 }, (_, i) => u(`S${i}`))).available], [5, 9]);
-  const few = pick(ev, two); assert.deepEqual([few.status, few.matched, few.available], ['unmatched', 0, 2]); assert.match(few.why, /only 2 similar stocks, 3 are needed/);
+  const m = pick({}, [u('PICKED'), u('FAR', { price: 500 }), u('OTHER', { sector: 'Energy' }), u('B', { price: 55 }), u('A', { price: 55 }), u('C'), u('NOVOL', { volatility: null }), u('NOSEC', { sector: null }), u('OLD', { asOf: '2026-12-17' })], ['EVT', 'PICKED']);
+  assert.deepEqual(m.controls.map((c) => c.symbol), ['C', 'A', 'B']); assert.deepEqual([m.matched, m.available], [3, 3]); assert.deepEqual(m.left, { picked: 1, stale: 1, 'sector-unknown': 1, 'other-sector': 1, 'facts-missing': 1, 'not-similar': 1 });
+  assert.match(pick({ volatility: null }, three).why, /volatility/); const nine = pick({}, Array.from({ length: 9 }, (_, i) => u(`S${i}`))); assert.deepEqual([nine.matched, nine.available], [5, 9]);
+  const few = pick({}, two); assert.deepEqual([few.status, few.matched, few.available], ['unmatched', 0, 2]); assert.match(few.why, /only 2 similar stocks, 3 are needed/);
 });
 test('controls: an unknown sector never passes as the same sector', () => {
-  for (const sector of [null, undefined, '']) { const m = pick(ev, [...two, u('X3'), u('NOSEC', { sector })]); assert.ok(!m.controls.some((c) => c.symbol === 'NOSEC')); assert.equal(m.left['sector-unknown'], 1); const own = pick({ ...ev, sector }, [...two, u('X3')]); assert.equal(own.status, 'unmatched'); assert.match(own.why, /sector is unknown/); }
-  const cap = pick({ ...ev, marketCap: 1e9 }, [...two.map((x) => ({ ...x, marketCap: 1.5e9 })), u('NOCAP'), u('BIG', { marketCap: 9e9 })]); assert.deepEqual(cap.controls.map((c) => [c.symbol, c.unverified]), [['X1', []], ['X2', []], ['NOCAP', ['marketCap']]], 'an unknown company size is shown, and comes last');
+  for (const sector of [null, undefined, '']) { const m = pick({}, [...three, u('NOSEC', { sector })]); assert.ok(!m.controls.some((c) => c.symbol === 'NOSEC')); assert.equal(m.left['sector-unknown'], 1); const own = pick({ sector }, three); assert.equal(own.status, 'unmatched'); assert.match(own.why, /sector is unknown/); }
+  const cap = pick({ marketCap: 1e9 }, [...two.map((x) => ({ ...x, marketCap: 1.5e9 })), u('NOCAP'), u('BIG', { marketCap: 9e9 })]); assert.deepEqual(cap.controls.map((c) => [c.symbol, c.unverified]), [['X1', []], ['X2', []], ['NOCAP', ['marketCap']]], 'an unknown company size is shown, and comes last');
 });
-test('controls: background facts come from before the session, for the find too, and never include what is tested', () => {
-  for (const asOf of ['2026-12-21', '2026-12-22', undefined]) { assert.throws(() => pick(ev, [u('C', { asOf })]), /dated before/); assert.throws(() => pick({ ...ev, asOf }, [u('C')]), /before the session/); }
-  assert.throws(() => matchControls(ev, [u('C')], { tests: V }), /picked/); assert.throws(() => matchControls(ev, [u('C')], { picked: new Set() }), /what this screener tests/); assert.throws(() => pick(ev, two, [], { feature: 'volatility', drop: [] }), /cannot be matched on/); assert.throws(() => pick(ev, two, [], { feature: 'x', drop: ['shoes'] }), /unknown measure/);
-  const m = pick(ev, [u('W1', { volatility: 0.2 }), u('W2', { volatility: 0.2 }), u('W3', { volatility: 0.2 })], [], { feature: 'volatility', drop: ['volatility'] }); assert.equal(m.status, 'ok'); assert.ok(!m.on.includes('volatility'));
-  assert.deepEqual(Object.keys(TESTS).sort(), SCREENERS.map((x) => x.key).sort(), 'every built-in screener says what it tests');
+test('snapshot: a find and its controls come from one market list, from the session before', () => {
+  const ask = (snapshot, e = ev) => matchControls(e, snapshot, { picked: new Set(), tests: V }), all = (asOf) => [u('EVT', { asOf }), ...three.map((x) => ({ ...x, asOf }))];
+  const m = ask(list(all('2026-12-18'))); assert.equal(m.status, 'ok'); assert.deepEqual(m.snapshot, { id: 'market 2026-12-18', asOf: '2026-12-18', age: 1 }, 'Friday’s list on a Monday is one session old'); assert.ok(m.controls.every((c) => c.snapshot === m.snapshot)); assert.equal(m.background.symbol, 'EVT');
+  for (const asOf of ['2026-12-21', '2026-12-22', undefined]) assert.throws(() => ask(list(all(asOf), asOf ?? null)), /dated before/);
+  const old = ask(list(all('2026-12-17'), '2026-12-17')); assert.deepEqual([old.status, old.snapshot.age, old.controls.length], ['unmatched', 2, 0]); assert.match(old.why, /2 sessions old, 1 allowed/);
+  const mixed = ask(list([u('EVT'), ...three, u('OLD', { asOf: '2026-12-17' }), u('NEW', { asOf: '2026-12-21' }), u('NODATE', { asOf: null })])); assert.deepEqual([mixed.matched, mixed.left.stale], [3, 3]);
+  assert.match(ask(list([u('EVT', { asOf: '2026-12-17' }), ...three])).why, /own facts are stale/); assert.match(ask(list(three)).why, /not in the market list/); assert.throws(() => ask({ asOf: '2026-12-18', stocks: three }), /with a name/); assert.throws(() => ask(list([...all('2026-12-18'), u('X1')])), /twice/);
+  assert.deepEqual([ageOf('2026-12-24', '2026-12-28'), ageOf('2026-12-23', '2026-12-28')], [1, 2], 'over Christmas'); assert.throws(() => ageOf('2026-12-24', '2026-12-25'), /not a session/);
 });
+test('snapshot: the comparison itself refuses controls from another list or an old one', () => {
+  const [row] = market({ seed: 1, days: 3 }).slice(-1), ask = (snapshot, theirs = snapshot) => assess([{ ...row, snapshot, controls: row.controls.map((c, i) => (i ? { ...c, snapshot } : { ...c, snapshot: theirs })) }], 'long', AT(M)), good = row.snapshot;
+  assert.equal(ask(good).all.match.listAge.oldest, 1); for (const bad of [{ ...good, id: 'another' }, { ...good, asOf: '2027-01-04' }, {}, null]) assert.throws(() => ask(good, bad), /same market list/);
+  assert.throws(() => ask({ id: 'old', asOf: '2027-01-04' }), /2 sessions old, 1 allowed/); assert.throws(() => ask({ id: 'late', asOf: row.session }), /dated before/); assert.throws(() => ask(undefined), /needs the market list/);
+});
+test('controls: what is tested is never matched on, and must be said', () => {
+  assert.throws(() => matchControls(ev, list(three), { tests: V }), /picked/); assert.throws(() => matchControls(ev, list(three), { picked: new Set() }), /what this screener tests/); assert.throws(() => pick({}, two, [], { features: [{ key: 'volatility', main: true }], drop: [] }), /cannot be matched on/); assert.throws(() => pick({}, two, [], { ...V, drop: ['shoes'] }), /unknown measure/); assert.throws(() => pick({}, two, [], { features: [{ key: 'x', main: false }], drop: [] }), /what this screener tests/);
+  const m = pick({}, ['W1', 'W2', 'W3'].map((x) => u(x, { volatility: 0.2 })), [], { features: [{ key: 'volatility', main: true }], drop: ['volatility'] }); assert.equal(m.status, 'ok'); assert.ok(!m.on.includes('volatility'));
+});
+test('features: every rule of every built-in screener is explained once, as an idea or as a condition to take part', () => {
+  assert.deepEqual(Object.keys(TESTS).sort(), SCREENERS.map((x) => x.key).sort());
+  for (const x of SCREENERS) { const t = TESTS[x.key], told = [...t.features.flatMap((f) => f.rules), ...t.eligibility], real = x.filters.map((q) => `${q.left} ${q.operation} ${q.right}`); assert.deepEqual([...told].sort(), [...real].sort(), x.key); assert.ok(t.features.some((f) => f.main), x.key); assert.equal(new Set(t.features.map((f) => f.key)).size, t.features.length); for (const f of t.features) assert.ok(f.name && ['number', 'met'].includes(f.value)); }
+});
+const pairOf = (n, i, x = {}, f = 1, own = 12) => ({ event: { ...u('E'), price: 50 + i, features: { relativeVolume: own }, age: 1 }, controls: Array.from({ length: n }, (_, k) => ({ symbol: k ? `C${i}${k}` : 'SAME', features: { relativeVolume: f }, measures: { ...u('C'), price: 50 + i, ...x } })) });
 test('controls: the report shows how many matched, how alike they are, repeats, and whether the tested feature still differs', () => {
-  const pair = (i, x = {}, f = 1, own = 12) => ({ event: { ...u('E'), price: 50 + i, feature: own }, controls: Array.from({ length: 1 + (i % 5) }, (_, k) => ({ symbol: k ? `C${i}${k}` : 'SAME', feature: f, measures: { ...u('C'), price: 50 + i, ...x } })) }), all = (x, f, own) => matchReport([...Array.from({ length: 10 }, (_, i) => pair(i, x, f, own)), { event: u('Z'), controls: [] }]);
-  const good = all(); assert.deepEqual([good.events, good.matched, good.averagePerEvent, good.balance, good.sameSector], [11, 10, 3, 'good', 1]); assert.deepEqual(good.perEvent, [1, 2, 2, 2, 2, 2]); near(good.mostUsed, 10 / 30); assert.equal(good.controlStocks, 21); assert.ok(good.worthControls < 9, 'one control used ten times is not ten controls');
-  assert.deepEqual([good.feature.above, good.feature.state], [1, 'differs']); assert.equal(all({}, 12).feature.state, 'matched-away'); assert.equal(all({}, null).feature.state, 'unknown'); assert.equal(all({}, 5, 1).feature.state, 'differs', 'lower is a difference too');
+  const all = (x, f, own) => matchReport(Array.from({ length: 10 }, (_, i) => pairOf(3 + (i % 3), i, x, f, own)), V), good = all(); assert.deepEqual([good.events, good.matched, good.averagePerEvent, good.balance, good.sameSector], [10, 10, 3.9, 'good', 1]); assert.deepEqual(good.perEvent, [0, 0, 0, 4, 3, 3]); near(good.mostUsed, 10 / 39); assert.equal(good.controlStocks, 30); assert.ok(good.worthControls < 12, 'one control used ten times is not ten controls'); assert.deepEqual(good.listAge, { oldest: 1, allowed: 1 });
+  const state = (...a) => all(...a).features[0].state; assert.equal(good.features[0].above, 1); assert.deepEqual([state(), state({}, 12), state({}, null), state({}, 5, 1)], ['differs', 'matched-away', 'unknown', 'differs'], 'lower is a difference too');
   assert.equal(all({ price: 40 }).balance, 'poor'); assert.equal(all({ sector: 'Energy' }).sameSector, 0); assert.ok(Math.abs(all({ price: 40 }).measures.price.gap) > 1);
+});
+test('controls: finds with fewer than 3 controls are counted, but never colour the diagnostics', () => {
+  const good = Array.from({ length: 10 }, (_, i) => pairOf(4, i)), thin = Array.from({ length: 40 }, (_, i) => pairOf(i % 3, i, { price: 5, sector: 'Energy' }, 99)), a = matchReport(good, V), b = matchReport([...good, ...thin], V);
+  assert.deepEqual([b.events, b.matched, b.perEvent], [50, 10, [14, 13, 13, 0, 10, 0]]); for (const k of ['measures', 'worst', 'balance', 'features', 'sameSector', 'controlStocks', 'mostUsed', 'worthControls', 'averagePerEvent']) assert.deepEqual(b[k], a[k], k);
+  const bad = matchReport([...good.map((p) => ({ ...p, controls: p.controls.slice(0, 2) })), ...Array.from({ length: 10 }, (_, i) => pairOf(3, i, { price: 5 }, 99))], V); assert.deepEqual([bad.matched, bad.balance, bad.features[0].above], [10, 'poor', 0], 'nor can thin good ones hide a bad sample');
+});
+test('controls: the diagnostics and the performance comparison use the very same finds', () => {
+  const rows = market({ seed: 7, days: 80 }).map((x, i) => (i % 4 === 0 ? { ...x, controls: x.controls.map((c, k) => (k < 2 ? { ...c, measures: { ...c.measures, price: 1 }, features: { relativeVolume: 999 }, outcome: { status: 'no-prices' } } : { ...c, measures: { ...c.measures, price: 1 }, features: { relativeVolume: 999 } })) } : x)), a = assess(rows, 'long', AT(M)).all, d = describe(rows);
+  assert.deepEqual([a.events, a.match.matched, a.lift.n, d.closing.matchedFinds.completed], [800, 600, 600, 600], 'four controls, but only two with a result: not enough'); assert.equal(a.match.controlStocks, a.lift.controls); assert.equal(a.match.balance, 'good'); assert.equal(a.match.features[0].above, 1); near(d.closing.matchedFinds.strongUp - d.closing.controls.strongUp, a.lift.mean);
 });
 
 /* ---------------------------------------------------------------- statistics */
@@ -183,18 +227,19 @@ test('statistics: holds that overlap are not separate; the range widens by the r
 
 /* ---------------------------------------------------------------- answers, on made-up markets */
 // Every day and every stock has its own shock. lift = extra chance of a strong move the screener finds.
-function market({ seed, days = 60, perDay = 10, lift = 0, edge = 0, down = 0, rules = 'v1', first = 0, borrow = 'unverified', pool = 150 }) {
+const DAYS = ['2026-12-31']; while (DAYS.length < 320) DAYS.push(nextSession(DAYS.at(-1))); const NINE = new Map(DAYS.map((d) => [d, at(d, 9, 0)]));
+function market({ seed, days = 60, perDay = 10, lift = 0, edge = 0, down = 0, rules = 'v1', first = 0, borrow = false, pool = 150 }) {
   const r = random(seed), sticky = new Map(), rows = [], excursion = { longMfe: 0.01, longMae: -0.01, shortMfe: 0.01, shortMae: -0.01, reachedUp: null, reachedDown: null };
   for (let d = 0; d < days; d++) { const shock = 0.08 * normal(r); for (let i = 0; i < perDay; i++) {
-    const symbol = `S${Math.floor(r() * pool / perDay) * perDay + i}`, session = new Date(Date.UTC(2027, 0, 1 + first + d)).toISOString().slice(0, 10), entry = { session, minute: 575 }; if (!sticky.has(symbol)) sticky.set(symbol, 0.05 * normal(r));
+    const symbol = `S${Math.floor(r() * pool / perDay) * perDay + i}`, session = DAYS[first + d + 1], asOf = DAYS[first + d], snapshot = { id: `market ${asOf}`, asOf }, held = DAYS.slice(first + d + 1, first + d + 7), entry = { session, minute: 575 }; if (!sticky.has(symbol)) sticky.set(symbol, 0.05 * normal(r));
     const draw = (more) => { const x = r(), p = Math.min(0.9, Math.max(0.01, 0.13 + shock + more)), q = 0.09 + (more ? down : 0); return { status: 'ok', closing: { band: x < p ? 'up' : x > 1 - q ? 'down' : 'inside', ret: 0 }, excursion }; };
-    const o = draw(lift + sticky.get(symbol)), t = (s) => ({ status: 'ok', exit: 'time', ambiguous: false, r: (s === 'long' ? 1 : -1) * edge + normal(r), kinderR: 0, costR: 0.1, costSource: 'test', borrow: s === 'short' ? borrow : null }), measures = { price: 50 + i, dollarVol: 1e7, volatility: 0.03, sector: 'Tech' };
-    rows.push({ account: 'a', rules, symbol, session, sessionIndex: first + d, entry, measures, feature: 9 + r(), outcome: o, controls: Array.from({ length: 4 }, () => ({ symbol: `K${Math.floor(r() * 200)}`, entry, measures, feature: r(), outcome: draw(0) })), trades: { long: t('long'), short: t('short') } });
+    const o = draw(lift + sticky.get(symbol)), t = (s) => ({ status: 'ok', exit: 'time', ambiguous: false, r: (s === 'long' ? 1 : -1) * edge + normal(r), kinderR: 0, costR: 0.1, costSource: 'test', entry: 100, held, borrow: s === 'short' ? { status: 'verified', records: borrow ? held.map((date) => ({ symbol, date, recordedAt: NINE.get(date), available: 1000, feePctPerYear: 5, source: 'made up' })) : [] } : null }), measures = { price: 50 + i, dollarVol: 1e7, volatility: 0.03, sector: 'Tech' };
+    rows.push({ account: 'a', rules, symbol, session, sessionIndex: first + d, entry, snapshot, measures, features: { relativeVolume: 9 + r() }, outcome: o, controls: Array.from({ length: 4 }, () => ({ symbol: `K${Math.floor(r() * 200)}`, entry, snapshot, measures, features: { relativeVolume: r() }, outcome: draw(0) })), trades: { long: t('long'), short: t('short') } });
   } }
   return rows;
 }
 // a method that passed everything, to test what comes after; the real one is a draft and stays one
-const M = { ...METHOD, status: 'frozen', frozenOn: '2027-03-01', calibration: { status: 'validated' } }, AT = (m) => ({ track: 'swing', horizon: 5, method: m }), long = (rows, m = M) => { const a = assess(rows, 'long', AT(m)); return decide(a, a.all.lift.p, { method: m }); };
+const READY = { ...METHOD, calibration: { status: 'validated' } }, F = (frozenOn, finalCutoff = '2028-02-01') => freeze(READY, { frozenOn, finalCutoff }), M = F('2027-03-01'), LATER = '2028-06-01', AT = (m, asOf = LATER) => ({ track: 'swing', horizon: 5, method: m, tests: V, asOf }), long = (rows, m = M, asOf = LATER) => { const a = assess(rows, 'long', AT(m, asOf)); return decide(a, a.all.lift.p, { method: m }); };
 test('answers: with no advantage in the market, one is hardly ever claimed', () => {
   let claims = 0, good = 0, covered = 0; const N = 120;
   for (let s = 0; s < N; s++) { const a = assess(market({ seed: 1000 + s, days: 66 }), 'long', AT(M)), k = decide(a, a.all.lift.p, { method: M }).key; if (k === 'preliminary' || k === 'good') claims++; if (k === 'good') good++; if (a.all.lift.low <= 0 && a.all.lift.high >= 0) covered++; }
@@ -203,7 +248,7 @@ test('answers: with no advantage in the market, one is hardly ever claimed', () 
 test('answers: a real advantage is found, and only called good once unseen days confirm it', () => {
   let found = 0; for (let s = 0; s < 20; s++) if (['good', 'preliminary'].includes(long(market({ seed: 50 + s, days: 130, lift: 0.2, edge: 0.4 })).key)) found++; assert.ok(found >= 19, `${found}`);
   const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }); assert.equal(long(rows).key, 'good');
-  assert.deepEqual(long(rows, { ...M, frozenOn: null }).key, 'preliminary', 'a method that is not frozen can prove nothing'); assert.ok(long(rows, { ...M, frozenOn: '2027-06-01' }).why.includes('few-unseen-finds'));
+  assert.deepEqual(long(rows, READY).key, 'preliminary', 'a method that is not frozen can prove nothing'); assert.ok(long(rows, F('2027-08-11')).why.includes('few-unseen-finds'));
   const faded = [...market({ seed: 8, days: 60, lift: 0.35, edge: 0.6 }), ...market({ seed: 9, days: 80, first: 60, lift: 0, edge: 0 })]; assert.notEqual(long(faded).key, 'good', 'it stopped working on the unseen days');
 });
 test('answers: old finds with unknown rules, and a losing reference trade, cannot be good', () => {
@@ -212,43 +257,59 @@ test('answers: old finds with unknown rules, and a losing reference trade, canno
 });
 test('answers: too little is "insufficient", a sure absence is "none", a sure disadvantage is "unfavorable"', () => {
   assert.equal(long(market({ seed: 3, days: 20, lift: 0.3 })).key, 'insufficient'); assert.equal(long([]).key, 'insufficient');
-  assert.equal(long(market({ seed: 4, days: 300, perDay: 25, lift: 0 })).key, 'none'); assert.equal(long(market({ seed: 4, days: 300, perDay: 25, lift: -0.12 })).key, 'unfavorable');
+  assert.equal(long(market({ seed: 4, days: 270, perDay: 25, lift: 0 })).key, 'none'); assert.equal(long(market({ seed: 4, days: 270, perDay: 25, lift: -0.12 })).key, 'unfavorable');
   const one = market({ seed: 12, days: 160, lift: 0, edge: 0.5 }).map((x, i) => (i % 10 === 0 ? { ...x, symbol: 'ONE', outcome: { ...x.outcome, closing: { band: 'up', ret: 0.1 } } } : x)); assert.notEqual(long(one).key, 'good', 'owed to one stock');
   const gone = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }).map((x, i) => (i % 5 === 0 ? { ...x, outcome: { status: 'no-prices' } } : x)); assert.ok(long(gone).why.includes('missing-outcomes'));
 });
-test('answers: a short is never good while borrowing is unverified, however strong it looks', () => {
-  const ask = (borrow, some = borrow) => { const rows = market({ seed: 7, days: 160, down: 0.3, lift: 0.0001, edge: -0.6, borrow }); rows[0].trades.short.borrow = some; const a = assess(rows, 'short', AT(M)); return decide(a, a.all.lift.p, { method: M }); };
-  assert.deepEqual(ask('verified').key, 'good'); assert.deepEqual(ask('unverified'), { key: 'preliminary', why: ['borrow-not-verified'] }); assert.equal(ask('verified', 'unverified').key, 'preliminary', 'one unverified trade is enough'); assert.equal(ask('verified', null).key, 'preliminary');
+test('answers: a short is good only when the records of every single trade prove the borrowing', () => {
+  const ask = (change = () => {}, borrow = true) => { const rows = market({ seed: 7, days: 160, down: 0.3, lift: 0.0001, edge: -0.6, borrow }); change(rows[0].trades.short, rows); const a = assess(rows, 'short', AT(M)); return [decide(a, a.all.lift.p, { method: M }), a.all.trade.borrow]; };
+  assert.equal(ask()[0].key, 'good'); const [k, b] = ask(undefined, false); assert.deepEqual(k, { key: 'preliminary', why: ['borrow-not-verified'] }, 'every trade says "verified", none has a record'); assert.deepEqual([b.verified, b.trades, b.why], [0, 1600, { 'no-record-of-this-stock': 1600 }]);
+  const one = { 'another stock’s records': (t) => { t.borrow.records = t.borrow.records.map((r) => ({ ...r, symbol: 'ZZZ' })); }, 'another day': (t, rows) => { t.borrow = rows[500].trades.short.borrow; }, 'only a flag': (t) => { t.borrow = { status: 'verified' }; }, 'nothing at all': (t) => { t.borrow = null; }, 'one held day missing': (t) => { t.borrow.records.pop(); }, 'held days cut short to hide it': (t) => { t.held = t.held.slice(0, 2); t.borrow.records = t.borrow.records.slice(0, 2); }, 'no quantity': (t) => { delete t.borrow.records[0].available; }, 'no timestamp': (t) => { delete t.borrow.records[0].recordedAt; } };
+  for (const [name, change] of Object.entries(one)) { const [x, y] = ask(change); assert.deepEqual(x.why, ['borrow-not-verified'], name); assert.equal(y.verified, 1599, name); }
+  assert.ok(ask((t, rows) => { for (const r of rows.slice(0, 400)) r.trades.short = { status: 'no-trade' }; })[0].why.includes('trades-missing'), 'leaving the unborrowable ones out does not help');
 });
 test('answers: the method as it stands is a draft, so nothing can be good', () => {
-  assert.deepEqual([METHOD.status, METHOD.frozenOn, METHOD.calibration.status], ['draft', null, 'exploratory']); const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 });
-  const k = long(rows, METHOD); assert.equal(k.key, 'preliminary'); for (const w of ['method-is-a-draft', 'method-not-frozen', 'U-not-validated-at-the-entry-minute']) assert.ok(k.why.includes(w), w);
-  assert.deepEqual(long(rows, { ...M, status: 'draft' }).why, ['method-is-a-draft']); assert.deepEqual(long(rows, { ...M, calibration: METHOD.calibration }).why, ['U-not-validated-at-the-entry-minute'], 'a date alone does not make it valid');
+  assert.deepEqual([METHOD.status, METHOD.frozenOn, METHOD.finalCutoff, METHOD.calibration.status], ['draft', null, null, 'exploratory']); const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 });
+  const k = long(rows, METHOD); assert.equal(k.key, 'preliminary'); for (const w of ['method-is-a-draft', 'method-not-frozen', 'no-fixed-final-cutoff', 'U-not-validated-at-the-entry-minute']) assert.ok(k.why.includes(w), w);
+  assert.throws(() => freeze(METHOD, { frozenOn: '2027-03-01', finalCutoff: '2028-02-01' }), /U must first be validated/, 'today’s method cannot even be frozen'); assert.ok(long(rows, { ...M, calibration: METHOD.calibration }).why.includes('U-not-validated-at-the-entry-minute'));
+});
+test('final cutoff: nothing is good without one, before it, or after it was moved', () => {
+  const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), last = rows.at(-1).session, m = F('2027-03-01', last), after = finalLook(m, 'swing').after; assert.ok(after > last); assert.equal(long(rows, m).key, 'good');
+  for (const day of [null, after]) assert.deepEqual(long(rows, m, day), { key: 'preliminary', why: ['final-look-not-reached'] }, 'the longest hold of the last find has not ended'); assert.equal(long(rows, m, nextSession(after)).key, 'good');
+  for (const change of [{ finalCutoff: '2027-08-31' }, { finalCutoff: null }, { minLift: 0.01 }, { frozenOn: '2027-02-01' }, { seal: null }, { controls: { ...m.controls, fewest: 1 } }]) { const k = long(rows, { ...m, ...change }); assert.equal(k.key, 'preliminary', JSON.stringify(change)); assert.ok(k.why.includes('method-changed-after-freezing')); }
+  assert.ok(intact(m) && !intact(METHOD)); assert.throws(() => { m.finalCutoff = '2027-12-31'; }); assert.throws(() => freeze(m, { frozenOn: '2027-03-01', finalCutoff: '2027-12-31' }), /already frozen/);
+  for (const [a, b] of [['2027-03-01', null], ['2027-03-01', ''], [null, last], ['2027-03-01', '2027-03-01'], ['2027-03-01', '2027-02-01'], ['2027-03-01', '2027-12-25']]) assert.throws(() => F(a, b), /freezing needs/);
+  assert.equal(finalLook(m, 'intraday').after, last, 'a day trade ends the same day');
+});
+test('final cutoff: later finds never count, so looking again cannot change the answer', () => {
+  const m = F('2027-03-01', DAYS[120]), rows = market({ seed: 7, days: 200, lift: 0.25, edge: 0.5 }), before = rows.filter((r) => r.session <= DAYS[120]), a = assess(rows, 'long', AT(m)), b = assess(before, 'long', AT(m)); assert.deepEqual([a.afterCutoff, b.afterCutoff], [800, 0]); assert.deepEqual({ ...a, afterCutoff: 0 }, b);
+  assert.throws(() => assess(rows, 'long', AT(m, DAYS[100])), /after the day of the report/);
 });
 test('answers: the same few controls again and again, or controls that share the tested feature, are not proof', () => {
   const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), same = rows.map((x) => ({ ...x, controls: x.controls.map((c, i) => ({ ...c, symbol: `K${i}` })) })); assert.ok(long(same).why.includes('too-much-repeated-evidence'));
-  assert.ok(long(rows.map((x) => ({ ...x, controls: x.controls.map((c) => ({ ...c, feature: x.feature })) }))).why.includes('feature-matched-away')); assert.ok(long(rows.map((x) => ({ ...x, controls: x.controls.map((c) => ({ ...c, feature: null })) }))).why.includes('feature-difference-not-shown'));
+  assert.ok(long(rows.map((x) => ({ ...x, controls: x.controls.map((c) => ({ ...c, features: x.features })) }))).why.includes('feature-matched-away')); assert.ok(long(rows.map((x) => ({ ...x, controls: x.controls.map((c) => ({ ...c, features: {} })) }))).why.includes('feature-difference-not-shown'));
   assert.ok(long(rows.map((x) => ({ ...x, controls: x.controls.map((c) => ({ ...c, measures: { ...c.measures, price: 40 } })) }))).why.includes('controls-not-alike')); assert.ok(long(rows.map((x) => ({ ...x, controls: x.controls.slice(0, 2) }))).why.includes('few-controls'));
 });
 test('answers: accounts, rule versions and repeats cannot be mixed; every holding time is asked; the main one is chosen in advance', () => {
   const rows = market({ seed: 1 }), ask = (r) => assess(r, 'long', AT(M)); assert.throws(() => ask([...rows, { ...rows[0], account: 'b' }]), /two accounts/); assert.throws(() => ask([...rows, { ...rows[0], symbol: 'NEW', rules: 'v2' }]), /different rules/); assert.throws(() => ask([...rows, rows[0]]), /twice/);
-  const weak = market({ seed: 2, days: 160 }), strong = market({ seed: 7, days: 160, lift: 0.3, edge: 0.5 }), group = (track, best) => METHOD.tracks[track].horizons.map((horizon) => ({ screener: 's', rules: 'v1', track, horizon, rows: horizon === best ? strong : weak })), e = evaluate([...group('swing', 1), ...group('intraday', 60)], { method: M });
+  const weak = market({ seed: 2, days: 160 }), strong = market({ seed: 7, days: 160, lift: 0.3, edge: 0.5 }), group = (track, best) => METHOD.tracks[track].horizons.map((horizon) => ({ screener: 's', rules: 'v1', track, horizon, tests: V, rows: horizon === best ? strong : weak })), e = evaluate([...group('swing', 1), ...group('intraday', 60)], { method: M, asOf: LATER });
   assert.equal(e.questions, 18); assert.equal(e.answers.find((x) => x.track === 'swing' && x.horizon === 1 && x.side === 'long').key, 'good'); assert.equal(e.verdicts.length, 2, 'swing and intraday stay apart'); assert.equal(e.reports.length, 9);
   assert.ok(!e.verdicts.find((v) => v.track === 'swing').key.startsWith('good'), 'the 1-session result cannot stand in for the 5-session one'); assert.equal(e.verdicts.find((v) => v.track === 'intraday').key, 'good-long');
+  assert.throws(() => evaluate(group('swing', 1).map((g) => ({ ...g, tests: undefined }))), /what this screener tests/); const built = evaluate(group('swing', 1).map((g) => ({ ...g, screener: 'premarket-movers', tests: V }))).answers[0]; assert.deepEqual(built.evidence.all.match.features.map((f) => f.key), ['premarketVolume', 'relativeVolume'], 'a built-in screener cannot be described away');
   assert.throws(() => evaluate(group('swing', 1).slice(1), { method: M }), /every holding time/); assert.throws(() => evaluate([...group('swing', 1), ...group('swing', 1)], { method: M }), /every holding time/);
 });
 test('the method cannot be changed by accident', () => { assert.throws(() => { METHOD.minLift = 0; }); assert.throws(() => { METHOD.tracks.swing.minHistory = 1; }); assert.equal(METHOD.minLift, 0.05); });
 test('good needs every single condition: take any one away and it is not good', () => {
-  const full = () => ({ completed: 400, days: 60, symbols: 80, blocks: 40, coverage: 0.99, controlCoverage: 0.95, lift: { mean: 0.12, low: 0.07, high: 0.17, worth: 30 }, trade: { mean: 0.2, low: 0.05, high: 0.35, costed: true, borrow: 'verified' }, withoutBest: { symbol: 0.1, session: 0.1, control: 0.1 }, match: { balance: 'good', feature: { state: 'differs' } } });
-  const ask = (change = () => {}, q = 0.001, m = M) => { const a = { side: 'long', provenance: 'known', all: full(), development: full(), unseen: full() }; change(a); return decide(a, q, { method: m }); };
+  const full = () => ({ completed: 400, days: 60, symbols: 80, blocks: 40, coverage: 0.99, controlCoverage: 0.95, lift: { mean: 0.12, low: 0.07, high: 0.17, worth: 30 }, trade: { mean: 0.2, low: 0.05, high: 0.35, n: 400, costed: true, borrow: { status: 'verified' } }, withoutBest: { symbol: 0.1, session: 0.1, control: 0.1 }, match: { balance: 'good', features: [{ key: 'a', main: true, state: 'differs' }, { key: 'b', main: true, state: 'differs' }, { key: 'c', main: false, state: 'matched-away' }] } });
+  const ask = (change = () => {}, q = 0.001, m = M) => { const a = { side: 'long', provenance: 'known', final: { state: 'reached' }, all: full(), development: full(), unseen: full() }; change(a); return decide(a, q, { method: m }); };
   assert.equal(ask().key, 'good');
   const cases = { 'under 5 points': [(a) => { a.all.lift = { mean: 0.045, low: 0.01, high: 0.08, worth: 30 }; }, 'insufficient', 'too-uncertain'], 'range touches zero': [(a) => { a.all.lift.low = -0.01; }, 'insufficient', 'too-uncertain'],
     'no more on unseen days': [(a) => { a.unseen.lift = { mean: 0.02, low: -0.03, high: 0.07, worth: 30 }; }, 'preliminary', 'not-confirmed-on-unseen-days'], 'under 5 points on unseen days': [(a) => { a.unseen.lift = { mean: 0.04, low: 0.01, high: 0.07, worth: 30 }; }, 'preliminary', 'not-confirmed-on-unseen-days'],
     'trade unsure on unseen days': [(a) => { a.unseen.trade.low = -0.01; }, 'preliminary', 'reference-trade-not-confirmed-on-unseen-days'], 'trade lost before': [(a) => { a.development.trade.mean = -0.01; }, 'preliminary', 'reference-trade-not-positive'], 'trade loses': [(a) => { a.all.trade.high = -0.01; }, 'none', 'moves-more-but-the-reference-trade-loses'],
     'one stock': [(a) => { a.all.withoutBest.symbol = 0; }, 'preliminary', 'owed-to-one-stock-day-or-control'], 'one day': [(a) => { a.all.withoutBest.session = -0.01; }, 'preliminary', 'owed-to-one-stock-day-or-control'], 'unknown rules': [(a) => { a.provenance = 'unknown'; }, 'preliminary', 'unknown-rules'], 'few unseen': [(a) => { a.unseen.completed = 99; }, 'preliminary', 'few-unseen-finds'],
-    'one control': [(a) => { a.all.withoutBest.control = 0; }, 'preliminary', 'owed-to-one-stock-day-or-control'], 'no stated costs': [(a) => { a.all.trade.costed = false; }, 'preliminary', 'costs-not-stated'], 'short not borrowed': [(a) => { a.side = 'short'; a.all.trade.borrow = 'unverified'; }, 'preliminary', 'borrow-not-verified'],
-    'poor controls': [(a) => { a.all.match.balance = 'poor'; }, 'insufficient', 'controls-not-alike'], 'feature gone': [(a) => { a.all.match.feature.state = 'matched-away'; }, 'insufficient', 'feature-matched-away'], 'repeats': [(a) => { a.all.lift.worth = 9; }, 'insufficient', 'too-much-repeated-evidence'],
+    'one control': [(a) => { a.all.withoutBest.control = 0; }, 'preliminary', 'owed-to-one-stock-day-or-control'], 'no stated costs': [(a) => { a.all.trade.costed = false; }, 'preliminary', 'costs-not-stated'], 'short not borrowed': [(a) => { a.side = 'short'; a.all.trade.borrow.status = 'unverified'; }, 'preliminary', 'borrow-not-verified'],
+    'poor controls': [(a) => { a.all.match.balance = 'poor'; }, 'insufficient', 'controls-not-alike'], 'feature gone': [(a) => { a.all.match.features[1].state = 'matched-away'; }, 'insufficient', 'feature-matched-away'], 'one main feature unknown': [(a) => { a.all.match.features[1].state = 'unknown'; }, 'preliminary', 'feature-difference-not-shown'], 'final look': [(a) => { a.final.state = 'final-look-not-reached'; }, 'preliminary', 'final-look-not-reached'], 'trades left out': [(a) => { a.all.trade.n = 300; }, 'preliminary', 'trades-missing'], 'repeats': [(a) => { a.all.lift.worth = 9; }, 'insufficient', 'too-much-repeated-evidence'],
     '99 finds': [(a) => { a.all.completed = 99; }, 'insufficient', 'few-finds'], '29 days': [(a) => { a.all.days = 29; }, 'insufficient', 'few-days'], '29 stocks': [(a) => { a.all.symbols = 29; }, 'insufficient', 'few-stocks'], '9 periods': [(a) => { a.all.blocks = 9; }, 'insufficient', 'few-separate-periods'], 'missing results': [(a) => { a.all.coverage = 0.89; }, 'insufficient', 'missing-outcomes'], 'few controls': [(a) => { a.all.controlCoverage = 0.79; }, 'insufficient', 'few-controls'] };
   for (const [name, [change, key, why]] of Object.entries(cases)) { const k = ask(change); assert.equal(k.key, key, name); assert.ok(k.why.includes(why), `${name}: ${k.why}`); }
-  assert.deepEqual(ask(undefined, 0.06), { key: 'insufficient', why: ['too-uncertain'] }, 'one lucky answer among many questions'); assert.deepEqual(ask(undefined, null).key, 'insufficient'); assert.deepEqual(ask(undefined, 0.001, { ...M, frozenOn: null }).why, ['method-not-frozen']);
+  assert.deepEqual(ask(undefined, 0.06), { key: 'insufficient', why: ['too-uncertain'] }, 'one lucky answer among many questions'); assert.deepEqual(ask(undefined, null).key, 'insufficient'); assert.deepEqual(ask(undefined, 0.001, READY).why, ['method-is-a-draft', 'method-not-frozen']);
 });

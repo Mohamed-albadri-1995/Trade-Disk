@@ -4,12 +4,12 @@ Protection tests and the calculation engine. No screen, no live data and no data
 
 ## 1. In short
 
-**Revision 2, after the owner's review. Draft: nothing here is frozen or validated on the market.**
+**Revision 3, after the owner's second review. Draft: nothing here is frozen or validated on the market.**
 
-- All 223 tests pass: the 182 from before, unchanged, and 41 new ones.
-- All seven review points are done (section 3).
+- All 232 tests pass: the 182 from before, unchanged, and 50 new ones. All five screens build.
+- The three corrections and the extra points of the second review are done (section 3). The seven points of the first review still hold.
 - The engine is separate, in `app/core/evaluation/`. No page, route or nightly job uses it.
-- **No live screener has been evaluated, and no answer can be Good while the method is a draft.**
+- **No live screener has been evaluated, and no answer can be Good while the method is a draft.** "Good" is this engine's word for proven.
 - The live database has not been touched and has no tested backup yet. That must happen before phase 2 saves anything.
 
 ## 2. Protection
@@ -30,39 +30,56 @@ Found on the way:
 - Three live tables had no file in the repo. Now recorded in `radar-history.sql`.
 - Signed-in and signed-out roles still hold Postgres's "truncate" (empty a table) right on most tables. The API the app uses has no such command, so I rate it low risk. Removing it is a database change, so it waits for your yes.
 
-## 3. Your seven points
+## 3. Second review: what changed
 
-| # | You asked | Now |
-|---|---|---|
-| 1 | No entry before 09:35 | A find before the open or from 09:30 to 09:34 enters at 09:35. From 09:35 on, it enters at the next minute. The stock's past and its controls must use the find's own minute, or the engine refuses |
-| 2 | Label the U check as exploratory | Labelled in the method, the tool and section 6. The method cannot give Good until U is marked validated |
-| 3 | Stronger controls | Section 4 |
-| 4 | Stronger statistics | Section 5 |
-| 5 | No Good short without borrowing | A short needs verified shares and a yearly fee on every trade, or it stays preliminary at best, labelled "price-only". Both directions need a stated cost and its source, or the engine refuses |
-| 6 | Closing moves apart from the path | Three separate tables: where the price ended, how far it went up and down, and which level was touched first |
-| 7 | Keep it a draft | Status `draft`, no freeze date. A test checks this |
+| You asked | Now |
+|---|---|
+| Same market list for a find and its controls | One dated list per comparison. The find's own facts are read from it too, so they cannot come from another day. The comparison checks this again and refuses a mix |
+| Stale controls | The list must be from the session just before (maximum age: 1 session, shown in the report). An older list gives no controls. A single stock with another date in it is left out and counted |
+| Diagnostics on the matched finds only | Balance, reuse and feature difference use only finds with at least 3 valid controls that have a result: the same finds as the performance comparison. A test checks the numbers are equal. Finds with fewer are still counted |
+| Proven borrowing | Section 5 |
+| Defining features | Section 4 |
+| Final cutoff | The last day that counts is fixed when the method is frozen. Finds after it are never used. No Good before the longest hold after that day has ended. Changing the cutoff, or any other number, breaks a seal and blocks Good |
+| Still a draft | Yes. Today's method cannot even be frozen, because U is not validated |
 
-## 4. Controls
+The seal shows that a number was changed. It cannot stop someone with access to the code from freezing again, but that would be visible in the project history.
 
-- **Unknown sector:** a control without a known sector is left out and counted. If the find's own sector is unknown, it has no controls.
+## 4. Controls, and what each screener tests
+
+- **Similar** means: same known sector, and close in price, dollars traded, volatility and company size, all from the list of the session before.
 - **Fewer than 3 similar stocks:** the find counts as unmatched. It is never filled up with poor ones.
-- **Unknown company size:** the control is allowed, marked, and used last.
-- **What the report shows:** how many controls each find has (0 to 5), why others were left out, how alike the groups are in price, dollars traded, volatility and size, and how often one stock is reused.
 - **Groups that are not alike** (more than 0.25 standard deviations apart) block the answer.
-- **The feature under test is protected.** Every screener must say what it tests, and matching on that is refused. All matching facts, the find's own included, must be from before that day, so today's volume surge cannot be matched away. The report then checks that finds and controls still differ in it. If not, there is no answer.
+- **Matching on what a screener tests is refused.** The report checks that finds and controls still differ in it.
 
-| Screener | Tests | Never matched on |
+| Screener | Main idea: every part must differ, or there is no answer | Supporting: reported only |
 |---|---|---|
-| Trend Leaders, Volume Surges | Today's volume against normal | Today's volume |
-| Pre-Market Movers | Trading before the open | Pre-market volume |
-| MA Stack Breakout | Breaking the 1-month high | Distance from that high |
-| Growth Pullback | Company growth | Earnings growth |
+| Trend Leaders | Uptrend on the day, week and month; volume today against normal | Uptrend in the last minutes; volume in the last 5 minutes |
+| Pre-Market Movers | Shares traded before the open | Volume against normal |
+| Volume Surges | Volume today against normal | None |
+| MA Stack Breakout | Price at its 1-month high; 1-minute averages in rising order | None |
+| Growth Pullback | Earnings up 25% or more; below the 20-day average but above the 50-day | Gain over 6 months |
 
-## 5. Can luck look like an advantage?
+- If a supporting part does not differ, the report says the result cannot be credited to it.
+- Price, normal volume and company size limits only decide who may take part. They are not the idea.
+- A test checks that every rule of every built-in screener is in this list, so changing a screener forces the list to be updated.
+- **The result is for the whole screener.** It does not prove that each rule helps. That would need a separate test per rule.
+
+## 5. Shorts: borrowing proven by records
+
+Each record holds the stock, the day, the time it was looked up, the shares available, the yearly fee and the source. A short trade is verified only if:
+
+- there is a record of **that stock**, made **that day**, **before the entry**, with enough shares for a $10,000 position;
+- there is a record for **every later day it was held**, for the fee. The highest fee of the day is charged.
+
+A flag that says "verified" is ignored. The final answer checks the records again by itself, and **one unproven trade is enough to block Good**. Leaving out the difficult trades does not help either.
+
+**We have no source for these records today.** Until we do, every short stays a price-only simulation. The later days need a record, but not a number of free shares, because the shares are already borrowed by then. The risk that a lender calls them back is not modelled.
+
+## 6. Can luck look like an advantage?
 
 I built made-up markets where the screeners know nothing, and ran the complete process: 5 screeners × 4 holding times × 2 directions = 40 questions per report. They include wild and quiet periods, sector moves, stocks found again and again, overlapping holds and shared controls. In the harder one, each screener's finds also move together.
 
-**260 reports, 10,400 questions, true advantage zero.** False alarms per question at the usual 95% level, which allows 5%:
+**260 reports, 10,400 questions, true advantage zero.** Repeated after revision 3 with the same result. False alarms per question at the usual 95% level, which allows 5%:
 
 | Held | Easier market | Harder market | Harder, if overlap is forgotten | Harder, if every pair counts as proof |
 |---|---:|---:|---:|---:|
@@ -93,13 +110,13 @@ I built made-up markets where the screeners know nothing, and ran the complete p
 
 So a small real advantage will often stay "not enough proof yet". That is the price of not being fooled.
 
-**Not covered:** reading the report every day until something turns up. That needs a final-look date fixed in advance, when the method is frozen. The engine does not enforce this yet.
+**Reading the report every day until something turns up** is another way to be fooled. Since revision 3 the engine enforces one final look for Good. A preliminary answer can still be seen early, so it must never be read as proof.
 
 **Other checks**
 - Separate Python code recalculated 128 statistics from their definitions. All match.
-- I broke the engine in 43 ways. The tests caught all of them.
+- I broke the engine in 72 ways. The tests caught all of them.
 
-## 6. Does U behave? EXPLORATORY ONLY
+## 7. Does U behave? EXPLORATORY ONLY
 
 **These numbers use each day's opening price, not 09:35. They must not be used to freeze or validate U or the 1 / 1.5 / 2 U levels.** 40 stocks chosen by hand that all still exist, 2 years:
 
@@ -114,7 +131,7 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 - The rate differs a lot between stocks, which is why controls are needed.
 - To do: repeat this from the right minute, on a list that includes stocks that have disappeared, once phase 2 has the prices.
 
-## 7. The engine
+## 8. The engine
 
 | File | What it does |
 |---|---|
@@ -122,12 +139,15 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 | `time.mjs` | Entry, never before 09:35; repeated finds become one; unknown rules labelled; accounts never mixed |
 | `movement.mjs` | U, percentiles, where the price ended, how far it went |
 | `trade.mjs` | Reference trade: target 1.5 U, stop 1 U, after stated costs |
-| `controls.mjs` | Similar stocks, what each screener tests, and the matching report |
+| `controls.mjs` | Similar stocks from one dated market list, and the matching report |
+| `tests.mjs` | What each built-in screener tests, rule by rule |
+| `borrow.mjs` | Whether a short could really have been borrowed |
+| `freeze.mjs` | Freezing the method with its final cutoff |
 | `stats.mjs` | Ranges that account for repeats, overlap and many questions |
 | `report.mjs` | The three separate tables |
 | `verdict.mjs` | The answer for each direction, holding time and track |
 
-## 8. The correction: Swing needs minute prices
+## 9. The correction: Swing needs minute prices
 
 Your rule says the past must be measured from the same minute as the find. Daily prices only know the open and the close. I measured what happens if we cheat, on 40 stocks over the last 60 sessions:
 
@@ -149,7 +169,7 @@ So the shortcut is not good enough, and the engine does not offer it.
 
 It runs once, then only new days are added. No purchase is needed to start.
 
-## 9. Settings
+## 10. Settings
 
 **Confirmed by the owner:** main answer at 5 sessions for Swing and 60 minutes for Intraday; at least 5 points over matched controls.
 
@@ -157,20 +177,22 @@ It runs once, then only new days are added. No purchase is needed to start.
 
 | Choice | Value |
 |---|---|
-| Separate periods, besides 100 / 30 / 30 | 10. A 5-session hold needs about 60 market days, and as many again after the freeze |
+| Separate periods, besides 100 / 30 / 30 | 10. A 5-session hold needs about 60 market days, and as many again between the freeze and the final cutoff |
 | "Similar stock" | Same known sector, price within 1.6×, dollars traded within 2.5×, volatility within 1.4×, company size within 4× when known |
 | Controls per find | 3 to 5 |
+| Oldest market list allowed | 1 session |
+| Position size for the borrow check | $10,000 |
 | Found in the last minute of the day | 09:35 next session |
 
 A screener you build yourself will need one extra line saying what it tests before it can be evaluated.
 
-## 10. What merging would do
+## 11. What merging would do
 
 Merging to `main` makes Railway publish automatically. The only running code that changes is the market calendar, which gains the 2024 and 2025 holidays. Nobody will see a difference.
 
 **To undo:** revert the pull request. There is no data to put back.
 
-## 11. Files
+## 12. Files
 
 - **New:** `app/core/evaluation/*`, `app/tools/backup.mjs`, `app/tools/evaluation-calibration.mjs`, `app/tools/evaluation-null-check.mjs`, `app/test/database.test.mjs`, `app/test/evaluation.test.mjs`, `app/test/evaluation-null.test.mjs`, `app/test/evaluation-null.mjs`, `app/test/postgres.mjs`, `app/test/fixtures/live-shape.json` (structure only, no data), `app/db/supabase/radar-history.sql`, `docs/screener-evaluation/*`
 - **Changed:** `app/core/calendar.mjs` (past holidays), `app/db/supabase/schema.sql` (the lost line)

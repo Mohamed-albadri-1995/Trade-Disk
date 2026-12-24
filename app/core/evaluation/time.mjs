@@ -8,7 +8,9 @@ import { closeMinute, marketOpenDay, parts } from '../calendar.mjs';
 import { METHOD } from './method.mjs';
 
 const TZ = 'America/New_York';
-export const clock = (sec) => { const p = parts(TZ, new Date(sec * 1000)); return { day: p.date, min: p.hh * 60 + p.mm, weekday: p.weekday }; };
+// The same as calendar.mjs parts(), with one formatter kept for the hundred thousands of calls made here (a test compares them).
+const NY = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
+export const clock = (sec) => { const p = {}; for (const x of NY.formatToParts(sec * 1000)) p[x.type] = x.value; return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute, weekday: p.weekday.slice(0, 3) }; };
 // New York day + minute → seconds. Tries both possible offsets and keeps the one that reads back.
 export function secondsAt(day, min) {
   const base = Date.parse(`${day}T00:00:00Z`) / 1000 + min * 60;
@@ -17,8 +19,9 @@ export function secondsAt(day, min) {
 }
 const noon = (day) => parts(TZ, new Date(`${day}T17:00:00Z`));
 const plus = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
-export const isSession = (day) => marketOpenDay(noon(day));
-export function nextSession(day) { let d = plus(day, 1); while (!isSession(d)) d = plus(d, 1); return d; }
+const memo = new Map(), once = (kind, day, f) => { const k = kind + day; if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
+export const isSession = (day) => once('is', day, () => marketOpenDay(noon(day)));
+export const nextSession = (day) => once('next', day, () => { let d = plus(day, 1); while (!isSession(d)) d = plus(d, 1); return d; });
 
 export function entryFor(discovered, { entry } = METHOD) {
   if (!Number.isFinite(discovered)) throw new Error('a find needs its exact time');

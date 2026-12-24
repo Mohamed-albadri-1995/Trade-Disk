@@ -5,9 +5,10 @@
 // This module is separate from core/research.mjs (the Research page), which stays as it is.
 const deepFreeze = (o) => { Object.values(o).forEach((v) => v && typeof v === 'object' && deepFreeze(v)); return Object.freeze(o); };
 export const METHOD = deepFreeze({
-  version: 'evaluation-1-draft-2',
+  version: 'evaluation-1-draft-3',
   status: 'draft',                          // 'draft' or 'frozen'. While it is a draft, no answer can be Good
   frozenOn: null,                           // 'YYYY-MM-DD': only finds after this day count as unseen
+  finalCutoff: null,                        // the last day that counts, fixed when freezing (freeze.mjs)
   // U and the movement bands have not been checked on real prices from the entry minute. The check
   // in tools/evaluation-calibration.mjs bought at the day's open, so it is exploratory only.
   calibration: { status: 'exploratory', entry: 'daily open, not 09:35' },     // 'validated' is needed for Good
@@ -19,10 +20,11 @@ export const METHOD = deepFreeze({
   regime: { high: 1.5, low: 0.67, minRecent: 15 },
   bands: { meaningful: 1, strong: 1.5, exceptional: 2 },      // in U; they describe size, never proof
   trade: { primary: [1.5, 1], sensitivity: [[1, 1], [1.5, 1], [2, 1]] },   // [target, stop] in U
-  controls: { wanted: 5, fewest: 3, minCoverage: 0.8, sameSector: true, calipers: { price: Math.log(1.6), dollarVol: Math.log(2.5), volatility: Math.log(1.4), marketCap: Math.log(4) }, required: ['price', 'dollarVol', 'volatility'],
+  controls: { maxAge: 1,                    // sessions: the market list must be from the session just before
+    wanted: 5, fewest: 3, minCoverage: 0.8, sameSector: true, calipers: { price: Math.log(1.6), dollarVol: Math.log(2.5), volatility: Math.log(1.4), marketCap: Math.log(4) }, required: ['price', 'dollarVol', 'volatility'],
     balance: { good: 0.1, worst: 0.25 },    // average gap between finds and controls, in standard deviations
     contrast: 0.2 },                        // the find must beat its controls on the tested feature in 70% of pairs (or 30%), not 50%
-  borrow: 'verified',                       // what a short needs before it can be Good
+  borrow: { positionUsd: 10000 },           // a short needs proof that this many dollars of shares could be borrowed
   minLift: 0.05,                            // 5 percentage points over the matched controls
   // blocks = separate stretches of time; worth = the same for time, stocks and controls once uneven use is discounted
   gate: { events: 100, days: 30, symbols: 30, coverage: 0.9, blocks: 10, worth: 10 },   // allows a PRELIMINARY report only

@@ -5,30 +5,29 @@
 //   a bar that touches both levels has an unknown order: the stop counts first, and the case is
 //   marked, with the kinder answer beside it
 // Costs are never assumed to be zero: every trade needs a stated cost and where it came from.
-//   costs = { roundTripPct, source, borrow: { status: 'verified' | 'unverified', feePctPerYear, source } }
-// borrow is for shorts: could the shares be borrowed, and at what yearly fee? Until both are
-// verified the result is a price-only simulation and a short can never be called Good.
+//   costs = { roundTripPct, source, borrow: { records: [...] } }
+// borrow is for shorts: the daily records of borrow.mjs. Saying "verified" is worth nothing; without
+// a record for this stock and every day held, the result is a price-only simulation.
+import { checkBorrow } from './borrow.mjs';
 import { METHOD } from './method.mjs';
 
 export function statedCosts(side, costs) {
   if (side !== 'long' && side !== 'short') throw new Error('a trade is long or short');
   if (!costs || !Number.isFinite(costs.roundTripPct) || costs.roundTripPct < 0 || !costs.source) throw new Error(`the ${side} trade needs a stated cost and its source`);
-  if (side === 'long') return { roundTripPct: costs.roundTripPct, source: costs.source, borrow: null, feePctPerYear: 0 };
-  const b = costs.borrow; if (!b || !['verified', 'unverified'].includes(b.status)) throw new Error('the short trade must say whether borrowing was verified');
-  const verified = b.status === 'verified'; if (verified && !(Number.isFinite(b.feePctPerYear) && b.feePctPerYear >= 0 && b.source)) throw new Error('verified borrowing needs its yearly fee and its source');
-  return { roundTripPct: costs.roundTripPct, source: costs.source, borrow: b.status, feePctPerYear: Number.isFinite(b.feePctPerYear) ? b.feePctPerYear : 0, borrowSource: b.source || null };
+  if (side === 'short' && !Array.isArray(costs.borrow?.records)) throw new Error('the short trade needs its borrow records, even if there are none');
+  return costs;
 }
 
-// steps: as in movement.mjs, plus `days` = calendar days since the entry, for the borrow fee
-export function referenceTrade({ side, entry, steps, U, costs, profile = METHOD.trade.primary }) {
+// steps: as in movement.mjs, plus `day` = the session of each step; at: { symbol, session, minute }. Both are needed for a short.
+export function referenceTrade({ side, entry, steps, U, costs, at = null, method = METHOD, profile = method.trade.primary }) {
   const cost = statedCosts(side, costs);
   if (!(entry > 0) || !(U > 0) || !steps?.length) return { status: 'no-trade' };
   const d = side === 'short' ? -1 : 1, target = entry * Math.exp(d * profile[0] * U), stop = entry * Math.exp(-d * profile[1] * U), risk = Math.abs(entry - stop) / entry;
   const past = (price, level, dir) => (dir > 0 ? price >= level : price <= level);
   const close = (price, exit, s, kinder = null) => {
-    if (cost.feePctPerYear > 0 && !Number.isFinite(s.days)) throw new Error('the borrow fee needs the days held');
-    const paid = cost.roundTripPct / 100 + cost.feePctPerYear / 100 * (s.days || 0) / 360, net = (p) => d * (p - entry) / entry - paid, r = net(price) / risk;
-    return { status: 'ok', side, exit, at: s.at, price, target, stop, gross: d * (price - entry) / entry, net: net(price), r, costPct: 100 * paid, costR: paid / risk, costSource: cost.source, ambiguous: kinder != null, kinderR: kinder != null ? net(kinder) / risk : r, borrow: cost.borrow, label: cost.borrow === 'unverified' ? 'Price-only short simulation: borrowing not verified' : null };
+    const held = [...new Set(steps.slice(0, steps.indexOf(s) + 1).map((x) => x.day))], borrow = side === 'short' ? checkBorrow({ at, price: entry, held, records: cost.borrow.records }, method) : null;
+    const paid = (cost.roundTripPct + (borrow?.feePct || 0)) / 100, net = (p) => d * (p - entry) / entry - paid, r = net(price) / risk;
+    return { status: 'ok', side, entry, held, exit, at: s.at, price, target, stop, gross: d * (price - entry) / entry, net: net(price), r, costPct: 100 * paid, costR: paid / risk, costSource: cost.source, ambiguous: kinder != null, kinderR: kinder != null ? net(kinder) / risk : r, borrow, label: borrow?.status === 'unverified' ? 'Price-only short simulation: borrowing not verified' : null };
   };
   for (const s of steps) {
     if (past(s.o, stop, -d)) return close(s.o, 'stop', s);
