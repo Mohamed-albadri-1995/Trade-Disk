@@ -4,10 +4,10 @@ Protection tests and the calculation engine. No screen, no live data and no data
 
 ## 1. In short
 
-**Revision 5, after the owner's fourth review. Draft: nothing here is frozen or validated on the market.**
+**Revision 6, after the owner's fifth review. Draft: nothing here is frozen or validated on the market.**
 
-- All 237 tests pass: the 182 from before, unchanged, and 55 new ones. All five screens build.
-- Both corrections of the fourth review are done (section 3). Everything from the earlier reviews still holds.
+- All 242 tests pass: the 182 from before, unchanged, and 60 new ones. All five screens build.
+- The corrections of the fifth review are done (section 3). Everything from the earlier reviews still holds.
 - The engine is separate, in `app/core/evaluation/`. No page, route or nightly job uses it.
 - **No live screener has been evaluated, and no answer can be Good while the method is a draft.** "Good" is this engine's word for proven.
 - The live database has not been touched and has no tested backup yet. That must happen before phase 2 saves anything.
@@ -31,6 +31,36 @@ Found on the way:
 - Signed-in and signed-out roles still hold Postgres's "truncate" (empty a table) right on most tables. The API the app uses has no such command, so I rate it low risk. Removing it is a database change, so it waits for your yes.
 
 ## 3. What the reviews changed
+
+**Fifth review**
+
+| Weakness you found | Now |
+|---|---|
+| The word "validated" was enough to freeze the method | Freezing needs the recorded prices. U is recalculated from them every time, with the numbers being frozen. A status word is ignored |
+| `evaluate()` accepted a method made by the caller | It accepts only finds. The method comes from one file in the repository, `release.mjs`, which is empty today. If a release does not match its seal, the engine stops with an error |
+| The direction list and the screener definitions could be changed while running | Both are locked, with everything inside them. So are the method and the plan |
+
+I found and closed two more openings of the same kind:
+
+- The caller also gave "today's date", so the final look could be faked early. The engine now reads the clock itself.
+- A screener of your own could be described differently at the moment of asking. Its description is now part of the frozen plan.
+
+**What the price evidence must show** (draft limits, for you to approve):
+
+| Check | Limit |
+|---|---|
+| Entry minutes | 09:35 and at least one later minute. Each price carries its own time, within 5 minutes. A 09:30 opening price is refused |
+| Stocks | At least 100, from a market list dated before the moves, with prices for at least 90% of that list. So survivors alone are refused |
+| Moves | At least 500 for each holding time and entry minute, never overlapping |
+| Fit of U | Between 10% and 25% of moves beyond 1.5 U, and at most 10% without a U |
+
+I chose the 10% to 25% range after seeing the exploratory 17% to 19%, so it is not an independent test. It only catches a ruler that is clearly wrong.
+
+**What the engine cannot know**
+
+- Whether recorded prices are true, or whether a freezing date is honest. Both are in the repository, so they can be reviewed in a pull request.
+- It protects against wrong use, not against someone who edits the code itself.
+- Intraday has no calibration yet, so Intraday cannot be frozen.
 
 **Fourth review**
 
@@ -107,7 +137,7 @@ A flag that says "verified" is ignored. The final answer checks the records agai
 
 I built made-up markets where the screeners know nothing, and ran the complete process: 5 screeners × 4 holding times × 2 directions = 40 questions per report. They include wild and quiet periods, sector moves, stocks found again and again, overlapping holds and shared controls. In the harder one, each screener's finds also move together.
 
-**260 reports, 10,400 questions, true advantage zero.** Repeated after revision 5 with the same result. False alarms per question at the usual 95% level, which allows 5%:
+**260 reports, 10,400 questions, true advantage zero.** Last repeated on revision 5. **The repeat on revision 6 is still running.** False alarms per question at the usual 95% level, which allows 5%:
 
 | Held | Easier market | Harder market | Harder, if overlap is forgotten | Harder, if every pair counts as proof |
 |---|---:|---:|---:|---:|
@@ -142,7 +172,7 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 
 **Other checks**
 - Separate Python code recalculated 320 statistics from their definitions. All match.
-- I broke the engine in 97 ways. The tests caught all of them.
+- I broke revision 5 in 97 ways. The tests caught all of them. **The larger check for revision 6 is still running.**
 
 ## 7. Does U behave? EXPLORATORY ONLY
 
@@ -157,7 +187,7 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 
 - Real stocks make big moves more often than a bell curve (13.4% and 4.6%), so U must never be read as a probability.
 - The rate differs a lot between stocks, which is why controls are needed.
-- To do: repeat this from the right minute, on a list that includes stocks that have disappeared, once phase 2 has the prices.
+- To do: repeat this from the right minute, on a list that includes stocks that have disappeared, once phase 2 has the prices. Until then the method cannot be frozen.
 
 ## 8. The engine
 
@@ -171,7 +201,10 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 | `tests.mjs` | What each built-in screener tests, rule by rule |
 | `borrow.mjs` | Whether a short could really have been borrowed |
 | `plan.mjs` | The complete list of questions every report must contain |
-| `freeze.mjs` | Freezing the method with its plan and final cutoff |
+| `calibration.mjs` | Measures U on recorded prices from the real entry minute |
+| `freeze.mjs` | Freezing the method with its plan, evidence and final cutoff |
+| `release.mjs`, `trusted.mjs` | The one frozen method, empty today, and its full check |
+| `fixed.mjs` | Locks the definitions |
 | `stats.mjs` | Ranges that account for repeats, overlap and many questions |
 | `report.mjs` | The three separate tables |
 | `verdict.mjs` | The answer for each direction, holding time and track |
@@ -223,6 +256,6 @@ Merging to `main` makes Railway publish automatically. The only running code tha
 
 ## 12. Files
 
-- **New:** `app/core/evaluation/*`, `app/tools/backup.mjs`, `app/tools/evaluation-calibration.mjs`, `app/tools/evaluation-null-check.mjs`, `app/test/database.test.mjs`, `app/test/evaluation.test.mjs`, `app/test/evaluation-null.test.mjs`, `app/test/evaluation-null.mjs`, `app/test/postgres.mjs`, `app/test/fixtures/live-shape.json` (structure only, no data), `app/db/supabase/radar-history.sql`, `docs/screener-evaluation/*`
+- **New:** `app/core/evaluation/*`, `app/tools/backup.mjs`, `app/tools/evaluation-calibration.mjs`, `app/tools/evaluation-null-check.mjs`, `app/test/database.test.mjs`, `app/test/evaluation.test.mjs`, `app/test/evaluation-null.test.mjs`, `app/test/evaluation-null.mjs`, `app/test/evaluation-evidence.test.mjs`, `app/test/evaluation-release.mjs`, `app/test/postgres.mjs`, `app/test/fixtures/live-shape.json` (structure only, no data), `app/db/supabase/radar-history.sql`, `docs/screener-evaluation/*`
 - **Changed:** `app/core/calendar.mjs` (past holidays), `app/db/supabase/schema.sql` (the lost line)
 - **Removed:** nothing

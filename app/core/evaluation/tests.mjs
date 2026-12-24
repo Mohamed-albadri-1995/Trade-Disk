@@ -8,8 +8,10 @@
 // the find's moment, for the find and for its controls. A test checks that every rule of every
 // built-in screener is listed here once, so changing a screener forces this list to be looked at.
 // A screener you built yourself has to be described the same way before it can be evaluated.
+import { deepFreeze } from './fixed.mjs';
+
 const f = (key, name, main, value, rules) => ({ key, name, main, value, rules });
-export const TESTS = {
+export const TESTS = deepFreeze({
   'trend-leaders': { drop: [], features: [
     f('trend', 'Uptrend on the day, week and month', true, 'met', ['close egreater SMA5', 'close egreater VWAP', 'close|1W greater VWAP|1W', 'close|1M greater VWAP|1M']),
     f('relativeVolume', 'Volume today against a normal day', true, 'number', ['relative_volume_10d_calc greater 1.5']),
@@ -32,4 +34,4 @@ export const TESTS = {
     f('pullback', 'Pulled back below the 20-day average, still above the 50-day', true, 'met', ['close eless EMA20', 'close egreater SMA50']),
     f('sixMonths', 'Gain over 6 months', false, 'number', ['Perf.6M greater 30'])],
   eligibility: ['market_cap_basic greater 300000000'] },
-};
+});

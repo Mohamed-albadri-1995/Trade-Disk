@@ -1,5 +1,5 @@
 // The Screener Evaluation engine (core/evaluation): time, ruler, moves, trade, controls, answers.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METHOD } from '../core/evaluation/method.mjs';
 import { candidates, clock, entryBar, entryFor, nextSession, sameEntry, secondsAt } from '../core/evaluation/time.mjs';
@@ -8,7 +8,10 @@ import { referenceTrade } from '../core/evaluation/trade.mjs';
 import { ageOf, matchControls, matchReport } from '../core/evaluation/controls.mjs';
 import { TESTS } from '../core/evaluation/tests.mjs';
 import { checkBorrow } from '../core/evaluation/borrow.mjs';
-import { checkPlan, planOf, plannedQuestions } from '../core/evaluation/plan.mjs';
+import { SIDES, checkPlan, planOf, plannedQuestions, testsOf } from '../core/evaluation/plan.mjs';
+import { RELEASE } from '../core/evaluation/release.mjs';
+import { trustedMethod } from '../core/evaluation/trusted.mjs';
+import { EVIDENCE, engine } from './evaluation-release.mjs';
 import { finalLook, freeze, intact } from '../core/evaluation/freeze.mjs';
 import { blockOf, clustered, falseDiscovery, overlapShare, random, spanOf, tQuantile, tTail } from '../core/evaluation/stats.mjs';
 import * as VERDICT from '../core/evaluation/verdict.mjs';
@@ -242,10 +245,13 @@ function market({ seed, days = 60, perDay = 10, lift = 0, edge = 0, down = 0, ru
   return rows;
 }
 // a method that passed everything, to test what comes after; the real one is a draft and stays one
-const FIVE = SCREENERS.map((x) => x.key), PLAN = Object.fromEntries(['swing', 'intraday'].map((t) => [t, [...FIVE, 's'].map((screener) => ({ screener, rules: 'v1' }))]));
-const READY = { ...METHOD, calibration: { status: 'validated' }, plan: PLAN }, F = (frozenOn, finalCutoff = '2028-02-01', plan = PLAN) => freeze(READY, { frozenOn, finalCutoff, plan }), M = F('2027-03-01'), LATER = '2028-06-01', AT = (m, asOf = LATER) => ({ track: 'swing', horizon: 5, method: m, tests: V, asOf });
-// a complete report: every planned screener and holding time; only screener "s" has finds
-const full = (track, own = {}, names = [...FIVE, 's']) => names.flatMap((screener) => METHOD.tracks[track].horizons.map((horizon) => ({ screener, rules: 'v1', track, horizon, tests: V, rows: screener === 's' ? own[horizon] || own.rest || [] : [] }))), judge = (groups, m = M, asOf = LATER) => evaluate(groups, { method: m, asOf });
+const FIVE = SCREENERS.map((x) => x.key), PLAN = { swing: [...FIVE.map((screener) => ({ screener, rules: 'v1' })), { screener: 's', rules: 'v1', tests: V }] };
+// F: an engine with its own release (evaluation-release.mjs); its method is only for looking inside
+const RUN = new Map([[METHOD, evaluate]]), F = async (frozenOn, finalCutoff = '2028-02-01') => { const e = await engine({ frozenOn, finalCutoff, plan: PLAN }); RUN.set(e.method, e.evaluate); return e.method; };
+const M = await F('2027-03-01'), LATER = '2028-06-01', AT = (m, asOf = LATER) => ({ track: 'swing', horizon: 5, method: m, tests: V, asOf });
+// a complete report, made on the day asOf: every planned screener and holding time; only one has finds
+const full = (track, own = {}, names = [...FIVE, 's'], who = 's') => names.flatMap((screener) => METHOD.tracks[track].horizons.map((horizon) => ({ screener, rules: 'v1', track, horizon, rows: screener === who ? own[horizon] || own.rest || [] : [] })));
+mock.timers.enable({ apis: ['Date'] }); const judge = (groups, m = M, asOf = LATER) => { mock.timers.setTime(Date.parse(`${asOf}T17:00:00Z`)); return RUN.get(m)(groups); };
 const answer = (rows, side, m = M, asOf = LATER) => judge(full('swing', { 5: rows }), m, asOf).answers.find((x) => x.screener === 's' && x.horizon === 5 && x.side === side), long = (rows, m, asOf) => { const { key, why } = answer(rows, 'long', m, asOf); return { key, why }; };
 const alone = (rows, m = M, asOf = LATER) => { const a = assess(rows, 'long', AT(m, asOf)); return decide(a, a.all.lift.p, { method: m }); };      // one question by hand
 test('answers: with no advantage in the market, one is hardly ever claimed', () => {
@@ -253,10 +259,10 @@ test('answers: with no advantage in the market, one is hardly ever claimed', () 
   for (let s = 0; s < N; s++) { const a = assess(market({ seed: 1000 + s, days: 66 }), 'long', AT(M)), k = decide(a, a.all.lift.p, { method: M }).key; if (k === 'preliminary' || k === 'good') claims++; if (k === 'good') good++; if (a.all.lift.low <= 0 && a.all.lift.high >= 0) covered++; }
   assert.equal(good, 0); assert.ok(claims <= N * 0.05, `${claims} of ${N}`); assert.ok(covered / N >= 0.92, `the 95% range held the truth ${covered} of ${N} times`);
 });
-test('answers: a real advantage is found, and only called good once unseen days confirm it', () => {
-  let found = 0; for (let s = 0; s < 20; s++) if (['good', 'preliminary'].includes(long(market({ seed: 50 + s, days: 130, lift: 0.25, edge: 0.4 })).key)) found++; assert.ok(found >= 19, `${found}`);
+test('answers: a real advantage is found, and only called good once unseen days confirm it', async () => {
+  let found = 0; for (let s = 0; s < 20; s++) if (alone(market({ seed: 50 + s, days: 130, lift: 0.2, edge: 0.4 })).key === 'preliminary') found++; assert.ok(found >= 19, `${found}`);
   const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }); assert.equal(long(rows).key, 'good');
-  assert.deepEqual(long(rows, READY).key, 'preliminary', 'a method that is not frozen can prove nothing'); assert.ok(long(rows, F('2027-08-11')).why.includes('few-unseen-finds'));
+  assert.ok(long(rows, await F('2027-08-11')).why.includes('few-unseen-finds'));
   const faded = [...market({ seed: 8, days: 60, lift: 0.35, edge: 0.6 }), ...market({ seed: 9, days: 80, first: 60, lift: 0, edge: 0 })]; assert.notEqual(long(faded).key, 'good', 'it stopped working on the unseen days');
 });
 test('answers: old finds with unknown rules, and a losing reference trade, cannot be good', () => {
@@ -282,18 +288,18 @@ test('answers: a short is good only when the records of every single find prove 
 test('answers: the method as it stands is a draft, so nothing can be good', () => {
   assert.deepEqual([METHOD.status, METHOD.frozenOn, METHOD.finalCutoff, METHOD.calibration.status], ['draft', null, null, 'exploratory']); const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 });
   const k = alone(rows, METHOD); assert.equal(k.key, 'preliminary'); for (const w of ['method-is-a-draft', 'method-not-frozen', 'no-fixed-final-cutoff', 'U-not-validated-at-the-entry-minute']) assert.ok(k.why.includes(w), w);
-  assert.throws(() => freeze(METHOD, { frozenOn: '2027-03-01', finalCutoff: '2028-02-01', plan: PLAN }), /U must first be validated/, 'today’s method cannot even be frozen'); assert.ok(alone(rows, { ...M, calibration: METHOD.calibration }).why.includes('U-not-validated-at-the-entry-minute'));
+  assert.ok(alone(rows, { ...M, calibration: METHOD.calibration }).why.includes('U-not-validated-at-the-entry-minute'));
 });
-test('final cutoff: nothing is good without one, before it, or after it was moved', () => {
-  const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), last = rows.at(-1).session, m = F('2027-03-01', last), after = finalLook(m, 'swing').after; assert.ok(after > last); assert.equal(long(rows, m).key, 'good');
-  for (const day of [null, after]) assert.deepEqual(long(rows, m, day), { key: 'preliminary', why: ['final-look-not-reached'] }, 'the longest hold of the last find has not ended'); assert.equal(long(rows, m, nextSession(after)).key, 'good');
+test('final cutoff: nothing is good without one, before it, or after it was moved', async () => {
+  const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), last = rows.at(-1).session, m = await F('2027-03-01', last), after = finalLook(m, 'swing').after; assert.ok(after > last); assert.equal(long(rows, m).key, 'good');
+  for (const day of [last, after]) assert.deepEqual(long(rows, m, day), { key: 'preliminary', why: ['final-look-not-reached'] }, 'the longest hold of the last find has not ended'); assert.equal(long(rows, m, nextSession(after)).key, 'good');
   for (const change of [{ finalCutoff: '2027-08-31' }, { finalCutoff: null }, { minLift: 0.01 }, { plan: { swing: PLAN.swing.slice(0, 5) } }, { frozenOn: '2027-02-01' }, { seal: null }, { controls: { ...m.controls, fewest: 1 } }]) { const k = alone(rows, { ...m, ...change }); assert.equal(k.key, 'preliminary', JSON.stringify(change)); assert.ok(k.why.includes('method-changed-after-freezing')); }
-  assert.ok(intact(m) && !intact(METHOD)); assert.throws(() => { m.finalCutoff = '2027-12-31'; }); assert.throws(() => freeze(m, { frozenOn: '2027-03-01', finalCutoff: '2027-12-31', plan: PLAN }), /already frozen/);
-  for (const [a, b] of [['2027-03-01', null], ['2027-03-01', ''], [null, last], ['2027-03-01', '2027-03-01'], ['2027-03-01', '2027-02-01'], ['2027-03-01', '2027-12-25']]) assert.throws(() => F(a, b), /freezing needs/);
+  assert.ok(intact(m) && !intact(METHOD)); assert.throws(() => { m.finalCutoff = '2027-12-31'; }); assert.throws(() => freeze(m, { frozenOn: '2027-03-01', finalCutoff: '2027-12-31', plan: PLAN, evidence: EVIDENCE }), /already frozen/);
+  for (const [a, b] of [['2027-03-01', null], ['2027-03-01', ''], [null, last], ['2027-03-01', '2027-03-01'], ['2027-03-01', '2027-02-01'], ['2027-03-01', '2027-12-25']]) assert.throws(() => freeze(METHOD, { frozenOn: a, finalCutoff: b, plan: PLAN, evidence: EVIDENCE }), /freezing needs/);
   assert.equal(finalLook(m, 'intraday').after, last, 'a day trade ends the same day');
 });
-test('final cutoff: later finds never count, so looking again cannot change the answer', () => {
-  const m = F('2027-03-01', DAYS[120]), rows = market({ seed: 7, days: 200, lift: 0.25, edge: 0.5 }), before = rows.filter((r) => r.session <= DAYS[120]), a = assess(rows, 'long', AT(m)), b = assess(before, 'long', AT(m)); assert.deepEqual([a.afterCutoff, b.afterCutoff], [800, 0]); assert.deepEqual({ ...a, afterCutoff: 0 }, b);
+test('final cutoff: later finds never count, so looking again cannot change the answer', async () => {
+  const m = await F('2027-03-01', DAYS[120]), rows = market({ seed: 7, days: 200, lift: 0.25, edge: 0.5 }), before = rows.filter((r) => r.session <= DAYS[120]), a = assess(rows, 'long', AT(m)), b = assess(before, 'long', AT(m)); assert.deepEqual([a.afterCutoff, b.afterCutoff], [800, 0]); assert.deepEqual({ ...a, afterCutoff: 0 }, b);
   assert.throws(() => assess(rows, 'long', AT(m, DAYS[100])), /after the day of the report/);
 });
 test('answers: the same few controls again and again, or controls that share the tested feature, are not proof', () => {
@@ -305,20 +311,19 @@ test('answers: accounts, rule versions and repeats cannot be mixed', () => {
   const rows = market({ seed: 1 }), ask = (r) => assess(r, 'long', AT(M)); assert.throws(() => ask([...rows, { ...rows[0], account: 'b' }]), /two accounts/); assert.throws(() => ask([...rows, { ...rows[0], symbol: 'NEW', rules: 'v2' }]), /different rules/); assert.throws(() => ask([...rows, rows[0]]), /twice/);
 });
 test('answers: every holding time is asked; the main one is chosen in advance; swing and intraday stay apart', () => {
-  const rest = market({ seed: 2, days: 160 }), strong = market({ seed: 7, days: 160, lift: 0.3, edge: 0.5 }), swing = full('swing', { 1: strong, rest }), e = judge([...swing, ...full('intraday', { 60: strong, rest })]), of = (x, track) => x.answers.filter((a) => a.track === track).map((a) => [a.q, a.key]);
-  assert.deepEqual([e.questions, e.questionsByTrack], [108, { swing: 48, intraday: 60 }]); const mine = e.verdicts.filter((v) => v.screener === 's'); assert.equal(mine.length, 2); assert.equal(e.answers.find((x) => x.screener === 's' && x.track === 'swing' && x.horizon === 1 && x.side === 'long').key, 'good');
-  assert.ok(!mine.find((v) => v.track === 'swing').key.startsWith('good'), 'the 1-session result cannot stand in for the 5-session one'); assert.equal(mine.find((v) => v.track === 'intraday').key, 'good-long');
-  assert.deepEqual(of(judge(swing), 'swing'), of(e, 'swing'), 'running swing without intraday changes nothing');
-  assert.throws(() => judge(swing.slice(0, -1)), /every holding time/); assert.throws(() => judge([...swing, swing[0]]), /every holding time/); assert.throws(() => judge(swing.map((g) => ({ ...g, tests: undefined }))), /what this screener tests/);
-  assert.deepEqual(judge(swing.map((g) => (g.screener === 'premarket-movers' ? { ...g, rows: rest } : g))).answers.find((x) => x.screener === 'premarket-movers').evidence.all.match.features.map((f) => f.key), ['premarketVolume', 'relativeVolume'], 'a built-in screener cannot be described away');
+  const rest = market({ seed: 2, days: 160 }), strong = market({ seed: 7, days: 160, lift: 0.3, edge: 0.5 }), swing = full('swing', { 1: strong.map((x) => { const t = structuredClone(x.trades); t.long.held = t.long.held.slice(0, 2); return { ...x, trades: t }; }), rest }), e = judge(swing);
+  assert.equal(e.answers.find((x) => x.screener === 's' && x.horizon === 1 && x.side === 'long').key, 'good'); assert.ok(!e.verdicts.find((v) => v.screener === 's').key.startsWith('good'), 'the 1-session result cannot stand in for the 5-session one');
+  assert.throws(() => judge(swing.slice(0, -1)), /every holding time/); assert.throws(() => judge([...swing, swing[0]]), /every holding time/); assert.throws(() => judge([...swing, ...full('intraday')]), /no plan for intraday/, 'only swing was validated and frozen');
+  // both tracks, in today's draft
+  const a = full('swing', { rest: strong }, FIVE, 'volume-surges'), b = full('intraday', { rest: strong }, FIVE, 'volume-surges'), of = (x) => x.answers.filter((y) => y.track === 'swing').map((y) => [y.q, y.key]), both = judge([...a, ...b], METHOD); assert.deepEqual([both.questions, both.questionsByTrack, both.verdicts.length], [90, { swing: 40, intraday: 50 }, 10]); assert.deepEqual(of(judge(a, METHOD)), of(both), 'running swing without intraday changes nothing'); assert.ok(both.answers.every((x) => x.key !== 'good'));
 });
 test('plan: a report without every planned screener is refused, so the correction cannot be made easier', () => {
   const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), all = full('swing', { rest: rows }); assert.equal(judge(all).answers.length, 48);
   for (const gone of [...FIVE, 's']) assert.throws(() => judge(all.filter((g) => g.screener !== gone)), new RegExp(`incomplete; missing: ${gone}`)); assert.throws(() => judge(all.filter((g) => g.screener === 's')), /incomplete/); assert.throws(() => judge([]), /nothing to evaluate/);
-  assert.throws(() => judge([...all, ...full('swing', {}, ['extra'])]), /not in the swing plan: extra/, 'padding with other questions'); assert.throws(() => judge([...all, ...full('intraday', {}, ['s'])]), /intraday report is incomplete/);
+  assert.throws(() => judge([...all, ...full('swing', {}, ['extra'])]), /not in the swing plan: extra/, 'padding with other questions'); assert.throws(() => judge([...full('swing', {}, FIVE), ...full('intraday', {}, FIVE.slice(1))], METHOD), /intraday report is incomplete/);
   // today's draft: the five built-in screeners, 40 questions, and a subset is refused as well
   const five = full('swing', {}, FIVE); assert.equal(plannedQuestions(METHOD, 'swing'), 40); assert.equal(judge(five, METHOD).questions, 40); for (const k of FIVE) assert.throws(() => judge(five.filter((g) => g.screener !== k), METHOD), /incomplete/);
-  assert.throws(() => judge(five.slice(0, 4), { ...METHOD, plan: { swing: [{ screener: FIVE[0], rules: null }] } }), /every built-in screener; missing/, 'nor can the plan itself be cut'); assert.throws(() => planOf({ ...METHOD, plan: { swing: [...METHOD.plan.swing, METHOD.plan.swing[0]] } }, 'swing'), /twice/); assert.throws(() => planOf({ ...METHOD, plan: {} }, 'swing'), /no plan/);
+  assert.throws(() => checkPlan(five.slice(0, 4), { ...METHOD, plan: { swing: [{ screener: FIVE[0], rules: null }] } }), /every built-in screener; missing/, 'nor can the plan itself be cut'); assert.throws(() => planOf({ ...METHOD, plan: { swing: [...METHOD.plan.swing, METHOD.plan.swing[0]] } }, 'swing'), /twice/); assert.throws(() => planOf({ ...METHOD, plan: {} }, 'swing'), /no plan/);
   // a result that is only luck-sized: alone it would pass, among all 40 it does not
   assert.ok(falseDiscovery([0.02])[0] <= 0.05); assert.ok(falseDiscovery([0.02, ...Array(39).fill(null)])[0] > 0.05);
 });
@@ -328,17 +333,31 @@ test('boundary: only a full report can say good; one screener judged by hand nev
   assert.deepEqual(Object.keys(VERDICT).sort(), ['assess', 'decide', 'evaluate'], 'a new way out of this file must be looked at'); assert.throws(() => judge(full('swing', { 5: rows }).filter((g) => g.screener === 's')), /incomplete/);
   const x = answer(rows, 'long'); assert.ok(Math.abs(x.q - 48 * a.all.lift.p) < 1e-15, 'the empty screeners still count: 48 questions, not 1'); assert.equal(answer(rows.map((r) => ({ ...r })), 'long').q, x.q);
 });
+/* ---------------------------------------------------------------- what cannot be handed in */
+const PUT = { frozenOn: '2027-03-01', finalCutoff: '2028-02-01', plan: PLAN };
+test('boundary: evaluate takes only finds; no method, date or description can be handed to it', () => {
+  const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), groups = full('swing', { 5: rows }), own = full('swing', { 5: rows }, FIVE, 'volume-surges'); assert.equal(judge(groups).answers.filter((x) => x.key === 'good').length, 1);
+  assert.equal(RELEASE, null, 'nothing is frozen in the repository today'); assert.equal(trustedMethod(), METHOD);
+  const forged = freeze({ ...METHOD, minLift: 0, gate: { ...METHOD.gate, events: 1 } }, { ...PUT, evidence: EVIDENCE }); assert.ok(intact(forged), 'a perfectly sealed method of my own');
+  for (const extra of [{ method: forged }, { method: M }, { asOf: '2099-01-01' }, {}, undefined, null]) for (const f of [evaluate, RUN.get(M)]) assert.throws(() => f(own, extra), /takes only the finds/); const e = judge(own, METHOD); assert.deepEqual([e.status, e.seal, e.asOf], ['draft', null, LATER]); assert.ok(e.answers.every((x) => x.key !== 'good'));
+  assert.throws(() => judge(own, METHOD, '2027-04-01'), /after the day of the report/, 'the day comes from the clock'); assert.throws(() => judge(groups.map((g) => ({ ...g, tests: V }))), /said in the plan/); assert.throws(() => testsOf({ screener: 'premarket-movers', tests: V }), /cannot be described otherwise/); assert.throws(() => testsOf({ screener: 's' }), /say what this screener tests/);
+});
+test('definitions: directions, screener tests, plan and method cannot be changed while running', () => {
+  assert.throws(() => SIDES.push('x')); assert.throws(() => SIDES.pop()); assert.throws(() => { SIDES[1] = 'long'; }); assert.throws(() => { SIDES.length = 1; }); assert.deepEqual(SIDES, ['long', 'short']);
+  const before = JSON.stringify([TESTS, METHOD, M]), walk = (o, path) => { assert.ok(Object.isFrozen(o), path); for (const [k, v] of Object.entries(o)) { assert.throws(() => { o[k] = 'x'; }, TypeError, `${path}.${k}`); assert.throws(() => { delete o[k]; }, TypeError); if (v && typeof v === 'object') walk(v, `${path}.${k}`); } assert.throws(() => { o.extra = 1; }, TypeError); };
+  walk(TESTS, 'TESTS'); walk(METHOD, 'METHOD'); walk(M, 'frozen method'); assert.equal(JSON.stringify([TESTS, METHOD, M]), before); assert.throws(() => TESTS['volume-surges'].features.pop()); assert.throws(() => { TESTS['volume-surges'].features[0].main = false; });
+});
 test('plan: a frozen plan needs every screener and its rule version', () => {
   const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 });
-  const cut = (plan) => () => F('2027-03-01', '2028-02-01', plan); assert.throws(cut(null), /full plan/); assert.throws(cut({}), /full plan/); assert.throws(cut({ swing: PLAN.swing.slice(1) }), /missing: trend-leaders/); assert.throws(cut(METHOD.plan), /its rule version/);
-  const all = full('swing', { rest: rows }); assert.throws(() => judge(all.map((g) => (g.screener === 's' ? { ...g, rules: 'v2', rows: [] } : g))), /only the planned rule version/); assert.throws(() => checkPlan(all.map((g) => (g.screener === 's' ? { ...g, rules: 'v2' } : g)), { ...READY, plan: PLAN }), /other rules than its group says/);
+  const cut = (plan) => () => freeze(METHOD, { frozenOn: '2027-03-01', finalCutoff: '2028-02-01', plan, evidence: EVIDENCE }); assert.throws(cut(null), /full plan/); assert.throws(cut({}), /full plan/); assert.throws(cut({ swing: PLAN.swing.slice(1) }), /missing: trend-leaders/); assert.throws(cut(METHOD.plan), /its rule version/);
+  const all = full('swing', { rest: rows }); assert.throws(() => judge(all.map((g) => (g.screener === 's' ? { ...g, rules: 'v2', rows: [] } : g))), /only the planned rule version/); assert.throws(() => checkPlan(all.map((g) => (g.screener === 's' ? { ...g, rules: 'v2' } : g)), { ...METHOD, plan: PLAN }), /other rules than its group says/);
   const old = full('swing', {}, FIVE); assert.equal(judge([...old, ...old.filter((g) => g.screener === FIVE[0]).map((g) => ({ ...g, rules: null }))], METHOD).questions, 48, 'in a draft, an older rule version is one more set of questions');
 });
-test('unseen days: a missing feature, balance or trade there cannot hide behind the days before', () => {
+test('unseen days: a missing feature, balance or trade there cannot hide behind the days before', async () => {
   const rows = market({ seed: 7, days: 160, lift: 0.25, edge: 0.5 }), unseen = (change) => long(rows.map((x) => (x.session > M.frozenOn ? change(x) : x)));
   assert.equal(long(rows).key, 'good');
   // plenty of history, few unseen days: the combined check alone would pass
-  const m = F('2027-06-01'), few = (change) => { const l = rows.map((x) => (x.session > m.frozenOn ? change(x) : x)); return long(l, m); };
+  const m = await F('2027-06-01'), few = (change) => { const l = rows.map((x) => (x.session > m.frozenOn ? change(x) : x)); return long(l, m); };
   const hole = (x) => (x.sessionIndex % 2 ? { ...x, features: {} } : x), b = assess(rows.map((x) => (x.session > m.frozenOn ? hole(x) : x)), 'long', AT(m)); assert.equal(b.all.match.features[0].state, 'differs', 'together it looks fine'); assert.equal(b.unseen.match.features[0].state, 'unknown');
   for (const [name, change] of Object.entries({ 'half the finds have no value': hole, 'none has': (x) => ({ ...x, features: {} }), 'the controls have none': (x) => ({ ...x, controls: x.controls.map((c) => ({ ...c, features: {} })) }) })) assert.ok(few(change).why.includes('feature-difference-not-shown-on-unseen-days'), name); assert.deepEqual(few(hole).why.filter((w) => /feature/.test(w)), ['feature-difference-not-shown-on-unseen-days']);
   assert.ok(few((x) => (x.sessionIndex % 2 ? { ...x, measures: { ...x.measures, volatility: null } } : x)).why.includes('control-balance-not-shown-on-unseen-days')); assert.ok(few((x) => ({ ...x, controls: x.controls.map((c, i) => (i ? c : { ...c, measures: { ...c.measures, sector: null } })) })).why.includes('control-balance-not-shown-on-unseen-days'));
@@ -357,5 +376,5 @@ test('good needs every single condition: take any one away and it is not good', 
     'poor controls': [(a) => { a.all.match.balance = 'poor'; }, 'insufficient', 'controls-not-alike'], 'feature gone': [(a) => { a.all.match.features[1].state = 'matched-away'; }, 'insufficient', 'feature-matched-away'], 'unseen feature unknown': [(a) => { a.unseen.match.features[1].state = 'unknown'; }, 'preliminary', 'feature-difference-not-shown-on-unseen-days'], 'balance unknown': [(a) => { a.all.match.balance = 'unknown'; }, 'preliminary', 'control-balance-not-shown'], 'unseen balance unknown': [(a) => { a.unseen.match.balance = 'unknown'; }, 'preliminary', 'control-balance-not-shown-on-unseen-days'], 'one main feature unknown': [(a) => { a.all.match.features[1].state = 'unknown'; }, 'preliminary', 'feature-difference-not-shown'], 'final look': [(a) => { a.final.state = 'final-look-not-reached'; }, 'preliminary', 'final-look-not-reached'], 'unseen trades left out': [(a) => { a.unseen.trade.n = 300; }, 'preliminary', 'trades-missing'], 'trades left out': [(a) => { a.all.trade.n = 300; }, 'preliminary', 'trades-missing'], 'repeats': [(a) => { a.all.lift.worth = 9; }, 'insufficient', 'too-much-repeated-evidence'],
     '99 finds': [(a) => { a.all.completed = 99; }, 'insufficient', 'few-finds'], '29 days': [(a) => { a.all.days = 29; }, 'insufficient', 'few-days'], '29 stocks': [(a) => { a.all.symbols = 29; }, 'insufficient', 'few-stocks'], '9 periods': [(a) => { a.all.blocks = 9; }, 'insufficient', 'few-separate-periods'], 'missing results': [(a) => { a.all.coverage = 0.89; }, 'insufficient', 'missing-outcomes'], 'few controls': [(a) => { a.all.controlCoverage = 0.79; }, 'insufficient', 'few-controls'] };
   for (const [name, [change, key, why]] of Object.entries(cases)) { const k = ask(change); assert.equal(k.key, key, name); assert.ok(k.why.includes(why), `${name}: ${k.why}`); }
-  assert.deepEqual(ask(undefined, 0.06), { key: 'insufficient', why: ['too-uncertain'] }, 'one lucky answer among many questions'); assert.deepEqual(ask(undefined, null).key, 'insufficient'); assert.deepEqual(ask(undefined, 0.001, READY).why, ['method-is-a-draft', 'method-not-frozen', 'outside-a-full-report']);
+  assert.deepEqual(ask(undefined, 0.06), { key: 'insufficient', why: ['too-uncertain'] }, 'one lucky answer among many questions'); assert.deepEqual(ask(undefined, null).key, 'insufficient'); assert.deepEqual(ask(undefined, 0.001, { ...METHOD, calibration: { status: 'validated' } }).why, ['method-is-a-draft', 'method-not-frozen', 'outside-a-full-report']);
 });

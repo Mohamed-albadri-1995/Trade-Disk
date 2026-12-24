@@ -4,14 +4,22 @@
 // a screener out would make the test easier for the others; adding one nobody planned could too.
 // Swing and Intraday are two separate plans, each corrected on its own, so running one without the
 // other changes nothing.
+import { checkTests } from './controls.mjs';
 import { TESTS } from './tests.mjs';
 
-export const SIDES = ['long', 'short'];
+export const SIDES = Object.freeze(['long', 'short']);
 export function planOf(method, track) {
   const plan = method.plan?.[track]; if (!Array.isArray(plan) || !method.tracks[track]) throw new Error(`there is no plan for ${track}`);
   const names = plan.map((p) => p.screener), missing = Object.keys(TESTS).filter((k) => !names.includes(k));
   if (missing.length) throw new Error(`the plan must hold every built-in screener; missing: ${missing.join(', ')}`);
-  if (new Set(names).size < names.length) throw new Error('a screener is in the plan twice'); return plan;
+  if (new Set(names).size < names.length) throw new Error('a screener is in the plan twice');
+  for (const p of plan) testsOf(p); return plan;
+}
+// What a screener tests: for a built-in one always tests.mjs, for your own what the plan says. Never what
+// the caller says at the moment of asking.
+export function testsOf(p) {
+  if (Object.hasOwn(TESTS, p.screener)) { if (p.tests) throw new Error(`${p.screener} is built in and cannot be described otherwise`); return TESTS[p.screener]; }
+  return checkTests(p.tests);
 }
 export const plannedQuestions = (method, track) => planOf(method, track).length * method.tracks[track].horizons.length * SIDES.length;
 
@@ -26,5 +34,6 @@ export function checkPlan(groups, method) {
     if (method.status === 'frozen') for (const g of l) if ((g.rules || null) !== plan.find((p) => p.screener === g.screener).rules) throw new Error(`${g.screener}: only the planned rule version may be evaluated`);
     for (const [k, v] of Map.groupBy(l, (g) => `${g.screener}|${g.rules || null}`)) { const h = v.map((g) => g.horizon), all = method.tracks[track].horizons; if (h.length !== all.length || !all.every((x) => h.includes(x))) throw new Error(`${k}: every holding time must be there once`); }
   }
+  if (groups.some((g) => g.tests || g.drop)) throw new Error('what a screener tests is said in the plan, not in the report');
   for (const g of groups) if (g.rows.some((r) => (r.rules || null) !== (g.rules || null))) throw new Error(`${g.screener}: a find made by other rules than its group says`);
 }

@@ -3,11 +3,11 @@
 // always be read as it was made. Swing and Intraday are two separate tracks.
 //
 // This module is separate from core/research.mjs (the Research page), which stays as it is.
+import { deepFreeze } from './fixed.mjs';
 import { TESTS } from './tests.mjs';
 
-const deepFreeze = (o) => { Object.values(o).forEach((v) => v && typeof v === 'object' && deepFreeze(v)); return Object.freeze(o); };
 export const METHOD = deepFreeze({
-  version: 'evaluation-1-draft-4',
+  version: 'evaluation-1-draft-5',
   status: 'draft',                          // 'draft' or 'frozen'. While it is a draft, no answer can be Good
   frozenOn: null,                           // 'YYYY-MM-DD': only finds after this day count as unseen
   finalCutoff: null,                        // the last day that counts, fixed when freezing (freeze.mjs)
@@ -15,7 +15,12 @@ export const METHOD = deepFreeze({
   plan: { swing: Object.keys(TESTS).map((screener) => ({ screener, rules: null })), intraday: Object.keys(TESTS).map((screener) => ({ screener, rules: null })) },
   // U and the movement bands have not been checked on real prices from the entry minute. The check
   // in tools/evaluation-calibration.mjs bought at the day's open, so it is exploratory only.
-  calibration: { status: 'exploratory', entry: 'daily open, not 09:35' },     // 'validated' is needed for Good
+  calibration: { status: 'exploratory', entry: 'daily open, not 09:35' },
+  // what recorded prices must show before the method can be frozen (calibration.mjs):
+  validation: { stocks: 100, moves: 500, every: 10,   // per holding time and entry minute; one move per stock in `every` sessions at most
+    minutes: 2, late: 5,                    // 09:35 and a later minute; each price traded within 5 minutes of it
+    listed: 0.9, noU: 0.1,                  // share of the market list that must have prices; most moves without a U
+    strong: [0.1, 0.25] },                  // share of moves beyond 1.5 U: outside this, U is no fair ruler
   entry: { openMinute: 575 },               // 09:35 New York: no entry is ever earlier, for finds, past or controls
   tracks: {
     swing: { horizons: [1, 5, 10, 20], unit: 'sessions', lookback: 252, minHistory: 120, recent: 60, primary: 5 },

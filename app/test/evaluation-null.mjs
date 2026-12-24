@@ -17,7 +17,7 @@ export const COSTS = { roundTripPct: 0.2, source: 'made up for the test', borrow
 const PAST = 200, ENTRY = 575, NAMES = Object.keys(TESTS);
 export function nullMarket({ seed, stocks = 240, sectors = 6, sessions = 110, screeners = 5, perDay = 7, lift = 0, theme = 0.5, horizons = METHOD.tracks.swing.horizons, costs = COSTS, rules = 'v1' }) {
   const r = random(seed), normal = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()), fat = () => normal() / Math.sqrt((normal() ** 2 + normal() ** 2 + normal() ** 2 + normal() ** 2) / 4);
-  const last = Math.max(...horizons), T = PAST + sessions + last + 1, dates = ['2026-12-31']; while (dates.length < T - PAST + 1) dates.push(nextSession(dates.at(-1))); const date = (d) => dates[d - PAST + 1];
+  const last = Math.max(...horizons), T = PAST + sessions + last + 1, dates = ['2025-12-31']; while (dates.length < T - PAST + 1) dates.push(nextSession(dates.at(-1))); const date = (d) => dates[d - PAST + 1];
   const info = Array.from({ length: stocks }, (_, i) => ({ symbol: `S${i}`, sector: `X${i % sectors}`, price: 40 * Math.exp(0.3 * normal()), dollarVol: 2e7 * Math.exp(0.5 * normal()), volatility: 0.03 * Math.exp(0.22 * normal()), beta: 0.6 + 0.8 * r(), later: Math.exp(0.2 * normal()) }));
   const R = info.map(() => new Float64Array(T)); let wild = 0;
   for (let d = 0; d < T; d++) { wild = 0.95 * wild + 0.12 * normal(); const k = Math.exp(wild), m = 0.012 * k * normal(), sec = Array.from({ length: sectors }, () => 0.008 * k * normal()); info.forEach((s, i) => { R[i][d] = s.beta * m + sec[i % sectors] + s.volatility * 0.7 * k * fat() * (d >= PAST ? s.later : 1); }); }

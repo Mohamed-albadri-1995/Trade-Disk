@@ -22,7 +22,7 @@ function days(rows, side) {                     // repeats handled, overlap of h
   return clustered(rows.flatMap((r) => r.controls.map((c) => ({ x: hit(r.outcome) - hit(c.outcome), w: 1 / r.controls.length, id: `${r.symbol}|${r.session}`, block: blockOf(r.sessionIndex, 1), find: r.symbol, control: c.symbol }))), G).p < 0.05;
 }
 function one(seed, lift, theme) {
-  const { groups, matched } = nullMarket({ seed, lift, theme }), e = evaluate(groups, { method }), out = { matched, q: e.questions, by: {}, claims: 0, good: 0, primary: 0, anyRaw: 0, anyCorrected: 0, found: 0, better: 0 };
+  const { groups, matched } = nullMarket({ seed, lift, theme }), e = evaluate(groups), out = { matched, q: e.questions, by: {}, claims: 0, good: 0, primary: 0, anyRaw: 0, anyCorrected: 0, found: 0, better: 0 };
   for (const a of e.answers) { const L = a.evidence.all.lift, g = groups.find((x) => x.screener === a.screener && x.horizon === a.horizon).rows, b = (out.by[a.horizon] ||= { n: 0, ours: 0, naive: 0, days: 0, m2: 0, se2: 0 });
     b.n++; b.m2 += L.mean ** 2; b.se2 += L.se ** 2; if (L.p < 0.05) { b.ours++; out.anyRaw = 1; } if (naive(g, a.side)) b.naive++; if (days(g, a.side)) b.days++; if (a.q != null && a.q <= G.falseDiscovery) out.anyCorrected = 1;
     if (['preliminary', 'good', 'unfavorable'].includes(a.key)) out.claims++; if (a.key === 'good') out.good++; if (a.side === 'long' && a.horizon === 5) { out.better += L.mean; if (a.key === 'preliminary') out.found++; } }

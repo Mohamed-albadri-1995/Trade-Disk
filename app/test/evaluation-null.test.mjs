@@ -3,12 +3,11 @@
 import { test } from 'node:test';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import assert from 'node:assert/strict';
-import { METHOD } from '../core/evaluation/method.mjs';
 import { evaluate } from '../core/evaluation/verdict.mjs';
 import { nullMarket } from './evaluation-null.mjs';
 
-const M = METHOD, WORKERS = 4;
-function one({ seed, lift }) { const e = evaluate(nullMarket({ seed, lift, stocks: 160, sectors: 4, sessions: 90, perDay: 5 }).groups, { method: M }), n = (f) => e.answers.filter(f).length; return { asked: e.questions, raw: n((a) => a.evidence.all.lift.p < 0.05), alarm: n((a) => a.q != null && a.q <= 0.05), good: n((a) => a.key === 'good'), seen: n((a) => a.horizon === 5 && a.side === 'long' && a.key === 'preliminary') }; }
+const WORKERS = 4;
+function one({ seed, lift }) { const e = evaluate(nullMarket({ seed, lift, stocks: 160, sectors: 4, sessions: 90, perDay: 5 }).groups), n = (f) => e.answers.filter(f).length; return { asked: e.questions, raw: n((a) => a.evidence.all.lift.p < 0.05), alarm: n((a) => a.q != null && a.q <= 0.05), good: n((a) => a.key === 'good'), seen: n((a) => a.horizon === 5 && a.side === 'long' && a.key === 'preliminary') }; }
 const run = async (jobs) => { const out = []; await Promise.all(Array.from({ length: WORKERS }, (_, w) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: jobs.filter((_, i) => i % WORKERS === w) }).on('message', (m) => out.push(m)).on('error', no).on('exit', ok)))); assert.equal(out.length, jobs.length); return (k) => out.reduce((a, x) => a + (typeof k === 'function' ? k(x) : x[k]), 0); };
 if (!isMainThread) for (const j of workerData) parentPort.postMessage(one(j)); else {
   test('no advantage: across screeners, directions and holding times, false alarms stay rare', async () => {

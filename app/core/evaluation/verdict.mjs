@@ -13,9 +13,9 @@ import { average } from './movement.mjs';
 import { describe } from './report.mjs';
 import { blockOf, clustered, falseDiscovery, spanOf } from './stats.mjs';
 import { PRICE_ONLY } from './trade.mjs';
-import { SIDES, checkPlan } from './plan.mjs';
-import { TESTS } from './tests.mjs';
-import { sameEntry } from './time.mjs';
+import { SIDES, checkPlan, planOf, testsOf } from './plan.mjs';
+import { clock, sameEntry } from './time.mjs';
+import { trustedMethod } from './trusted.mjs';
 
 const share = (l, f) => (l.length ? l.filter(f).length / l.length : null), ok = (o) => o?.status === 'ok';
 // row: { account, rules, symbol, session, sessionIndex, entry: { session, minute }, snapshot: { id, asOf },
@@ -83,18 +83,21 @@ export function decide(a, q, { method = METHOD } = {}) { const k = weigh(a, q, m
 // the short table says what the check above found, not what the trades say about themselves
 const withBorrow = (borrow, r) => ({ ...r, firstTouch: { ...r.firstTouch, short: { ...r.firstTouch.short, borrow, label: borrow.status === 'verified' ? null : PRICE_ONLY } } });
 
-// groups: [{ screener, rules, track, horizon, rows, tests? }] → one answer per group and direction, and one
+// groups: [{ screener, rules, track, horizon, rows }] → one answer per group and direction, and one
 // per screener and track read from the holding time chosen in advance, never from the best one.
 // This is the ONLY place that can say Good: it checks the plan, assesses every question and makes the
 // correction itself, from the finds. Nothing about how many were asked is taken from the caller.
 // The whole plan must be there (plan.mjs), even when empty: leaving some out would hide how many
 // questions were asked and make luck look like proof. Each track is corrected on its own.
-// A screener of your own needs `tests`; a built-in one always uses its own entry in tests.mjs.
-export function evaluate(groups, { method = METHOD, asOf = null } = {}) {
+// It takes finds and nothing else. The method is the one in the repository (trusted.mjs), what each
+// screener tests is in the plan, and the day of the report is today: none can be handed in.
+export function evaluate(groups, ...more) {
+  if (more.length) throw new Error('evaluate takes only the finds: its method, plan and date are its own');
+  const method = trustedMethod(), asOf = clock(Date.now() / 1000).day;
   const own = (g) => `${g.screener}|${g.rules || null}|${g.track}`;
   checkPlan(groups, method);
   if (new Set(groups.flatMap((g) => g.rows.map((r) => r.account))).size > 1) throw new Error('two accounts must never be evaluated together');
-  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: TESTS[g.screener] || g.tests }) }))), qs = asked.map(() => null), of = {};
+  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: testsOf(planOf(method, g.track).find((p) => p.screener === g.screener)) }) }))), qs = asked.map(() => null), of = {};
   for (const track of new Set(groups.map((g) => g.track))) { const at = asked.flatMap((x, i) => (x.g.track === track ? [i] : [])); of[track] = at.length; falseDiscovery(at.map((i) => asked[i].a.all.lift.p)).forEach((q, k) => { qs[at[k]] = q; }); }
   const judge = (a, q) => { const k = weigh(a, q, method); return k.key === 'preliminary' && !k.why.length ? { key: 'good', why: ['confirmed-on-unseen-days'] } : k; };
   const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], evidence: a, ...judge(a, qs[i]), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));
@@ -103,5 +106,5 @@ export function evaluate(groups, { method = METHOD, asOf = null } = {}) {
     const key = good.length ? `good-${good.length === 2 ? 'both' : good[0]}` : pre.length ? `preliminary-${pre.length === 2 ? 'both' : pre[0]}` : l.key === s.key ? l.key : has('insufficient').length ? 'insufficient' : 'none';
     return { screener: l.screener, rules: l.rules, track: l.track, horizon: l.horizon, key, long: l.key, short: s.key, why: { long: l.why, short: s.why } };
   });
-  return { method: method.version, status: method.status, calibration: method.calibration.status, questions: asked.length, questionsByTrack: of, answers, verdicts, reports: groups.map((g) => withBorrow(answers.find((x) => x.screener === g.screener && x.rules === (g.rules || null) && x.track === g.track && x.horizon === g.horizon && x.side === 'short').evidence.all.trade.borrow, { screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, ...describe(g.rows.filter((r) => !method.finalCutoff || r.session <= method.finalCutoff), method.controls) })) };
+  return { method: method.version, status: method.status, asOf, seal: method.seal || null, calibration: method.calibration.status, questions: asked.length, questionsByTrack: of, answers, verdicts, reports: groups.map((g) => withBorrow(answers.find((x) => x.screener === g.screener && x.rules === (g.rules || null) && x.track === g.track && x.horizon === g.horizon && x.side === 'short').evidence.all.trade.borrow, { screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, ...describe(g.rows.filter((r) => !method.finalCutoff || r.session <= method.finalCutoff), method.controls) })) };
 }
