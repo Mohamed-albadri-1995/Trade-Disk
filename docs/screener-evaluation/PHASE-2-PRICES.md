@@ -84,7 +84,8 @@ Splits: a test buys $10,000 at the price as traded, multiplies or divides the nu
 `app/tools/prices/bucket.mjs` copies the private folder to a private S3 bucket in its own Railway project, not connected to Trade-Disk.
 
 - Saving only reads the local folder. Nothing is ever deleted from the bucket, and a saved price file is never replaced by a different one.
-- The bucket's access never leaves Railway. Two small services (`keeper.mjs`) hold it as Railway references: the saver can write and gives nothing back, the reader has read-only access. They answer only requests signed by the workspace and know only the public half of its key.
+- The bucket's access never leaves Railway. Two small services (`keeper.mjs`) hold it as Railway references: the saver can write and gives nothing back, the reader has read-only access. They answer nothing at all without the workspace's signature and know only the public half of its key. A request sent again is harmless: refused while remembered, refused after a restart, and a changing file is replaced only if the bucket still holds the version the request names.
 - `check` compares the number, size and SHA-256 checksum of every file, worked out by the reader from the files in the bucket. `restore` downloads into an empty folder and checks the same.
+- `round.mjs` is the only way to collect. It saves first, asks the bucket itself to refuse a write and a delete with the reader's access, and only then starts the collector and the schedule together. When the collector ends, it saves once more and compares every file, the changing ones too, with its copy.
 - `watch` is the schedule: it runs beside the collector and saves at the start, every 20 minutes and at the end. A failed save is reported and tried again.
 - The bucket has no snapshots or versions, so it must never be the only copy.

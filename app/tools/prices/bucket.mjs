@@ -25,19 +25,21 @@ export function readAccess(path) {
 
 export function openBucket({ saver, reader, key }, { fetch = globalThis.fetch, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const own = createPrivateKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'pkcs8' });
-  async function ask(role, method, what, body = null) {
+  async function ask(role, method, what, body = null, was = '') {
     for (let tries = 1; ; tries++) {
       const at = now(), once = randomBytes(16).toString('hex'), hash = body ? sha(body) : ''; let r = null, b = null;
-      try { r = await fetch((role === 'saver' ? saver : reader) + what, { method, body, redirect: 'error', signal: AbortSignal.timeout(120000), headers: { 'x-at': String(at), 'x-once': once, 'x-sha256': hash, 'x-sign': sign(null, Buffer.from([role, method, what, hash, at, once].join('\n')), own).toString('base64') } }); b = Buffer.from(await r.arrayBuffer()); if (r.ok) return b; } catch { r = null; }
+      try { r = await fetch((role === 'saver' ? saver : reader) + what, { method, body, redirect: 'error', signal: AbortSignal.timeout(120000), headers: { 'x-at': String(at), 'x-once': once, 'x-sha256': hash, 'x-was': was, 'x-sign': sign(null, Buffer.from([role, method, what, hash, was, at, once].join('\n')), own).toString('base64') } }); b = Buffer.from(await r.arrayBuffer()); if (r.ok) return b; } catch { r = null; }
       if (r?.status === 404 && role === 'reader' && /not there/.test(String(b))) return null; let why = ''; try { why = JSON.parse(b).error; } catch { /* not ours */ }
-      if ((r && r.status < 500 && r.status !== 429 && r.status !== 404) || tries >= 6) throw new Error(`the ${role} said ${r?.status ?? 'nothing'}${why ? `: ${why}` : ''} (${method} ${what})`); await sleep(1000 * 2 ** (tries - 1));
+      if ((r && r.status < 500 && ![404, 425, 429].includes(r.status)) || tries >= 6) throw new Error(`the ${role} said ${r?.status ?? 'nothing'}${why ? `: ${why}` : ''} (${method} ${what})`); await sleep(1000 * 2 ** (tries - 1));
     }
   }
   const at = (n) => n.split('/').map(encodeURIComponent).join('/');
   return {
     get: (n) => ask('reader', 'GET', `/file/${at(n)}`),
+    refused: async () => JSON.parse(await ask('reader', 'GET', '/refused')),
     sum: async (n) => { const b = await ask('reader', 'GET', `/sum/${at(n)}`); return b && JSON.parse(b); },
-    async put(n, body) { const r = JSON.parse(await ask('saver', 'PUT', `/file/${at(n)}`, body)); if (r.bytes !== body.length || r.sha256 !== sha(body)) throw new Error(`${n} did not arrive whole`); },
+    // a changing file names the version it replaces
+    async put(n, body) { const was = CHANGES.has(n) || n === MANIFEST ? (await this.sum(n))?.sha256 || '' : '', r = JSON.parse(await ask('saver', 'PUT', `/file/${at(n)}`, body, was)); if (r.bytes !== body.length || r.sha256 !== sha(body)) throw new Error(`${n} did not arrive whole`); },
     async list() { const out = new Map(); for (let after = '', more = true; more;) { const r = JSON.parse(await ask('reader', 'GET', `/list${after ? `?after=${encodeURIComponent(after)}` : ''}`)); for (const [n, size] of r.files) out.set(n, size); more = r.more; if (more && !r.files.length) throw new Error('the list does not end'); after = r.files.at(-1)?.[0]; } return out; },
   };
 }
@@ -60,11 +62,12 @@ async function goThrough(bucket, one) {
   await each(names, async (n) => { if (there.get(n) !== known[n][0] || !(await one(n, known[n]))) bad.push(`${n}: missing or changed`); });
   return { files: names.length, bytes: names.reduce((a, n) => a + known[n][0], 0), bad };
 }
-// against the saved list and against the local folder. The checksums are worked out by the read-only
+// against the saved list and against the local folder, every file of it. A file that changes while
+// collecting may be newer here: `newer` names it, and after the last save (final) that is a failure too. The checksums are worked out by the read-only
 // service from the files as they lie in the bucket; only numbers travel.
-export async function check(folder, bucket) {
-  const { root } = openStore(folder), local = new Set(filesIn(root)), differs = [], seen = new Set(), r = await goThrough(bucket, async (n, [bytes, hash]) => { const x = await bucket.sum(n); if (!x || x.bytes !== bytes || x.sha256 !== hash) return false; seen.add(n); if (local.has(n) && !CHANGES.has(n) && sha(readFileSync(join(root, n))) !== hash) differs.push(n); return true; });
-  return { ...r, local: local.size, notSavedYet: [...local].filter((n) => !seen.has(n)).length, differs };
+export async function check(folder, bucket, { final = false } = {}) {
+  const { root } = openStore(folder), local = new Set(filesIn(root)), differs = [], newer = [], seen = new Set(), r = await goThrough(bucket, async (n, [bytes, hash]) => { const x = await bucket.sum(n); if (!x || x.bytes !== bytes || x.sha256 !== hash) return false; seen.add(n); if (local.has(n) && sha(readFileSync(join(root, n))) !== hash) (CHANGES.has(n) && !final ? newer : differs).push(n); return true; });
+  const notSavedYet = [...local].filter((n) => !seen.has(n)).length; return { ...r, local: local.size, notSavedYet, newer, differs, whole: !r.bad.length && !differs.length && !newer.length && !notSavedYet };
 }
 export async function restore(folder, bucket) {
   const root = resolve(folder); if (existsSync(root) && readdirSync(root).length) throw new Error('restore only into an empty folder'); openStore(root);
@@ -74,11 +77,12 @@ export async function restore(folder, bucket) {
 // The schedule: a save at the start, then every 20 minutes, and one more at the end. A save that fails
 // is told and tried again at the next turn; it never stops the collector, which is another program.
 export const EVERY = 20;
-export async function watch(folder, bucket, minutes, { now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log, saving = save } = {}) {
-  const end = now() + minutes * 60000; let failed = 0, last = null;
+export async function watch(folder, bucket, minutes, { now = Date.now, sleep = null, log = console.log, saving = save, stop = null } = {}) {
+  const end = now() + minutes * 60000; let failed = 0, last = null, over = false; const ended = stop?.then(() => { over = true; }, () => { over = true; });
   for (;;) {
-    try { last = await saving(folder, bucket); failed = 0; log(`${new Date(now()).toISOString()} saved ${last.sent} new, ${last.files} files in all`); } catch (e) { failed++; log(`${new Date(now()).toISOString()} NOT saved (${failed} in a row): ${e.message}`); }
-    const left = end - now(); if (left <= 0) return { ...last, failed }; await sleep(Math.min(left, EVERY * 60000));
+    const final = over; try { last = await saving(folder, bucket); failed = 0; log(`${new Date(now()).toISOString()} saved ${last.sent} new, ${last.files} files in all`); } catch (e) { failed++; log(`${new Date(now()).toISOString()} NOT saved (${failed} in a row): ${e.message}`); }
+    const left = end - now(); if (left <= 0 || final) return { ...last, failed }; if (over) continue; const ms = Math.min(left, EVERY * 60000);
+    if (sleep) await sleep(ms); else await new Promise((r) => { const t = setTimeout(r, ms); ended?.then(() => { clearTimeout(t); r(); }); });        // no timer is left behind
   }
 }
 
