@@ -45,7 +45,7 @@ I found and closed two more openings of the same kind:
 - The caller also gave "today's date", so the final look could be faked early. The engine now reads the clock itself.
 - A screener of your own could be described differently at the moment of asking. Its description is now part of the frozen plan.
 
-**What the price evidence must show** (draft limits, for you to approve):
+**What the price evidence must show.** These are preliminary engineering limits. **The owner has not approved them**, and they are not market validation:
 
 | Check | Limit |
 |---|---|
@@ -54,7 +54,9 @@ I found and closed two more openings of the same kind:
 | Moves | At least 500 for each holding time and entry minute, never overlapping |
 | Fit of U | Between 10% and 25% of moves beyond 1.5 U, and at most 10% without a U |
 
-I chose the 10% to 25% range after seeing the exploratory 17% to 19%, so it is not an independent test. It only catches a ruler that is clearly wrong.
+I chose the 10% to 25% range after seeing the exploratory 17% to 19%, so it is not an independent test. It only catches a ruler that is clearly wrong. The limits must be decided before the real 09:35 prices are looked at.
+
+The prices in the tests are made up. They prove that the check works, not that U is right on the real market. The real release file is empty, so the engine stays a draft and cannot say Good.
 
 **What the engine cannot know**
 
@@ -137,7 +139,7 @@ A flag that says "verified" is ignored. The final answer checks the records agai
 
 I built made-up markets where the screeners know nothing, and ran the complete process: 5 screeners × 4 holding times × 2 directions = 40 questions per report. They include wild and quiet periods, sector moves, stocks found again and again, overlapping holds and shared controls. In the harder one, each screener's finds also move together.
 
-**260 reports, 10,400 questions, true advantage zero.** Last repeated on revision 5. **The repeat on revision 6 is still running.** False alarms per question at the usual 95% level, which allows 5%:
+**260 reports, 10,400 questions, true advantage zero.** Repeated on revision 6 (code of commit `bbdcd78`) with the same result. False alarms per question at the usual 95% level, which allows 5%:
 
 | Held | Easier market | Harder market | Harder, if overlap is forgotten | Harder, if every pair counts as proof |
 |---|---:|---:|---:|---:|
@@ -172,7 +174,7 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 
 **Other checks**
 - Separate Python code recalculated 320 statistics from their definitions. All match.
-- I broke revision 5 in 97 ways. The tests caught all of them. **The larger check for revision 6 is still running.**
+- I broke revision 6 in 123 ways. The tests caught all of them, and the unbroken copy passed.
 
 ## 7. Does U behave? EXPLORATORY ONLY
 
@@ -254,7 +256,11 @@ Merging to `main` makes Railway publish automatically. The only running code tha
 
 **To undo:** revert the pull request. There is no data to put back.
 
-## 12. Files
+## 12. Condition for phase 2
+
+`evaluate()` trusts the finds it is given: their results, controls and trades. When it is connected, the server must build these itself from recorded data. Finds, results, controls, trades or borrow records sent by a browser or any other client must never be accepted. This needs its own tests in phase 2.
+
+## 13. Files
 
 - **New:** `app/core/evaluation/*`, `app/tools/backup.mjs`, `app/tools/evaluation-calibration.mjs`, `app/tools/evaluation-null-check.mjs`, `app/test/database.test.mjs`, `app/test/evaluation.test.mjs`, `app/test/evaluation-null.test.mjs`, `app/test/evaluation-null.mjs`, `app/test/evaluation-evidence.test.mjs`, `app/test/evaluation-release.mjs`, `app/test/postgres.mjs`, `app/test/fixtures/live-shape.json` (structure only, no data), `app/db/supabase/radar-history.sql`, `docs/screener-evaluation/*`
 - **Changed:** `app/core/calendar.mjs` (past holidays), `app/db/supabase/schema.sql` (the lost line)
