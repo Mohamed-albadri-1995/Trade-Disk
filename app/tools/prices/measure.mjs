@@ -28,19 +28,20 @@ export function openStock(store, market, t) {
   }
   const daily = market.sessions.map((day, k) => { const b = market.bar(t, k), f = splitFactor(own, day); return { day, ...(b && b.c > 0 && b.v > 0 ? { o: b.o * f, h: b.h * f, l: b.l * f, close: b.c * f } : { close: null }) }; });
   const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE)?.o ?? null;
-  return { t, days, daily, priceAt, scale: (day) => splitFactor(own, day) };
+  return { t, days, daily, priceAt, listed: daily.some((d) => d.close > 0), scale: (day) => splitFactor(own, day) };
 }
 
 export function result(stock, market, entry, { dollarVol }) {
-  const e = market.index.get(entry.session), bars = (stock.days.get(entry.session) || []).filter((b) => b.m < closeMinute(entry.session)), first = entryBar(bars, entry), out = { entry: null, horizons: {} };
-  const usable = first && first.late < LATE; if (usable) out.entry = { price: first.bar.o, raw: first.bar.o / stock.scale(entry.session), late: first.late };
-  const missing = !stock.daily[e]?.close ? 'not-traded-that-day' : !first ? 'no-price-after-entry' : 'no-price-within-5-minutes';
+  // on the scale of the entry day: entry, stop and target are the prices seen that day, and a later split changes the later bars, never the entry
+  const scale = stock.scale(entry.session), seenAs = (b) => ({ ...b, o: b.o / scale, h: b.h / scale, l: b.l / scale, c: b.c / scale }), e = market.index.get(entry.session), bars = (stock.days.get(entry.session) || []).filter((b) => b.m < closeMinute(entry.session)).map(seenAs), first = entryBar(bars, entry), out = { entry: null, horizons: {} };
+  const usable = first && first.late < LATE; if (usable) out.entry = { price: first.bar.o, late: first.late };
+  const missing = !stock.listed ? 'not-on-an-exchange' : !stock.daily[e]?.close ? 'not-traded-that-day' : !first ? 'no-price-after-entry' : 'no-price-within-5-minutes';
   for (const h of H) {
     if (e + h >= market.sessions.length) { out.horizons[h] = { due: false }; continue; }
     const base = baseline(swingWindows(stock.daily, h, entry, stock.priceAt), { track: 'swing', before: entry.session }), later = stock.daily.slice(e + 1, e + h + 1), complete = usable && later.every((d) => d.close > 0);
     if (!complete) { out.horizons[h] = { due: true, outcome: { status: usable ? 'stopped-trading' : missing } }; continue; }
-    const steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), ...later.map((d, k) => ({ o: d.o, h: d.h, l: d.l, c: d.close, at: k + 1, day: d.day }))], price = first.bar.o;
-    const costs = { roundTripPct: 2 * sideBps({ price: out.entry.raw, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, trade = (side) => referenceTrade({ side, entry: price, steps, U: base.U, costs, at: { symbol: stock.t, session: entry.session, minute: entry.minute } });
+    const steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), ...later.map((d, k) => ({ o: d.o / scale, h: d.h / scale, l: d.l / scale, c: d.close / scale, at: k + 1, day: d.day }))], price = first.bar.o;
+    const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, trade = (side) => referenceTrade({ side, entry: price, steps, U: base.U, costs, at: { symbol: stock.t, session: entry.session, minute: entry.minute } });
     out.horizons[h] = { due: true, regime: base.regime, outcome: outcome({ entry: price, steps, complete, base }), trades: { long: trade('long'), short: trade('short') } };
   }
   return out;
@@ -62,7 +63,7 @@ export function features(stock, market, seen, growth = null) {
   const V = vwap(now), five = []; for (let j = minutes.length - 1; j >= 0 && five.length < 75; j -= 5) five.unshift(minutes[j]);
   const pre = today ? stock.days.get(day).filter((b) => b.m < OPEN && b.m + 1 <= min) : [], half = stock.daily[k - 126]?.close;
   return {
-    relativeVolume: rel(same), volumeNow: rel(soFar), premarketVolume: today ? sum(pre.map((b) => b.v)) : null,
+    relativeVolume: rel(same), volumeNow: rel(soFar), premarketVolume: today ? sum(pre.map((b) => b.v)) * stock.scale(day) : null,
     monthHigh: highs.length >= 15 ? met(price >= Math.max(...highs)) : null, stackNow: met(over(sma(minutes, 5), ema(minutes, 9)), over(ema(minutes, 9), ema(minutes, 13)), over(ema(minutes, 13), ema(minutes, 20))),
     trend: met(over(price, sma(closes, 5), true), over(price, V, true), over(price, vwap(from((d) => monday(d) === monday(D)))), over(price, vwap(from((d) => d.slice(0, 7) === D.slice(0, 7))))),
     trendNow: met(over(ema(minutes, 50), ema(minutes, 120)), over(price, ema(minutes, 50), true), over(V, sma(five, 75), true)),

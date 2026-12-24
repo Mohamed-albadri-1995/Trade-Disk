@@ -46,3 +46,10 @@ These fill in what the method leaves open. They may not change after results are
 - A stock that changed its ticker has a shorter history here and may have no U.
 - The screeners' own facts (volume, averages, month high) are recalculated from Polygon prices and can differ a little from TradingView's.
 - Some finds are over-the-counter stocks, which are not in the exchange list. They have no controls and count as missing; they are not quietly removed.
+
+## Protections added after review, still before any result
+
+- **Disappeared companies** stay in every dated list they were on, as finds and as possible controls. If one stops trading during a hold, that hold is counted as `stopped-trading`, for finds and controls apart. It has no result, so the report must say that these holds could hide large losses or takeovers.
+- **Splits** take effect on their own date. The entry, stop and target are the prices seen on the entry day; a later split converts only the later bars. Premarket volume is in the shares of that day. Matching uses the price as traded on the list day.
+- **Exact and late prices** are counted apart for finds and controls. The finds and controls that traded in the very entry minute are also shown on their own, as a description and not as another question.
+- **Missing** is told per screener and by reason (`not-on-an-exchange`, `no-price-within-5-minutes`, `not-traded-that-day`, `no-price-after-entry`, `stopped-trading`). It never becomes a trade, a loss or a zero. A result speaks only for the finds that have prices, not for the over-the-counter ones.

@@ -62,3 +62,14 @@ test('measure: the whole path ends in the engine, unchanged, and unfinished hold
   assert.equal(g.length, 20); const vo = (h) => g.find((q) => q.screener === 'volume-surges' && q.horizon === h).rows; assert.deepEqual([1, 5, 10, 20].map((h) => vo(h).length), [3, 2, 2, 1]);
   const s = summary(g, evaluate(g)).find((q) => q.screener === 'volume-surges' && q.horizon === 5); assert.equal(s.finds, 2); assert.equal(s.long.key, 'insufficient'); assert.ok(s.long.why.includes('few-finds')); assert.equal(s.exactMinute, 2); assert.equal(s.missing, 0); assert.equal(summary(g, evaluate(g)).find((q) => q.screener === 'trend-leaders').missing, null);
 });
+test('measure: a split during the hold changes neither the entry, the stop, the target nor the result', () => {
+  const i = N - 32, r = result(openStock(store, market, 'F'), market, at(S[i]), { dollarVol: 2e7 }), h = r.horizons[5], p = close('F', i); near(r.entry.price, p); assert.ok(p > 35, 'the price seen that day, not half of it');
+  near(h.outcome.closing.ret, wave(i + 5, 0) / wave(i, 0) - 1); near(h.trades.long.target, p * Math.exp(1.5 * h.outcome.U)); near(h.trades.long.stop, p * Math.exp(-h.outcome.U)); assert.ok(h.outcome.excursion.longMae > -0.15, 'the split itself is no fall');
+  const s = openStock(store, market, 'F'), d = S[i]; s.days.get(d).unshift({ t: 0, m: 500, o: 1, h: 1, l: 1, c: 1, v: 700 / 0.5 }); near(features(s, market, { day: d, min: 560 }).premarketVolume, 700);
+});
+test('measure: a missing price is never a loss, and is named and counted apart', async () => {
+  const { measure, rowsFor, shopping, summary } = await import('../tools/prices/results.mjs'), { evaluate } = await import('../core/evaluation/verdict.mjs');
+  store.write('parts/OTCX/000', { next: null, ...pack([]) }); store.write('minutes/OTCX', { t: 'OTCX', parts: ['000'] }); const d = S[N - 13], x = (t) => `${d},vo,${t},${d.slice(5, 7)}${d.slice(8)}080000`;
+  const m = match(readFinds(['F', 'G', 'V', 'OTCX', 'A'].map(x).join('\n')), market), done = new Map([...shopping(m)].map(([t, k]) => [t, measure(t, k, { store, market, eps: null })])), g = rowsFor(m, (t) => done.get(t), market), q = summary(g, evaluate(g)).find((z) => z.screener === 'volume-surges' && z.horizon === 5);
+  assert.deepEqual(q.why, { 'no-price-within-5-minutes': 1, 'stopped-trading': 1, 'not-on-an-exchange': 1 }); near(q.missing, 0.6); assert.equal(q.finds, 5); assert.equal(q.long.tradeR.n, 2, 'only real prices make a trade'); assert.equal(q.exactMinute, 2); assert.equal(q.fewMinutesLate, 1);
+});
