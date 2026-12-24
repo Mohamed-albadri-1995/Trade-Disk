@@ -34,17 +34,23 @@ const SAME = "set local timezone='UTC'; set local datestyle='ISO'; set local sta
 // One line per table: rows and a fingerprint of every value. Equal lines mean equal records.
 export const fingerprintSql = () => Object.entries(TABLES).map(([t, key]) => `select '${t}' as t, count(*) as n, md5(coalesce(string_agg(md5(to_jsonb(x)::text), '' order by ${key.split(',').map((k) => `x.${k}::text collate "C"`).join(', ')}), '')) as f from public.${t} x`).join(' union all ') + ' order by 1';
 
-// The login may read the tables above, and nothing else in any schema. The list says what is allowed; everything
-// else is refused, wherever it is: administrator rights, another role's rights, owning, creating or changing
-// something, reading any other table, view or sequence, a foreign server, a function that acts as its owner.
+// The login may read the tables above and nothing else, in any schema. Two questions, and the list says what is allowed:
+// 1. What was given to this login itself? Postgres keeps a register of everything a role owns or was granted, of every
+//    kind and in every database (pg_shdepend). It must hold these tables and the public schema only: reading, not passing on.
+// 2. What does it get because everyone has it (PUBLIC), or from its own attributes or another role?
+// What every Postgres login can do anyway, and this cannot take away, is in docs/screener-evaluation/BACKUP.md.
 const OWN = "n.nspname not like 'pg\\_%' and n.nspname <> 'information_schema'", LIST = `array[${names.map((t) => `'${t}'`)}]`;
 const LEAST = `do $$ declare me oid := (select oid from pg_roles where rolname=current_user); begin if
   exists (select from pg_roles where oid=me and (rolsuper or rolcreaterole or rolcreatedb or rolreplication)) or exists (select from pg_auth_members where member=me)
+  or exists (select from pg_shdepend d where d.refclassid='pg_authid'::regclass and d.refobjid=me and (d.deptype <> 'a' or d.objsubid <> 0 or d.dbid <> (select oid from pg_database where datname=current_database())
+    or not (d.classid='pg_namespace'::regclass and d.objid='public'::regnamespace or d.classid='pg_class'::regclass and d.objid in (select c.oid from pg_class c where c.relnamespace='public'::regnamespace and c.relkind in ('r','p') and c.relname::text = any(${LIST})))))
+  or exists (select from pg_class c, aclexplode(c.relacl) a where a.grantee=me and (a.is_grantable or a.privilege_type <> 'SELECT')) or exists (select from pg_namespace n, aclexplode(n.nspacl) a where a.grantee=me and (a.is_grantable or a.privilege_type <> 'USAGE'))
   or has_database_privilege(current_database(), 'create') or exists (select from pg_namespace n where ${OWN} and has_schema_privilege(n.oid, 'create'))
-  or exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace where ${OWN} and (c.relowner=me or (c.relkind in ('r','p','v','m','f') and (has_table_privilege(c.oid, 'insert,update,delete,truncate,references,trigger') or has_any_column_privilege(c.oid, 'insert,update,references')))))
+  or exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace where ${OWN} and (c.relkind in ('r','p','v','m','f') and (has_table_privilege(c.oid, 'insert,update,delete,truncate,references,trigger,maintain') or has_any_column_privilege(c.oid, 'insert,update,references'))))
   or exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace where ${OWN} and has_schema_privilege(n.oid, 'usage') and not (n.nspname='public' and c.relkind in ('r','p') and c.relname::text = any(${LIST})) and c.relkind in ('r','p','v','m','f') and has_any_column_privilege(c.oid, 'select'))
   or exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace where ${OWN} and case when c.relkind='S' then has_sequence_privilege(c.oid, 'usage,select,update') else false end)
-  or exists (select from pg_foreign_server f where has_server_privilege(f.oid, 'usage'))
+  or exists (select from pg_foreign_server f where has_server_privilege(f.oid, 'usage')) or exists (select from pg_foreign_data_wrapper f where has_foreign_data_wrapper_privilege(f.oid, 'usage')) or exists (select from pg_tablespace t where has_tablespace_privilege(t.oid, 'create'))
+  or exists (select from pg_largeobject_metadata l, aclexplode(l.lomacl) a where a.grantee=0) or exists (select from pg_parameter_acl p, aclexplode(p.paracl) a where a.grantee=0)
   or exists (select from pg_proc p where p.prosecdef and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype) and has_schema_privilege(p.pronamespace, 'usage') and has_function_privilege(p.oid, 'execute'))
   then raise exception using errcode='TD003'; end if; end $$;`;
 const CHECK = `do $$ begin if (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p')) is distinct from array[${[...names].sort().map((t) => `'${t}'`)}] then raise exception using errcode='TD001'; end if; end $$;
@@ -117,7 +123,7 @@ export function lock(dir, out, password) {
 }
 
 export function checkServer({ BACKUP_DB_URL, BACKUP_DB_PASSWORD }, { live = connection(BACKUP_DB_URL, BACKUP_DB_PASSWORD), say = console.log } = {}) {
-  psql(live, serverSql()); say(`The server proved that it is Supabase and answered as ${LOGIN}, on Postgres ${LIVE}. This login can read the ${names.length} tables and nothing else. Nothing was copied.`);
+  psql(live, serverSql()); say(`The server proved that it is Supabase and answered as ${LOGIN}, on Postgres ${LIVE}. It can read the ${names.length} application tables, read no others and change none. Nothing was copied.`);
 }
 export async function run(out, { BACKUP_DB_URL, BACKUP_DB_PASSWORD, BACKUP_PASSWORD }, { live = connection(BACKUP_DB_URL, BACKUP_DB_PASSWORD), say = console.log } = {}) {
   checkPassword(BACKUP_PASSWORD, BACKUP_DB_PASSWORD); if (existsSync(out)) throw new Error('that file already exists; a backup never overwrites another');

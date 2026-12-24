@@ -6,7 +6,7 @@ Phase 2, step 1. The procedure is built and tested on a temporary database. **It
 
 1. A GitHub workflow is started by hand. It never runs by itself, and only from `main`.
 2. It connects only to a server that proves, with Supabase's certificate, that it is Supabase. Otherwise it stops before signing in.
-3. It checks who answered: the login `trade_backup`, in the project the app uses, on one lasting connection. It also checks what the login may do. Anything beyond reading the 29 application tables stops it, in any schema: another table, view or sequence, a foreign server, or a function that acts as its owner.
+3. It checks who answered: the login `trade_backup`, in the project the app uses, on one lasting connection. It also checks what the login may do. It reads Postgres's own register of everything a login owns or was given. That register must show the 29 application tables and the `public` schema, read only, and nothing else. Rights that everyone has are checked too.
 4. It reads all 29 application tables inside one read-only transaction, so all records are from the same moment.
 5. It restores the copy into a separate temporary database on the same machine: Postgres 17, like the live one.
 6. It compares a fingerprint of every record with the original. If one value differs, it stops and there is no file.
@@ -18,13 +18,21 @@ The workflow log shows no records, names or counts, because this repository is p
 
 `app/db/supabase/backup-login.sql` makes a login named `trade_backup`, only for this job.
 
-- It can read the 29 application tables. It cannot write, delete, create anything or manage the database.
+- It can read the 29 application tables. It cannot change, delete or maintain them, create tables, pass its access on or manage the database.
 - It cannot read the sign-in accounts. The account ids it needs are in the `profile` table.
 - It may read every account's rows (`bypassrls`). Without that, the access rules would hide them and the backup would be incomplete. It gives no right to any other table.
 - Its password is random and expires after two days.
 - The file refuses to run if the login already exists, because an existing login may have old rights. Run `backup-login-remove.sql` first. If the login was ever given a right somewhere else, Postgres refuses to remove it and names the place.
 
 Making and removing this login changes the live database's logins, not its tables or records. It needs the owner's yes.
+
+**What it can still do.** Postgres allows this to every login, and it cannot be taken from one login alone:
+
+- Make temporary tables. They disappear when the connection ends, and hold only what the login can read.
+- Store a "large object", a loose file inside the database that no app table uses. This would last. The tool then refuses the login, and it cannot be removed until the object is deleted, so it is noticed.
+- Change its own password and its own settings.
+
+The backup itself runs in a read-only transaction and does none of this. None of it can change the application's tables or records.
 
 ## Steps, only after the owner's yes
 
@@ -57,6 +65,8 @@ Making and removing this login changes the live database's logins, not its table
 `app/test/database.test.mjs` proves on a real temporary Postgres 17:
 
 - Records changed during the copy are not in it. One different value, a damaged file, hidden rows or an unknown table stops it.
-- The backup login is refused every kind of write on every table, and the sign-in accounts. The tool refuses every login that can do more: 16 kinds of extra right, and 19 more in custom schemas, sequences, foreign servers and functions, given to the login itself or to everyone.
+- The backup login is refused every kind of write on every table, and the sign-in accounts.
+- The tool refuses any login that can do more: extra rights in any schema, `MAINTAIN`, owning 18 kinds of object, passing access on, rights on other databases, settings or future tables, and an access rule of its own. Rights given to everyone are tested too.
+- What the login can still do is tested as well, so this document is not a guess.
 - A wrong certificate, a wrong server name, a missing certificate or no encryption stops the connection.
 - Nothing is overwritten, errors show no records, and only the encrypted file is left.

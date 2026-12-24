@@ -1,4 +1,4 @@
--- The backup's own login: it can read the application tables and nothing else. Run in Supabase's SQL editor
+-- The backup's own login: it can read the application tables, read no others and change none. Run in Supabase's SQL editor
 -- shortly before a backup; the answer is a new random password, shown once. backup-login-remove.sql takes it away.
 -- "bypassrls" lets it read every account's rows. It gives no right to any table that is not listed here,
 -- and no right to change anything. The tool checks all this itself and refuses a login that can do more.

@@ -2,14 +2,13 @@
 // file there, and deleted at the end. It is built from the repository's own SQL files, with
 // stand-ins for the few things Supabase provides (roles, auth.users, auth.uid()).
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chownSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, chownSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = '/usr/lib/postgresql', SQL = join(import.meta.dirname, '../db/supabase');
-// 17 like the live database; another version only where 17 is not installed, and never on GitHub.
-const all = existsSync(root) ? readdirSync(root).filter((v) => existsSync(join(root, v, 'bin/initdb'))).map(Number).sort((a, b) => b - a) : [];
-export const VERSION = all.includes(17) ? 17 : process.env.CI ? null : all[0] ?? null, BIN = VERSION && join(root, String(VERSION), 'bin');
+// Only 17, like the live database.
+export const VERSION = existsSync(join(root, '17/bin/initdb')) ? 17 : null, BIN = VERSION && join(root, '17/bin');
 // The order in which the files rebuild the database. The other files are already inside schema.sql.
 export const FILES = ['schema.sql', 'radar-history.sql', '2026-12-23-capture-failures.sql', '2026-12-23-signal-outcomes.sql', '2026-12-23-storage.sql', '2026-12-23-register-index.sql'];
 const SUPABASE = `create role anon; create role authenticated; create role service_role bypassrls;
