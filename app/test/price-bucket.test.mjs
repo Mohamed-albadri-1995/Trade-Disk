@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { check, openBucket, readAccess, restore, save } from '../tools/prices/bucket.mjs';
+import { check, openBucket, readAccess, restore, save, watch } from '../tools/prices/bucket.mjs';
 import { keeper } from '../tools/prices/keeper.mjs';
 import { openStore } from '../tools/prices/store.mjs';
 
@@ -42,4 +42,9 @@ test('bucket: the service itself refuses to replace a price file, and never says
 test('bucket: no storage password on this side, and the signing key never travels', async () => {
   const p = join(top, 'access'), a = { saver: 'https://s', reader: 'https://r', key: KEY }; writeFileSync(p, JSON.stringify(a), { mode: 0o600 }); assert.equal(readAccess(p).saver, 'https://s'); chmodSync(p, 0o644); assert.throws(() => readAccess(p), /owner only/); assert.throws(() => readAccess(), /KEEPER_FILE/); chmodSync(p, 0o600); writeFileSync(p, JSON.stringify({ ...a, saver: 'http://s' })); assert.throws(() => readAccess(p), /https/);
   const { d } = filled(), f = fake(); await save(d, f.bucket); assert.ok(!JSON.stringify(f.seen.map((x) => [x.url, x.o.headers])).includes(KEY)); for (const n of ['bucket', 'collect', 'store', 'client']) assert.doesNotMatch(readFileSync(new URL(`../tools/prices/${n}.mjs`, import.meta.url), 'utf8'), /S3_|accessKey|AWS4/);
+});
+test('bucket: the schedule saves at the start, every 20 minutes and at the end, and goes on after a failure', async () => {
+  const { d, s } = filled(), f = fake(), at = [], lines = []; let t = 0, turn = 0;
+  const saving = async (...a) => { at.push(t / 60000); turn++; if (turn === 3) throw new Error('no line'); if (turn === 4) s.write('days/2026-12-23', { k: 1 }); return save(...a); }, r = await watch(d, f.bucket, 70, { now: () => t, sleep: async (ms) => { t += ms; }, log: (x) => lines.push(x), saving });
+  assert.deepEqual(at, [0, 20, 40, 60, 70]); assert.match(lines[2], /NOT saved \(1 in a row\): no line/); assert.match(lines[3], /saved 1 new, 6 files in all/); assert.equal(r.failed, 0); assert.equal((await check(d, f.bucket)).notSavedYet, 0);
 });

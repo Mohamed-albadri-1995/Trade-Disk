@@ -1,5 +1,6 @@
 // Price research — a second copy of the private folder in a private bucket.
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> save             copies what is new
+//   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> watch 115        saves every 20 minutes, for 115 minutes
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> check            counts, sizes and checksums of all files
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <empty folder> restore    brings everything back, checked
 // The local folder is only read when saving. Nothing is ever deleted from the bucket, and a price file
@@ -70,7 +71,18 @@ export async function restore(folder, bucket) {
   return goThrough(bucket, async (n, [bytes, hash]) => { const p = resolve(root, n), b = await bucket.get(n); if (!p.startsWith(`${root}/`)) throw new Error('a name may not leave the folder'); if (!b || b.length !== bytes || sha(b) !== hash) return false; mkdirSync(dirname(p), { recursive: true, mode: 0o700 }); writeFileSync(`${p}.part`, b, { mode: 0o600 }); renameSync(`${p}.part`, p); return true; });
 }
 
+// The schedule: a save at the start, then every 20 minutes, and one more at the end. A save that fails
+// is told and tried again at the next turn; it never stops the collector, which is another program.
+export const EVERY = 20;
+export async function watch(folder, bucket, minutes, { now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log, saving = save } = {}) {
+  const end = now() + minutes * 60000; let failed = 0, last = null;
+  for (;;) {
+    try { last = await saving(folder, bucket); failed = 0; log(`${new Date(now()).toISOString()} saved ${last.sent} new, ${last.files} files in all`); } catch (e) { failed++; log(`${new Date(now()).toISOString()} NOT saved (${failed} in a row): ${e.message}`); }
+    const left = end - now(); if (left <= 0) return { ...last, failed }; await sleep(Math.min(left, EVERY * 60000));
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  process.umask(0o077); const [folder, what] = process.argv.slice(2), act = { save, check, restore }[what]; if (!act) throw new Error('save, check or restore?');
-  const r = await act(folder, openBucket(readAccess(process.env.KEEPER_FILE))); console.log(JSON.stringify(r)); if (r.bad?.length || r.differs?.length) process.exitCode = 1;
+  process.umask(0o077); const [folder, what, minutes] = process.argv.slice(2), act = { save, check, restore, watch }[what]; if (!act) throw new Error('save, watch, check or restore?');
+  const r = await act(folder, openBucket(readAccess(process.env.KEEPER_FILE)), ...(what === 'watch' ? [Number(minutes) || 60] : [])); console.log(JSON.stringify(r)); if (r.bad?.length || r.differs?.length || r.failed) process.exitCode = 1;
 }
