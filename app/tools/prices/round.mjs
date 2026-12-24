@@ -10,7 +10,7 @@ import { collect } from './collect.mjs';
 import { openStore } from './store.mjs';
 
 export async function round({ folder, bucket, collecting, log = console.log }) {
-  await save(folder, bucket); const r = await bucket.refused(); if (r.write === 'ALLOWED' || r.delete === 'ALLOWED' || r.there) throw new Error('the reader can write to the bucket: its access is not read-only'); log(`the bucket refused the reader: write ${r.write}, delete ${r.delete}`);
+  await save(folder, bucket); const r = await bucket.refused(); if (r.write !== 'AccessDenied' || r.delete !== 'AccessDenied' || r.there) throw new Error(`the bucket did not clearly refuse the reader (write ${r.write}, delete ${r.delete}): nothing is collected`); log(`the bucket refused the reader: write ${r.write}, delete ${r.delete}`);
   const work = collecting(), saves = await watch(folder, bucket, Infinity, { log, stop: work }), copy = await check(folder, bucket, { final: true }); log(`copy ${copy.whole ? 'whole' : 'NOT WHOLE'}: ${copy.files} files, ${copy.bytes} bytes, ${copy.bad.length} bad, ${copy.differs.length} different, ${copy.notSavedYet} not saved`);
   return { collector: await work, saves, copy };
 }
