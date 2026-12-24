@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { check, openBucket, readAccess, restore, save } from '../tools/prices/bucket.mjs';
+import { keeper } from '../tools/prices/keeper.mjs';
 import { openStore } from '../tools/prices/store.mjs';
 
-const top = mkdtempSync(join(tmpdir(), 'bucket-')), ACCESS = { endpoint: 'https://store.example', bucket: 'b', region: 'auto', id: 'ID', secret: 'very-secret' }; after(() => rmSync(top, { recursive: true }));
-// a pretend bucket that pages its list two at a time
-function fake() { const m = new Map(), seen = [], fetch = async (url, o) => { const u = new URL(url), k = decodeURIComponent(u.pathname.slice(1)); seen.push({ url, o, k }); const ok = (b) => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from(b) });
-  if (o.method === 'PUT') { assert.equal(o.headers['x-amz-content-sha256'], createHash('sha256').update(o.body).digest('hex')); m.set(k, Buffer.from(o.body)); return ok(''); } if (k) return m.has(k) ? ok(m.get(k)) : { ok: false, status: 404 };
-  const all = [...m.keys()].sort(), i = Number(u.searchParams.get('continuation-token') || 0), more = i + 2 < all.length; return ok(`<ListBucketResult><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${i + 2}</NextContinuationToken>` : ''}${all.slice(i, i + 2).map((n) => `<Contents><Key>${n}</Key><Size>${m.get(n).length}</Size></Contents>`).join('')}</ListBucketResult>`); };
-  return { m, seen, bucket: openBucket(ACCESS, { fetch, sleep: async () => {} }) }; }
+const top = mkdtempSync(join(tmpdir(), 'bucket-')), pair = generateKeyPairSync('ed25519'), KEY = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), PUBLIC = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'); after(() => rmSync(top, { recursive: true }));
+// the two real services in front of a pretend bucket that pages its list two at a time
+function fake(key = KEY) {
+  const m = new Map(), seen = [], s3 = { get: async (k) => m.get(k) || null, put: async (k, b) => { m.set(k, Buffer.from(b)); }, list: async (from = '') => { const l = [...m.keys()].sort().filter((k) => k > from); return { files: l.slice(0, 2).map((k) => [k, m.get(k).length]), more: l.length > 2 }; } };
+  const run = Object.fromEntries(['saver', 'reader'].map((role) => [role, keeper({ role, publicKey: PUBLIC, s3: role === 'reader' ? { ...s3, put: () => { throw new Error('read only'); } } : s3 })])), fetch = async (url, o) => { const role = new URL(url).hostname.split('.')[0]; seen.push({ role, url, o }); return run[role](new Request(url, { method: o.method, body: o.body, headers: o.headers })); };
+  return { m, seen, run, fetch, bucket: openBucket({ saver: 'https://saver.example', reader: 'https://reader.example', key }, { fetch, sleep: async () => {} }) };
+}
 let n = 0; const folder = () => join(top, `f${n++}`), filled = () => { const d = folder(), s = openStore(d); for (const k of ['want', 'days/2026-12-21', 'days/2026-12-22', 'parts/BRK_2eB/000', 'minutes/BRK_2eB']) s.write(k, { k }); return { d, s }; };
 
 test('bucket: save, check and restore give back the same files, and only new ones travel', async () => {
@@ -22,15 +24,22 @@ test('bucket: save, check and restore give back the same files, and only new one
 });
 test('bucket: a changed price file is never replaced, damage is found, nothing is deleted', async () => {
   const { d, s } = filled(), f = fake(); await save(d, f.bucket); const good = f.m.get('days/2026-12-21.json.gz'); s.write('days/2026-12-21', { k: 'other' }); await assert.rejects(save(d, f.bucket), /nothing was replaced/); assert.equal(f.m.get('days/2026-12-21.json.gz'), good); assert.deepEqual((await check(d, f.bucket)).differs, ['days/2026-12-21.json.gz']);
-  f.m.set('days/2026-12-22.json.gz', Buffer.from('broken')); f.m.delete('minutes/BRK_2eB.json.gz'); f.m.set('stray', Buffer.from('x')); assert.equal((await check(d, f.bucket)).bad.length, 3); const r = await restore(folder(), f.bucket); assert.equal(r.bad.length, 3); assert.ok(f.seen.every((x) => ['GET', 'PUT'].includes(x.o.method)));
+  f.m.set('days/2026-12-22.json.gz', Buffer.from('broken')); f.m.delete('minutes/BRK_2eB.json.gz'); f.m.set('stray.json.gz', Buffer.from('x')); assert.equal((await check(d, f.bucket)).bad.length, 3); const r = await restore(folder(), f.bucket); assert.equal(r.bad.length, 3); assert.ok(f.seen.every((x) => (x.role === 'reader' ? 'GET' : 'PUT') === x.o.method));
   f.m.delete('manifest.json.gz'); await assert.rejects(save(d, f.bucket), /look before saving/); await assert.rejects(check(d, fake().bucket), /nothing saved/);
 });
-test('bucket: the secret stays in its file: not in an address, a header or a message', async () => {
-  const p = join(top, 'access'); writeFileSync(p, JSON.stringify(ACCESS), { mode: 0o600 }); assert.equal(readAccess(p).id, 'ID'); chmodSync(p, 0o644); assert.throws(() => readAccess(p), /owner only/); assert.throws(() => readAccess(), /BUCKET_FILE/); chmodSync(p, 0o600); writeFileSync(p, JSON.stringify({ ...ACCESS, endpoint: 'http://x' })); assert.throws(() => readAccess(p), /https/);
-  const { d } = filled(), f = fake(); await save(d, f.bucket); assert.ok(!JSON.stringify(f.seen.map((x) => [x.url, x.o.headers])).includes('very-secret')); const no = openBucket(ACCESS, { fetch: async () => ({ ok: false, status: 403 }) }); await assert.rejects(no.list(), (e) => /403/.test(e.message) && !e.message.includes('secret'));
+test('bucket: only the workspace is heard, once, and only for what each service does', async () => {
+  const other = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), { d } = filled(); await assert.rejects(save(d, fake(other).bucket), /401/); const f = fake(); await save(d, f.bucket);
+  const again = async (i, change = {}) => { const x = f.seen[i], u = new URL(x.url); return (await f.run[change.role || x.role](new Request(change.url || x.url, { method: change.method || x.o.method, body: change.body ?? x.o.body, headers: { ...x.o.headers, ...change.headers } }))).status; }, put = f.seen.findIndex((x) => x.o.method === 'PUT');
+  assert.equal(await again(put), 401, 'used before'); for (const c of [{ url: 'https://saver.example/file/days/x.json.gz' }, { role: 'reader' }, { headers: { 'x-at': String(Date.now() - 1e6) } }, { headers: { 'x-once': 'a'.repeat(32) } }, { headers: { 'x-sign': '' } }]) assert.equal(await again(put, c), 401); assert.equal((await f.run.saver(new Request('https://saver.example/list'))).status, 401);
+  const late = keeper({ role: 'saver', publicKey: PUBLIC, s3: {}, now: () => Date.now() + 1e6 }), x = f.seen[put]; assert.equal((await late(new Request(x.url, { method: 'PUT', body: x.o.body, headers: x.o.headers }))).status, 401);
+  const b = openBucket({ saver: 'https://saver.example', reader: 'https://saver.example', key: KEY }, { fetch: f.fetch, sleep: async () => {} }); await assert.rejects(b.get('want.json.gz'), /401/, 'the saver gives nothing back'); await assert.rejects(f.bucket.put('../x.json.gz', Buffer.from('1')), /40\d/); await assert.rejects(f.bucket.put('days/x.sh', Buffer.from('1')), /400/);
+  assert.equal((await (await f.run.reader(new Request('https://reader.example/'))).json()).role, 'reader'); assert.throws(() => keeper({ role: 'both', publicKey: PUBLIC }), /saver or reader/);
 });
-test('bucket: the signature is the one Amazon documents', async () => {      // two of their published examples (Signature Version 4, header-based auth)
-  let auth = null; const b = openBucket({ endpoint: 'https://s3.amazonaws.com', bucket: 'examplebucket', region: 'us-east-1', id: 'AKIAIOSFODNN7EXAMPLE', secret: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' }, { now: () => new Date('2013-05-24T00:00:00Z'), fetch: async (u, o) => { auth = o.headers.authorization.split('Signature=')[1]; return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('x') }; } });
-  await b.ask('GET', '', { query: { lifecycle: '' } }); assert.equal(auth, 'fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543');
-  await b.ask('GET', '', { query: { prefix: 'J', 'max-keys': '2' } }); assert.equal(auth, '34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7');
+test('bucket: the service itself refuses to replace a price file, and never says why something failed', async () => {
+  const f = fake(); await f.bucket.put('days/2026-12-21.json.gz', Buffer.from('one')); await f.bucket.put('days/2026-12-21.json.gz', Buffer.from('one')); await assert.rejects(f.bucket.put('days/2026-12-21.json.gz', Buffer.from('two')), /409: a different file/); assert.equal(String(f.m.get('days/2026-12-21.json.gz')), 'one'); await f.bucket.put('state.json.gz', Buffer.from('a')); await f.bucket.put('state.json.gz', Buffer.from('b'));
+  const broken = keeper({ role: 'reader', publicKey: PUBLIC, s3: { list: () => { throw new Error('access ID very-secret'); } } }), b = openBucket({ saver: 'https://x.example', reader: 'https://x.example', key: KEY }, { sleep: async () => {}, fetch: (u, o) => broken(new Request(u, o)) }); await assert.rejects(b.list(), (e) => /500: failed/.test(e.message) && !e.message.includes('secret'));
+});
+test('bucket: no storage password on this side, and the signing key never travels', async () => {
+  const p = join(top, 'access'), a = { saver: 'https://s', reader: 'https://r', key: KEY }; writeFileSync(p, JSON.stringify(a), { mode: 0o600 }); assert.equal(readAccess(p).saver, 'https://s'); chmodSync(p, 0o644); assert.throws(() => readAccess(p), /owner only/); assert.throws(() => readAccess(), /KEEPER_FILE/); chmodSync(p, 0o600); writeFileSync(p, JSON.stringify({ ...a, saver: 'http://s' })); assert.throws(() => readAccess(p), /https/);
+  const { d } = filled(), f = fake(); await save(d, f.bucket); assert.ok(!JSON.stringify(f.seen.map((x) => [x.url, x.o.headers])).includes(KEY)); for (const n of ['bucket', 'collect', 'store', 'client']) assert.doesNotMatch(readFileSync(new URL(`../tools/prices/${n}.mjs`, import.meta.url), 'utf8'), /S3_|accessKey|AWS4/);
 });

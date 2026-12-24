@@ -84,5 +84,6 @@ Splits: a test buys $10,000 at the price as traded, multiplies or divides the nu
 `app/tools/prices/bucket.mjs` copies the private folder to a private S3 bucket in its own Railway project, not connected to Trade-Disk.
 
 - Saving only reads the local folder. Nothing is ever deleted from the bucket, and a saved price file is never replaced by a different one.
-- `check` downloads every file and compares number, size and SHA-256 checksum. `restore` works only into an empty folder and checks the same.
+- The bucket's access never leaves Railway. Two small services (`keeper.mjs`) hold it as Railway references: the saver can write and gives nothing back, the reader has read-only access. They answer only requests signed by the workspace and know only the public half of its key.
+- `check` compares the number, size and SHA-256 checksum of every file, worked out by the reader from the files in the bucket. `restore` downloads into an empty folder and checks the same.
 - The bucket has no snapshots or versions, so it must never be the only copy.
