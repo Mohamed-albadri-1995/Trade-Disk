@@ -14,11 +14,11 @@ import { match, wantDetails, wantMinutes } from '../tools/prices/plan.mjs';
 import { openStore, pack } from '../tools/prices/store.mjs';
 
 // a small made-up market: 12 stocks of two sectors, one 2-for-1 split, one company that disappears
-const dir = mkdtempSync(join(tmpdir(), 'market-')), store = openStore(dir), S = sessionsBetween('2025-09-15', '2026-12-23'), N = S.length, SPLIT = S[N - 30], GONE = S[N - 10]; after(() => rmSync(dir, { recursive: true }));
-const T = ['F', 'G', 'A', 'B', 'C', 'D', 'E', 'X', 'Y', 'Z', 'V', 'BIG'], wave = (i, k) => Math.exp(0.02 * Math.sin(i * 1.7 + k) + 0.013 * Math.cos(i * 0.9 + 2 * k)), close = (t, i) => (t === 'BIG' ? 400 : 20) * wave(i, T.indexOf(t)) * (t === 'F' && S[i] < SPLIT ? 2 : 1);
+const dir = mkdtempSync(join(tmpdir(), 'market-')), store = openStore(dir), S = sessionsBetween('2025-09-15', '2026-12-23'), N = S.length, SPLIT = S[N - 30], MERGE = S[N - 24], GONE = S[N - 10]; after(() => rmSync(dir, { recursive: true }));
+const T = ['F', 'G', 'A', 'B', 'C', 'D', 'E', 'X', 'Y', 'Z', 'V', 'BIG'], wave = (i, k) => Math.exp(0.02 * Math.sin(i * 1.7 + k) + 0.013 * Math.cos(i * 0.9 + 2 * k)), close = (t, i) => (t === 'BIG' ? 400 : 20) * wave(i, T.indexOf(t)) * (t === 'F' && S[i] < SPLIT ? 2 : 1) / (t === 'BIG' && S[i] < MERGE ? 10 : 1);
 const lives = (t, i) => t !== 'V' || S[i] < GONE;
 S.forEach((d, i) => { const l = T.filter((t) => lives(t, i)), c = l.map((t) => close(t, i)); store.write(`days/${d}`, { d, T: l, o: c, h: c.map((x) => x * 1.01), l: c.map((x) => x * 0.99), c, v: l.map((t) => (t === 'F' && d < SPLIT ? 5e5 : 1e6)) }); if (i > N - 45) store.write(`lists/${d}`, { d, stocks: l.map((t) => [t, 'CS']) }); });
-store.write('splits/x', [['F', SPLIT, 1, 2], ['F', SPLIT, 1, 2]]); T.forEach((t) => store.write(`details/${t}`, { t, d: S[N - 44], sic: ['X', 'Y', 'Z'].includes(t) ? '2834' : t === 'E' ? null : '7372', shares: 1e6 }));
+store.write('splits/x', [['F', SPLIT, 1, 2], ['F', SPLIT, 1, 2], ['BIG', MERGE, 10, 1]]); T.forEach((t) => store.write(`details/${t}`, { t, d: S[N - 44], sic: ['X', 'Y', 'Z'].includes(t) ? '2834' : t === 'E' ? null : '7372', shares: 1e6 }));
 // minutes: 09:30 to 09:59; stock G never trades at 09:35 to 09:41, stock A only from 09:37
 const bars = (t) => S.flatMap((d, i) => (lives(t, i) ? Array.from({ length: 30 }, (_, k) => k).filter((k) => !(t === 'G' && k >= 5 && k <= 11) && !(t === 'A' && k >= 5 && k < 7)).map((k) => { const c = close(t, i); return { t: secondsAt(d, 570 + k) * 1000, o: c, h: c * 1.001, l: c * 0.999, c, v: t === 'F' && d < SPLIT ? 500 : 1000 }; }) : []));
 for (const t of T) { store.write(`parts/${t}/000`, { next: null, ...pack(bars(t)) }); store.write(`minutes/${t}`, { t, parts: ['000'] }); }
@@ -75,6 +75,26 @@ test('measure: a missing price is never a loss, and is named and counted apart',
 });
 test('measure: the four words, win rate, expectancy and drawdown', async () => {
   const { label, money } = await import('../tools/prices/results.mjs'), t = (day, r) => ({ day, t: { status: 'ok', r, net: r / 100 } }), l = (key, missing = 0, finds = 200) => label({ finds, missing, key });
-  assert.deepEqual([l('preliminary'), l('none'), l('unfavorable'), l('insufficient'), l('preliminary', 0.11), l('insufficient', null, 0)], ['Promising', 'No demonstrated advantage', 'No demonstrated advantage', 'Insufficient data', 'Not testable with current coverage', 'Insufficient data']);
+  assert.deepEqual([l('preliminary'), l('none'), l('unfavorable'), l('insufficient'), l('preliminary', 0.11), l('insufficient', null, 0), label({ finds: 200, missing: 0.01, key: 'preliminary', money: { unresolved: 1, withUnresolvedLost: { expectancyR: -0.1 } } }), label({ finds: 200, missing: 0.01, key: 'preliminary', money: { unresolved: 1, withUnresolvedLost: { expectancyR: 0.1 } } }), label({ finds: 200, missing: 0.01, key: 'preliminary', money: { unresolved: 1, withUnresolvedLost: null } })], ['Promising', 'No demonstrated advantage', 'No demonstrated advantage', 'Insufficient data', 'Not testable with current coverage', 'Insufficient data', 'Insufficient data', 'Promising', 'Insufficient data']);
   const m = money([t('b', -1), t('a', 1), t('a', 0), t('c', -1), t('d', 1.5), { day: 'd', t: undefined }]); assert.equal(m.trades, 5); near(m.winRate, 0.4); near(m.expectancyR, 0.1); near(m.averageReturn, 0.001); near(m.drawdownR, 2); assert.equal(m.worstR, -1); assert.equal(money([]).winRate, null);
+});
+test('measure: across a split, the profit is what the changed number of shares really gave', () => {
+  // counted by hand from the prices as traded: $10,000 bought, shares × 2 (or ÷ 10) on the split day, all sold at the close
+  for (const [t, i, h, ratio] of [['F', N - 32, 5, 2], ['BIG', N - 26, 5, 1 / 10], ['F', N - 25, 5, 1]]) {
+    const r = result(openStock(store, market, t), market, at(S[i]), { dollarVol: 2e7 }).horizons[h], bought = 10000 / close(t, i), profit = bought * ratio * close(t, i + h) - 10000; near(r.outcome.closing.ret, profit / 10000);
+    for (const side of ['long', 'short']) { const x = r.trades[side], d = side === 'long' ? 1 : -1; let out = null;      // walked by hand: a day that opens past a level is filled at that open
+      for (let j = i + 1; j <= i + h && out == null; j++) { const day = t === 'BIG' ? MERGE : SPLIT, q = close(t, j) * (S[i] < day && S[j] >= day ? ratio : 1), lo = q * 0.99, hi = q * 1.01; if (d * (x.stop - q) >= 0 || d * (q - x.target) >= 0) out = q; else if (d > 0 ? lo <= x.stop : hi >= x.stop) out = x.stop; else if (d > 0 ? hi >= x.target : lo <= x.target) out = x.target; else if (j === i + h) out = q; }
+      near(x.gross, (side === 'long' ? 1 : -1) * bought * (out - close(t, i)) / 10000); near(x.net, x.gross - x.costPct / 100); }
+  }
+});
+test('measure: a stock that left the exchange stays in the sum: known cash, an earlier exit, or unresolved', async () => {
+  const { money, unresolvedIn } = await import('../tools/prices/results.mjs'), i = N - 12, s = openStock(store, market, 'V'), e = at(S[i]), go = (proceeds, hold = 5) => result(s, market, e, { dollarVol: 2e7, proceeds }).horizons[hold], p = close('V', i), flat = s.daily.map((d) => ({ ...d }));
+  s.daily[i + 1] = { ...s.daily[i + 1], o: p, h: p, l: p, close: p }; const u = go(null); assert.equal(u.outcome.status, 'stopped-trading'); assert.equal(u.trades.long.status, 'unresolved'); assert.equal(u.trades.long.lastDay, S[N - 11]); near(u.trades.long.atLast.net, -u.trades.long.costPct / 100); near(u.trades.long.worst.net, -1 - u.trades.long.costPct / 100); assert.equal(u.trades.short.worst, null);
+  const paid = go({ cash: p * 1.3, day: S[N - 11], source: 'merger terms' }).trades.long; assert.equal(paid.exit, 'proceeds'); near(paid.gross, 0.3); assert.equal(go({ cash: 5, day: S[N - 11] }).trades.long.status, 'unresolved', 'cash without a source is not known'); near(go({ cash: 0, day: S[N - 11], source: 'court' }).trades.long.gross, -1);
+  s.daily[i + 1] = { ...s.daily[i + 1], o: p, h: p, l: p * 0.5, close: p }; assert.equal(go(null).trades.long.exit, 'stop', 'the stop was met before it left'); s.daily.splice(0, s.daily.length, ...flat);
+  const ok1 = { day: 'a', t: { status: 'ok', r: 1, net: 0.02, exit: 'target' } }, m = money([ok1, { day: 'b', t: u.trades.long }]); assert.equal(m.unresolved, 1); assert.equal(m.trades, 1); near(m.withUnresolvedLost.averageReturn, (0.02 + u.trades.long.worst.net) / 2); near(m.withUnresolvedAtLastPrice.averageReturn, (0.02 + u.trades.long.atLast.net) / 2); assert.equal(money([ok1, { day: 'b', t: u.trades.short }]).withUnresolvedLost, null);
+  assert.deepEqual(unresolvedIn([{ rows: [{ symbol: 'F', trades: {}, controls: [{ symbol: 'V', trade: u.trades.long }] }] }]), [{ symbol: 'V', lastDay: S[N - 11], find: 0, control: 1 }]);
+});
+test('measure: one quiet day in a hold is not a disappearance', () => {
+  const s = openStock(store, market, 'F'), i = N - 25; s.daily[i + 2] = { day: S[i + 2], close: null }; const h = result(s, market, at(S[i]), { dollarVol: 2e7 }).horizons[5]; assert.equal(h.outcome.status, 'no-trade-on-a-held-day'); assert.equal(h.trades.long.status, 'ok');
 });

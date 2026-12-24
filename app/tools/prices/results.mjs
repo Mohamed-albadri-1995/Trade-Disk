@@ -17,9 +17,9 @@ const H = METHOD.tracks.swing.horizons, ok = (o) => o?.status === 'ok', keyOf = 
 export function shopping(matched) {      // stock → every moment it has to be measured at, as find or control
   const out = new Map(); for (const f of matched) for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol)]) { if (!out.has(t)) out.set(t, new Map()); out.get(t).set(keyOf(f), f); } return out;
 }
-export function measure(t, moments, { store, market, eps }) {
+export function measure(t, moments, { store, market, eps, proceeds = null }) {
   const s = openStock(store, market, t), out = {};
-  for (const [k, f] of moments) { const i = market.index.get(f.entry.session), seen = clock(f.discovered); out[k] = { ...result(s, market, f.entry, { dollarVol: market.measures(t, market.sessions[i - 1]).dollarVol }), features: features(s, market, seen, eps ? grew(eps, seen.day) : null) }; }
+  for (const [k, f] of moments) { const i = market.index.get(f.entry.session), seen = clock(f.discovered); out[k] = { ...result(s, market, f.entry, { dollarVol: market.measures(t, market.sessions[i - 1]).dollarVol, proceeds }), features: features(s, market, seen, eps ? grew(eps, seen.day) : null) }; }
   return out;
 }
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? null])), KEYS = [...Object.keys(METHOD.controls.calipers), 'sector'];
@@ -31,18 +31,24 @@ export function rowsFor(matched, of, market) {
       controls: f.match.controls.map((c) => { const m = of(c.symbol)[k]; return { symbol: c.symbol, late: m.entry?.late ?? null, entry: pick(f.entry, ['session', 'minute']), snapshot, measures: c.measures, features: m.features, outcome: m.horizons[h].outcome, trade: m.horizons[h].trades?.long }; }) }];
   }) }); return groups;
 }
+// every hold without an end, by name, so its real proceeds can be looked up and entered with a source
+export const unresolvedIn = (groups) => { const out = new Map(); for (const g of groups) for (const r of g.rows) for (const [role, symbol, t] of [['find', r.symbol, r.trades.long], ...r.controls.map((c) => ['control', c.symbol, c.trade])]) if (t?.status === 'unresolved') { const k = `${symbol}|${t.lastDay}`, x = out.get(k) || { symbol, lastDay: t.lastDay, find: 0, control: 0 }; x[role]++; out.set(k, x); } return [...out.values()]; };
 // The reader's four words for the engine's answer; the engine's own answer always stands beside it.
 // Coverage comes first: with more than a tenth of the finds without a result, the rest may not speak for them.
-export function label({ finds, missing, key }) {
+// Nothing is promising if the holds without an end could take its profit away.
+export function label({ finds, missing, key, money: m = null }) {
   if (finds && missing > 1 - METHOD.gate.coverage) return 'Not testable with current coverage';
+  if (['preliminary', 'good'].includes(key) && m?.unresolved && !(m.withUnresolvedLost?.expectancyR > 0)) return 'Insufficient data';
   return { preliminary: 'Promising', good: 'Promising', none: 'No demonstrated advantage', unfavorable: 'No demonstrated advantage' }[key] || 'Insufficient data';
 }
 // The reference trades after costs. Drawdown: every day's trades count as one equal bet in R, in the
 // order of their entry days; it is the deepest fall from a high. Overlapping holds make it a rough figure.
 export function money(trades) {
-  const t = trades.filter((x) => ok(x.t)), R = t.map((x) => x.t.r); if (!t.length) return { trades: 0, winRate: null, averageReturn: null, expectancyR: null, worstR: null, drawdownR: null };
+  const t = trades.filter((x) => ok(x.t)), open = trades.filter((x) => x.t?.status === 'unresolved'), R = t.map((x) => x.t.r), all = (k) => { const l = [...t.map((x) => x.t), ...open.map((x) => x.t[k])]; return l.length && l.every(Boolean) ? { averageReturn: mean(l.map((x) => x.net)), expectancyR: mean(l.map((x) => x.r)) } : null; };
+  // unresolved holds stay in the sum: once at their last price, once as a total loss. The truth lies between, or above
+  const unresolved = { unresolved: open.length, proceeds: t.filter((x) => x.t.exit === 'proceeds').length, withUnresolvedAtLastPrice: all('atLast'), withUnresolvedLost: all('worst') }; if (!t.length) return { trades: 0, winRate: null, averageReturn: null, expectancyR: null, worstR: null, drawdownR: null, ...unresolved };
   let sum = 0, top = 0, deep = 0; for (const [, l] of [...Map.groupBy(t, (x) => x.day)].sort((a, b) => (a[0] < b[0] ? -1 : 1))) { sum += mean(l.map((x) => x.t.r)); top = Math.max(top, sum); deep = Math.max(deep, top - sum); }
-  return { trades: t.length, winRate: R.filter((x) => x > 0).length / R.length, averageReturn: mean(t.map((x) => x.t.net)), expectancyR: mean(R), worstR: Math.min(...R), drawdownR: deep };
+  return { trades: t.length, winRate: R.filter((x) => x > 0).length / R.length, averageReturn: mean(t.map((x) => x.t.net)), expectancyR: mean(R), worstR: Math.min(...R), drawdownR: deep, ...unresolved };
 }
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 export function summary(groups, evaluated) {
@@ -52,7 +58,7 @@ export function summary(groups, evaluated) {
     const band = (o, b) => (o.closing.band === b ? 1 : 0), sharp = g.rows.filter((r) => ok(r.outcome) && r.late === 0).map((r) => ({ r, c: r.controls.filter((c) => ok(c.outcome) && c.late === 0) })).filter((x) => x.c.length >= METHOD.controls.fewest), all = g.rows.flatMap((r) => r.controls), lost = {}; for (const c of all) if (!ok(c.outcome)) lost[c.outcome.status] = (lost[c.outcome.status] || 0) + 1;
     return { screener: g.screener, horizon: g.horizon, exactOnly: { finds: sharp.length, up: mean(sharp.map((x) => band(x.r.outcome, 'up'))), controlUp: mean(sharp.map((x) => mean(x.c.map((c) => band(c.outcome, 'up'))))), down: mean(sharp.map((x) => band(x.r.outcome, 'down'))), controlDown: mean(sharp.map((x) => mean(x.c.map((c) => band(c.outcome, 'down'))))) }, controls: { used: all.length, missing: lost, exactMinute: all.filter((c) => c.late === 0).length, fewMinutesLate: all.filter((c) => c.late > 0).length }, finds: g.rows.length, stocks: new Set(g.rows.map((r) => r.symbol)).size, days: E.days, periods: E.blocks, missing: g.rows.length ? 1 - E.coverage : null, why, exactMinute: g.rows.filter((r) => r.late === 0).length, fewMinutesLate: g.rows.filter((r) => r.late > 0).length, matched: E.match.matched, match: E.match,
       long: at('long') && { key: at('long').key, why: at('long').why, q: at('long').q, up: E.matchedRate, controlUp: E.controlRate, lift: E.lift, tradeR: E.trade }, short: { key: at('short').key, why: at('short').why, down: at('short').evidence.all.matchedRate, controlDown: at('short').evidence.all.controlRate, lift: at('short').evidence.all.lift },
-      label: { long: label({ finds: g.rows.length, missing: 1 - E.coverage, key: at('long').key }), short: label({ finds: g.rows.length, missing: 1 - E.coverage, key: at('short').key }) }, money: { finds: money(g.rows.map((r) => ({ t: r.trades.long, day: r.session }))), controls: money(g.rows.flatMap((r) => r.controls.map((c) => ({ t: c.trade, day: r.session })))) },
+      label: { long: label({ finds: g.rows.length, missing: 1 - E.coverage, key: at('long').key, money: money(g.rows.map((r) => ({ t: r.trades.long, day: r.session }))) }), short: label({ finds: g.rows.length, missing: 1 - E.coverage, key: at('short').key, money: money(g.rows.map((r) => ({ t: r.trades.short, day: r.session }))) }) }, money: { finds: money(g.rows.map((r) => ({ t: r.trades.long, day: r.session }))), controls: money(g.rows.flatMap((r) => r.controls.map((c) => ({ t: c.trade, day: r.session })))) },
       afterCosts: { pairs: pairs.length, finds: mean(pairs.map((x) => x.f.net)), controls: mean(pairs.map((x) => mean(x.c.map((c) => c.net)))), costPct: mean(pairs.map((x) => x.f.costPct)) } }; });
 }
 
@@ -60,7 +66,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const [folder, step, part = '0/1'] = process.argv.slice(2), store = openStore(folder), want = store.read('want'), left = jobs(want, store, want.days.at(-1)).length; if (left) throw new Error(`${left} things are not collected yet`);
   const market = openMarket(store, want.days), matched = store.read('matched'), growth = matched.filter((f) => f.screener === 'growth-pullback'), cik = new Map(store.read(`lists/${want.lists.at(-1)}`).stocks.map((s) => [s[0], s[3]])), need = shopping(growth), cikOf = (t) => market.details(t)?.cik || cik.get(t);
   if (step === 'earnings') { let n = 0; for (const t of need.keys()) { const c = cikOf(t); if (!c || store.has(`eps/${c}`)) continue; store.write(`eps/${c}`, await fetchEps(c, { agent: 'price-research/1.0' })); n++; await new Promise((r) => setTimeout(r, 300)); } console.log(`${n} companies fetched, ${[...need.keys()].filter((t) => !cikOf(t)).length} without a company number`); }
-  else if (step === 'measure') { const [i, n] = part.split('/').map(Number), all = [...shopping(matched)].filter((_, k) => k % n === i); for (const [t, m] of all) { if (store.has(`measured/${safe(t)}`)) continue; const c = need.has(t) && cikOf(t); store.write(`measured/${safe(t)}`, measure(t, m, { store, market, eps: c && store.has(`eps/${c}`) ? store.read(`eps/${c}`) : null })); } console.log(`${all.length} stocks measured`); }
-  else if (step === 'report') { const cache = new Map(), of = (t) => { if (!cache.has(t)) cache.set(t, store.read(`measured/${safe(t)}`)); return cache.get(t); }, groups = rowsFor(matched, of, market), e = evaluate(groups), out = { until: want.days.at(-1), finds: matched.length, method: e.method, status: e.status, questions: e.questions, verdicts: e.verdicts, rows: summary(groups, e) }; store.write('report', out); console.log(JSON.stringify(out.rows.map((r) => [r.screener, r.horizon, r.finds, r.long.key]))); }
+  else if (step === 'measure') { const [i, n] = part.split('/').map(Number), paid = store.has('proceeds') ? store.read('proceeds') : {}, all = [...shopping(matched)].filter((_, k) => k % n === i); for (const [t, m] of all) { if (store.has(`measured/${safe(t)}`)) continue; const c = need.has(t) && cikOf(t); store.write(`measured/${safe(t)}`, measure(t, m, { store, market, eps: c && store.has(`eps/${c}`) ? store.read(`eps/${c}`) : null, proceeds: paid[t] || null })); } console.log(`${all.length} stocks measured`); }
+  else if (step === 'report') { const cache = new Map(), of = (t) => { if (!cache.has(t)) cache.set(t, store.read(`measured/${safe(t)}`)); return cache.get(t); }, groups = rowsFor(matched, of, market), e = evaluate(groups), out = { unresolved: unresolvedIn(groups), until: want.days.at(-1), finds: matched.length, method: e.method, status: e.status, questions: e.questions, verdicts: e.verdicts, rows: summary(groups, e) }; store.write('report', out); console.log(JSON.stringify(out.rows.map((r) => [r.screener, r.horizon, r.finds, r.long.key]))); }
   else throw new Error('earnings, measure or report?');
 }

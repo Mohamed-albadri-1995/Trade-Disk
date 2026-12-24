@@ -64,3 +64,17 @@ These fill in what the method leaves open. They may not change after results are
 | Promising | the engine says `preliminary`; it is not proof |
 
 Beside each label: win rate, average return after costs, expectancy in R, worst trade and drawdown, for finds and controls; confidence range, sample size, missing prices by reason.
+
+## Companies that left the exchange, and splits (second review, still before any result)
+
+A trade in a stock that left the exchange stays in the performance figures:
+
+1. The stop or target was met before it left: that trade counts as it was.
+2. The cash per share is known from a named source: the trade ends at that cash. Cash without a source is refused.
+3. Otherwise it is **unresolved**. The report shows the average return and expectancy twice more, with these trades at the last traded price and with them as a total loss, and lists each stock so its proceeds can be looked up. A short has no worst case, so its figure stays empty.
+
+`Promising` is not given if counting the unresolved trades as total losses takes the profit away. The engine's own comparison with controls uses completed holds only; its rules are unchanged, so the number of unresolved holds stands beside it.
+
+A stock with no trade on one day of a hold, but trading later, is `no-trade-on-a-held-day`, not a disappearance. Cash dividends are not included.
+
+Splits: a test buys $10,000 at the price as traded, multiplies or divides the number of shares on the split day, and sells at the price as traded. The calculated profit must be the same, for a 2-for-1 split, a 1-for-10 merge and no split, long and short.
