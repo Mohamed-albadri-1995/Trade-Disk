@@ -6,7 +6,7 @@ Phase 2, step 1. The procedure is built and tested on a temporary database. **It
 
 1. A GitHub workflow is started by hand. It never runs by itself, and only from `main`.
 2. It connects only to a server that proves, with Supabase's certificate, that it is Supabase. Otherwise it stops before signing in.
-3. It checks its own login. If the login can do more than read the application tables, it stops.
+3. It checks who answered: the login `trade_backup`, in the project the app uses, on one lasting connection. It also checks what the login may do. Anything beyond reading the 29 application tables stops it, in any schema: another table, view or sequence, a foreign server, or a function that acts as its owner.
 4. It reads all 29 application tables inside one read-only transaction, so all records are from the same moment.
 5. It restores the copy into a separate temporary database on the same machine: Postgres 17, like the live one.
 6. It compares a fingerprint of every record with the original. If one value differs, it stops and there is no file.
@@ -21,7 +21,8 @@ The workflow log shows no records, names or counts, because this repository is p
 - It can read the 29 application tables. It cannot write, delete, create anything or manage the database.
 - It cannot read the sign-in accounts. The account ids it needs are in the `profile` table.
 - It may read every account's rows (`bypassrls`). Without that, the access rules would hide them and the backup would be incomplete. It gives no right to any other table.
-- Its password is random and new each time, and expires after two days.
+- Its password is random and expires after two days.
+- The file refuses to run if the login already exists, because an existing login may have old rights. Run `backup-login-remove.sql` first. If the login was ever given a right somewhere else, Postgres refuses to remove it and names the place.
 
 Making and removing this login changes the live database's logins, not its tables or records. It needs the owner's yes.
 
@@ -36,24 +37,26 @@ Making and removing this login changes the live database's logins, not its table
 | `BACKUP_DB_PASSWORD` | The password from step 1. Never the main database password |
 | `BACKUP_PASSWORD` | Made by a password manager: random, 32 characters or more. Keep it in the password manager, away from the database password. If you lose it, the backup cannot be opened |
 
-3. Start the Backup workflow, best while the market is closed.
-4. Download `trade-disk-backup` from the finished run. GitHub deletes it after one day.
-5. Delete the run and the three secrets, and run `backup-login-remove.sql` in Supabase.
+3. Start the Backup workflow with **check only**. It tests the real server and the login, and copies nothing. Look at the result first.
+4. Start it again with **make the backup**, best while the market is closed.
+5. Download `trade-disk-backup` from the finished run. GitHub deletes it after one day.
+6. Delete the run and the three secrets, and run `backup-login-remove.sql` in Supabase.
 
 ## Limits
 
+- **Very private file:** it holds all your records and also `app_secret`, the app's saved keys. Treat it like a password.
 - **Download:** while the file is on GitHub, any signed-in GitHub user can download it. They cannot open it without the password.
 - **Password:** the tool refuses short, repetitive or reused passwords. It cannot know if a password is really random.
 - **Sign-in accounts** (email and password logins) stay with Supabase. To rebuild in a new project, the accounts must be created there with the same ids first.
 - **Structure:** the tables and access rules come from `app/db/supabase`, not from the backup. Settings of Supabase itself are not included.
 - **Certificate:** `supabase-ca.crt` is Supabase's public root certificate, from its official download address, valid until April 2031. SHA-256 `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`.
-- **Not tested yet:** the real Supabase server. The tests use a local Postgres 17 whose administrator is no superuser, as in Supabase. If Supabase differs, the tool stops and nothing is copied.
+- **Not tested yet:** the real Supabase server. The tests use a local Postgres 17 whose administrator is no superuser, as in Supabase. The "check only" run is there to find out. If Supabase differs, the tool stops and nothing is copied.
 
 ## Tests
 
 `app/test/database.test.mjs` proves on a real temporary Postgres 17:
 
 - Records changed during the copy are not in it. One different value, a damaged file, hidden rows or an unknown table stops it.
-- The backup login is refused every kind of write on every table, and the sign-in accounts. The tool refuses 16 kinds of login that can do more.
+- The backup login is refused every kind of write on every table, and the sign-in accounts. The tool refuses every login that can do more: 16 kinds of extra right, and 19 more in custom schemas, sequences, foreign servers and functions, given to the login itself or to everyone.
 - A wrong certificate, a wrong server name, a missing certificate or no encryption stops the connection.
 - Nothing is overwritten, errors show no records, and only the encrypted file is left.
