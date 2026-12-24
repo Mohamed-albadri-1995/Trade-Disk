@@ -287,6 +287,7 @@ create policy source_group_admin on public.source_group for all to authenticated
   with check (exists (select 1 from public.profile p where p.id = (select auth.uid()) and p.role = any (array['owner','admin'])));
 
 -- ===== Playbooks and Journal links (2026-12-23) =====
+create table if not exists public.lab_playbook (
   owner_id uuid not null references public.profile(id) on delete cascade,
   id text not null, name text not null, description text not null default '',
   status text not null default 'draft' check (status in ('draft','testing','paper','proven','retired')),

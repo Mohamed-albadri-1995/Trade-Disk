@@ -1,0 +1,110 @@
+// Screener Evaluation — from finds to an answer, one direction and one holding time at a time.
+// Good needs ALL of: more strong closing moves than similar stocks by at least 5 points, surely so
+// after counting how many questions were asked, a reference trade that pays after stated costs, not
+// owed to one stock, one day or one control, and the same again on days nobody had seen when the
+// method was fixed. A draft method can never give Good. Nor can a short unless every
+// trade's borrowing is proven by records, nor any answer before the fixed last day has passed.
+// The 100 / 30 / 30 gate opens a preliminary answer and nothing more.
+import { METHOD } from './method.mjs';
+import { checkBorrow } from './borrow.mjs';
+import { checkTests, matchReport, sameSnapshot } from './controls.mjs';
+import { finalLook, intact } from './freeze.mjs';
+import { average } from './movement.mjs';
+import { describe } from './report.mjs';
+import { blockOf, clustered, falseDiscovery, spanOf } from './stats.mjs';
+import { PRICE_ONLY } from './trade.mjs';
+import { SIDES, checkPlan, planOf, testsOf } from './plan.mjs';
+import { clock, sameEntry } from './time.mjs';
+import { trustedMethod } from './trusted.mjs';
+
+const share = (l, f) => (l.length ? l.filter(f).length / l.length : null), ok = (o) => o?.status === 'ok';
+// row: { account, rules, symbol, session, sessionIndex, entry: { session, minute }, snapshot: { id, asOf },
+//        measures, features: { key: number }, outcome,
+//        controls: [{ symbol, measures, features, snapshot, entry, outcome }], trades: { long, short } }
+// For a short, EVERY find must be proven, not a share of them: one without a result or without a trade
+// counts as unproven. The stock that was halted or could not be borrowed is just the one that matters.
+// The check is run again here, on the records themselves: what the trade says about itself is not enough.
+function borrowed(r, t, { method, track, horizon }) {
+  if (!ok(r.outcome)) return 'no-outcome'; if (!ok(t)) return 'no-short-trade';
+  const longest = track === 'swing' ? horizon + 1 : 1, n = t.held?.length; if (!n || n > longest || (t.exit === 'time' && n !== longest)) return 'held-days-do-not-fit';
+  const c = checkBorrow({ at: { symbol: r.symbol, session: r.entry.session, minute: r.entry.minute }, price: t.entry, held: t.held, records: t.borrow?.records }, method); return c.status === 'verified' ? null : c.why;
+}
+function part(rows, side, { method, span, tests, track, horizon }) {
+  const band = side === 'long' ? 'up' : 'down', hit = (o) => (o.closing.band === band ? 1 : 0), done = rows.filter((r) => ok(r.outcome)), block = (r) => blockOf(r.sessionIndex, span), id = (r) => `${r.symbol}|${r.session}`;
+  const usable = done.map((r) => ({ r, c: (r.controls || []).filter((c) => ok(c.outcome)) })), matched = usable.filter((x) => x.c.length >= method.controls.fewest);
+  const pairs = matched.flatMap(({ r, c }) => c.map((k) => ({ x: hit(r.outcome) - hit(k.outcome), w: 1 / c.length, id: id(r), block: block(r), find: r.symbol, control: k.symbol, session: r.session })));
+  const trades = done.map((r) => ({ t: r.trades?.[side], r })).filter(({ t }) => ok(t)), R = trades.map(({ t }) => t.r), wins = R.filter((x) => x > 0).reduce((a, x) => a + x, 0), losses = -R.filter((x) => x < 0).reduce((a, x) => a + x, 0);
+  const refused = side === 'short' ? rows.map((r) => borrowed(r, r.trades?.short, { method, track, horizon })) : [], why = {}; for (const w of refused) if (w) why[w] = (why[w] || 0) + 1;
+  // the lift that is left when the single most helpful stock, day or control is taken away
+  const without = (k) => { let A = 0, W = 0; const g = new Map(); for (const p of pairs) { const e = g.get(p[k]) || [0, 0]; e[0] += p.x * p.w; e[1] += p.w; g.set(p[k], e); A += p.x * p.w; W += p.w; } let low = null; for (const [a, w] of g.values()) if (W - w > 1e-9) { const m = (A - a) / (W - w); if (low == null || m < low) low = m; } return low; };
+  const cl = (l) => clustered(l, method.stats, { span });
+  return {
+    events: rows.length, completed: done.length, coverage: share(rows, (r) => ok(r.outcome)), days: new Set(done.map((r) => r.session)).size, symbols: new Set(done.map((r) => r.symbol)).size, blocks: new Set(done.map(block)).size, unknownRules: rows.filter((r) => !r.rules).length,
+    controlCoverage: done.length ? matched.length / done.length : null, match: matchReport(usable.map(({ r, c }) => ({ event: { ...r.measures, features: r.features, age: r.listAge }, controls: c })), tests, { method }),
+    rate: cl(done.map((r) => ({ x: hit(r.outcome), id: id(r), block: block(r), find: r.symbol }))), matchedRate: matched.length ? average(matched.map(({ r }) => hit(r.outcome))) : null, controlRate: matched.length ? average(matched.map(({ c }) => average(c.map((k) => hit(k.outcome))))) : null,
+    lift: cl(pairs), withoutBest: { symbol: without('find'), session: without('session'), control: without('control') },
+    trade: { ...cl(trades.map(({ t, r }) => ({ x: t.r, id: id(r), block: block(r), find: r.symbol }))), profitFactor: losses > 0 ? wins / losses : null, kinder: average(trades.map(({ t }) => t.kinderR)), costed: trades.length > 0 && trades.every(({ t }) => t.costSource), borrow: side === 'long' ? null : { status: rows.length && refused.every((w) => !w) ? 'verified' : 'unverified', verified: refused.filter((w) => !w).length, finds: rows.length, why } },
+  };
+}
+const gateOf = (p, { gate: g, controls: c }) => [p.completed < g.events && 'few-finds', p.days < g.days && 'few-days', p.symbols < g.symbols && 'few-stocks', p.blocks < g.blocks && 'few-separate-periods', !(p.lift.worth >= g.worth) && 'too-much-repeated-evidence', !(p.coverage >= g.coverage) && 'missing-outcomes', !(p.controlCoverage >= c.minCoverage) && 'few-controls', p.match.balance === 'poor' && 'controls-not-alike', p.match.features.some((f) => f.main && f.state === 'matched-away') && 'feature-matched-away'].filter(Boolean);
+
+// asOf: the day the report is made, 'YYYY-MM-DD'. tests: what the screener tests (tests.mjs).
+export function assess(found, side, { track, horizon, tests, asOf = null, method = METHOD }) {
+  checkTests(tests); if (asOf && found.some((r) => r.session > asOf)) throw new Error('a find from after the day of the report');
+  const final = finalLook(method, track, asOf), rows = found.filter((r) => !final.cutoff || r.session <= final.cutoff).map((r) => ({ ...r, listAge: sameSnapshot(r, r.controls || [], method) }));
+  if (new Set(rows.map((r) => r.account)).size > 1) throw new Error('two accounts must never be evaluated together');
+  if (new Set(rows.map((r) => r.rules || null)).size > 1) throw new Error('finds made by different rules must be evaluated apart');
+  if (new Set(rows.map((r) => `${r.symbol}|${r.session}`)).size < rows.length) throw new Error('the same stock is there twice on one day: make candidates first');
+  for (const r of rows) { sameEntry(r.entry, method); if (!Number.isInteger(r.sessionIndex)) throw new Error('a find needs the number of its session'); for (const c of r.controls || []) if (sameEntry(c.entry, method).session !== r.entry.session || c.entry.minute !== r.entry.minute) throw new Error('a control must start at the same minute as its find'); }
+  const on = method.frozenOn, seen = on ? rows.filter((r) => r.session <= on) : rows, fresh = on ? rows.filter((r) => r.session > on) : [], o = { method, span: spanOf(track, horizon), tests, track, horizon }, all = part(rows, side, o);
+  return { side, track, horizon, method: method.version, status: method.status, final, afterCutoff: found.length - rows.length, provenance: rows.length && rows.every((r) => r.rules) ? 'known' : 'unknown', all, development: on ? part(seen, side, o) : all, unseen: part(fresh, side, o) };
+}
+
+const alike = ({ match: m }) => ['good', 'fair'].includes(m.balance) && (m.sameSector == null || m.sameSector === 1), shown = ({ match: m }) => m.features.filter((f) => f.main).every((f) => f.state === 'differs');
+// Weighs one question. It never says Good itself: with nothing missing it says preliminary, and
+// `why` is empty. Not exported, so that only evaluate() below can turn that into Good.
+function weigh(a, q, method) {
+  const { all, unseen, development } = a, m = method.minLift, L = all.lift, short = gateOf(all, method), sure = q != null && q <= method.stats.falseDiscovery, say = (key, why) => ({ key, why: [].concat(why) });
+  if (short.length || L.low == null) return say('insufficient', short.length ? short : 'few-separate-periods');
+  if (L.high < 0 && L.mean <= -m && sure) return say('unfavorable', 'fewer-strong-moves-than-similar-stocks');
+  if (L.high < m) return say('none', 'no-material-advantage-over-similar-stocks');
+  if (!(L.low > 0 && L.mean >= m && sure)) return say('insufficient', 'too-uncertain');
+  if (all.trade.high != null && all.trade.high <= 0) return say('none', 'moves-more-but-the-reference-trade-loses');
+  const missing = [method.status !== 'frozen' && 'method-is-a-draft', !method.frozenOn && 'method-not-frozen', method.status === 'frozen' && !intact(method) && 'method-changed-after-freezing', a.final.state !== 'reached' && a.final.state, method.calibration.status !== 'validated' && 'U-not-validated-at-the-entry-minute', a.provenance !== 'known' && 'unknown-rules', a.side === 'short' && all.trade.borrow?.status !== 'verified' && 'borrow-not-verified', !all.trade.costed && 'costs-not-stated',
+    // each of these must hold for all finds AND for the unseen ones alone: what is missing there must not hide behind the rest
+    ![all, unseen].every((p) => p.trade.n >= method.gate.coverage * p.completed) && 'trades-missing', !shown(all) && 'feature-difference-not-shown', !shown(unseen) && 'feature-difference-not-shown-on-unseen-days', !alike(all) && 'control-balance-not-shown', !alike(unseen) && 'control-balance-not-shown-on-unseen-days', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && unseen.lift.mean >= m) && 'not-confirmed-on-unseen-days', !(development.trade.mean > 0) && 'reference-trade-not-positive', !(unseen.trade.low > 0) && 'reference-trade-not-confirmed-on-unseen-days',
+    !(all.withoutBest.symbol > 0 && all.withoutBest.session > 0 && all.withoutBest.control > 0) && 'owed-to-one-stock-day-or-control'].filter(Boolean);
+  return say('preliminary', missing);
+}
+// For looking at one question by hand. a: assess(...); q: its false-discovery rate. It can never be
+// Good, whatever it is given: one question on its own cannot show how many were asked.
+export function decide(a, q, { method = METHOD } = {}) { const k = weigh(a, q, method); return k.key === 'preliminary' ? { key: k.key, why: [...k.why, 'outside-a-full-report'] } : k; }
+
+// the short table says what the check above found, not what the trades say about themselves
+const withBorrow = (borrow, r) => ({ ...r, firstTouch: { ...r.firstTouch, short: { ...r.firstTouch.short, borrow, label: borrow.status === 'verified' ? null : PRICE_ONLY } } });
+
+// groups: [{ screener, rules, track, horizon, rows }] → one answer per group and direction, and one
+// per screener and track read from the holding time chosen in advance, never from the best one.
+// This is the ONLY place that can say Good: it checks the plan, assesses every question and makes the
+// correction itself, from the finds. Nothing about how many were asked is taken from the caller.
+// The whole plan must be there (plan.mjs), even when empty: leaving some out would hide how many
+// questions were asked and make luck look like proof. Each track is corrected on its own.
+// It takes finds and nothing else. The method is the one in the repository (trusted.mjs), what each
+// screener tests is in the plan, and the day of the report is today: none can be handed in.
+export function evaluate(groups, ...more) {
+  if (more.length) throw new Error('evaluate takes only the finds: its method, plan and date are its own');
+  const method = trustedMethod(), asOf = clock(Date.now() / 1000).day;
+  const own = (g) => `${g.screener}|${g.rules || null}|${g.track}`;
+  checkPlan(groups, method);
+  if (new Set(groups.flatMap((g) => g.rows.map((r) => r.account))).size > 1) throw new Error('two accounts must never be evaluated together');
+  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: testsOf(planOf(method, g.track).find((p) => p.screener === g.screener)) }) }))), qs = asked.map(() => null), of = {};
+  for (const track of new Set(groups.map((g) => g.track))) { const at = asked.flatMap((x, i) => (x.g.track === track ? [i] : [])); of[track] = at.length; falseDiscovery(at.map((i) => asked[i].a.all.lift.p)).forEach((q, k) => { qs[at[k]] = q; }); }
+  const judge = (a, q) => { const k = weigh(a, q, method); return k.key === 'preliminary' && !k.why.length ? { key: 'good', why: ['confirmed-on-unseen-days'] } : k; };
+  const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], evidence: a, ...judge(a, qs[i]), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));
+  const verdicts = [...Map.groupBy(answers.filter((x) => x.horizon === method.tracks[x.track].primary), own).values()].map(([l, s]) => {
+    const has = (k) => [l, s].filter((x) => x.key === k).map((x) => x.side), good = has('good'), pre = has('preliminary');
+    const key = good.length ? `good-${good.length === 2 ? 'both' : good[0]}` : pre.length ? `preliminary-${pre.length === 2 ? 'both' : pre[0]}` : l.key === s.key ? l.key : has('insufficient').length ? 'insufficient' : 'none';
+    return { screener: l.screener, rules: l.rules, track: l.track, horizon: l.horizon, key, long: l.key, short: s.key, why: { long: l.why, short: s.why } };
+  });
+  return { method: method.version, status: method.status, asOf, seal: method.seal || null, calibration: method.calibration.status, questions: asked.length, questionsByTrack: of, answers, verdicts, reports: groups.map((g) => withBorrow(answers.find((x) => x.screener === g.screener && x.rules === (g.rules || null) && x.track === g.track && x.horizon === g.horizon && x.side === 'short').evidence.all.trade.borrow, { screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, ...describe(g.rows.filter((r) => !method.finalCutoff || r.session <= method.finalCutoff), method.controls) })) };
+}
