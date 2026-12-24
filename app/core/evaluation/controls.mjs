@@ -15,10 +15,12 @@ import { isSession, nextSession } from './time.mjs';
 
 const KNOWN = [...Object.keys(METHOD.controls.calipers), 'sector'];
 
-// How many sessions old a list is: 1 = taken after the previous session.
+// How many sessions old a list is: 1 = taken after the session just before. The list must itself be
+// dated on a session: one dated on a Sunday does not say which market day it shows.
 export function ageOf(asOf, session, most = 60) {
   if (!asOf || !(asOf < session)) throw new Error('controls must come from a list dated before the session');
-  let n = 0, d = asOf; while (d < session && n <= most) { d = nextSession(d); n++; } if (!isSession(session)) throw new Error(`${session} is not a session`); return n;
+  if (!isSession(session)) throw new Error(`${session} is not a session`); if (!isSession(asOf)) throw new Error(`the market list is dated ${asOf}, which is not a session`);
+  let n = 0, d = asOf; while (d < session && n <= most) { d = nextSession(d); n++; } return n;
 }
 // Used where the pairs are compared too: a find and its controls must name the same list.
 export function sameSnapshot(find, controls, { controls: c } = METHOD) {
@@ -84,8 +86,8 @@ export function matchReport(pairs, tests, { method = METHOD } = {}) {
     const of = (o) => o.features?.[f.key], beats = some.map((p) => { const x = of(p.event), ys = p.controls.map(of).filter(Number.isFinite); return Number.isFinite(x) && ys.length ? avg(ys.map((y) => (x > y ? 1 : x === y ? 0.5 : 0))) : null; }).filter((x) => x != null), known = beats.length / (some.length || 1), above = avg(beats);
     return { key: f.key, name: f.name, main: !!f.main, known, above, state: above == null || known < minCoverage ? 'unknown' : Math.abs(above - 0.5) >= contrast ? 'differs' : 'matched-away' };
   };
-  const measures = Object.fromEntries(Object.keys(calipers).map((k) => [k, { ...gap(k), matched: !drop.includes(k) }])), gaps = Object.values(measures).filter((x) => x.matched && x.gap != null).map((x) => Math.abs(x.gap)), worst = gaps.length ? Math.max(...gaps) : null;
+  const measures = Object.fromEntries(Object.keys(calipers).map((k) => [k, { ...gap(k), matched: !drop.includes(k) }])), gaps = Object.values(measures).filter((x) => x.matched && x.gap != null).map((x) => Math.abs(x.gap)), told = method.controls.required.filter((k) => !drop.includes(k)).every((k) => measures[k].known >= minCoverage), worst = gaps.length ? Math.max(...gaps) : null;
   return { events: pairs.length, perEvent: counts, matched: some.length, averagePerEvent: some.length ? total / some.length : null, controlStocks: used.size, mostUsed: total ? Math.max(...uses) / total : null, worthControls: total ? total ** 2 / uses.reduce((a, b) => a + b * b, 0) : 0,
     listAge: { oldest: ages.length ? Math.max(...ages) : null, allowed: maxAge }, measures, sameSector: sameSector && !drop.includes('sector') && some.length ? sector.filter((p) => p.controls.every((c) => c.measures?.sector === p.event.sector)).length / some.length : null,
-    worst, balance: worst == null ? 'unknown' : worst <= balance.good ? 'good' : worst <= balance.worst ? 'fair' : 'poor', features: features.map(feature) };
+    worst, balance: worst == null ? 'unknown' : worst > balance.worst ? 'poor' : !told ? 'unknown' : worst <= balance.good ? 'good' : 'fair', features: features.map(feature) };
 }

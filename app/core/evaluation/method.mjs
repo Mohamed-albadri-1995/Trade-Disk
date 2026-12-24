@@ -3,12 +3,16 @@
 // always be read as it was made. Swing and Intraday are two separate tracks.
 //
 // This module is separate from core/research.mjs (the Research page), which stays as it is.
+import { TESTS } from './tests.mjs';
+
 const deepFreeze = (o) => { Object.values(o).forEach((v) => v && typeof v === 'object' && deepFreeze(v)); return Object.freeze(o); };
 export const METHOD = deepFreeze({
-  version: 'evaluation-1-draft-3',
+  version: 'evaluation-1-draft-4',
   status: 'draft',                          // 'draft' or 'frozen'. While it is a draft, no answer can be Good
   frozenOn: null,                           // 'YYYY-MM-DD': only finds after this day count as unseen
   finalCutoff: null,                        // the last day that counts, fixed when freezing (freeze.mjs)
+  // every question of a report, fixed in advance (plan.mjs). rules: null = any version; freezing needs one each
+  plan: { swing: Object.keys(TESTS).map((screener) => ({ screener, rules: null })), intraday: Object.keys(TESTS).map((screener) => ({ screener, rules: null })) },
   // U and the movement bands have not been checked on real prices from the entry minute. The check
   // in tools/evaluation-calibration.mjs bought at the day's open, so it is exploratory only.
   calibration: { status: 'exploratory', entry: 'daily open, not 09:35' },     // 'validated' is needed for Good

@@ -7,13 +7,14 @@
 // lift = 0: the screeners know nothing. lift > 0: a found stock drifts up by that many daily moves.
 import { METHOD } from '../core/evaluation/method.mjs';
 import { matchControls } from '../core/evaluation/controls.mjs';
+import { TESTS } from '../core/evaluation/tests.mjs';
 import { outcome, spread } from '../core/evaluation/movement.mjs';
 import { referenceTrade } from '../core/evaluation/trade.mjs';
 import { random } from '../core/evaluation/stats.mjs';
 import { nextSession } from '../core/evaluation/time.mjs';
 
 export const COSTS = { roundTripPct: 0.2, source: 'made up for the test', borrow: { records: [] } };
-const PAST = 200, ENTRY = 575, tests = { features: [{ key: 'relativeVolume', name: 'Volume', main: true }], drop: [] };
+const PAST = 200, ENTRY = 575, NAMES = Object.keys(TESTS);
 export function nullMarket({ seed, stocks = 240, sectors = 6, sessions = 110, screeners = 5, perDay = 7, lift = 0, theme = 0.5, horizons = METHOD.tracks.swing.horizons, costs = COSTS, rules = 'v1' }) {
   const r = random(seed), normal = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()), fat = () => normal() / Math.sqrt((normal() ** 2 + normal() ** 2 + normal() ** 2 + normal() ** 2) / 4);
   const last = Math.max(...horizons), T = PAST + sessions + last + 1, dates = ['2026-12-31']; while (dates.length < T - PAST + 1) dates.push(nextSession(dates.at(-1))); const date = (d) => dates[d - PAST + 1];
@@ -29,7 +30,7 @@ export function nullMarket({ seed, stocks = 240, sectors = 6, sessions = 110, sc
     v = { outcome: outcome({ entry: 100, steps, complete: true, base }), trades: Object.fromEntries(['long', 'short'].map((side) => [side, referenceTrade({ side, entry: 100, steps, U: base.U, costs, at: { symbol: info[i].symbol, session: date(d), minute: ENTRY } })])) }; memo.set(key, v); return v; };
   const surge = (found) => (found ? 10 + 10 * r() : 0.5 + r());
   const groups = []; let matched = 0, asked = 0;
-  chosen.forEach((by, s) => { const rows = by.flatMap((found, k) => { const d = PAST + k, session = date(d), asOf = date(d - 1), snapshot = { id: `list ${asOf}`, asOf, stocks: info.map((x) => ({ ...x, asOf })) }, picked = new Set(found.map((i) => info[i].symbol)); return found.map((i) => { const m = matchControls({ symbol: info[i].symbol, session }, snapshot, { picked, tests }); asked++; if (m.status === 'ok') matched++; return { i, d, k, session, snapshot: m.snapshot, features: { relativeVolume: surge(true) }, c: m.controls.map((c) => ({ ...c, i: +c.symbol.slice(1), features: { relativeVolume: surge(false) } })) }; }); });
-    for (const h of horizons) groups.push({ screener: `screener ${s}`, rules, track: 'swing', horizon: h, tests, rows: rows.map((q) => ({ account: 'a', rules, symbol: info[q.i].symbol, session: q.session, sessionIndex: q.k, entry: { session: q.session, minute: ENTRY }, snapshot: q.snapshot, measures: info[q.i], features: q.features, ...result(q.i, q.d, h, s), controls: q.c.map((c) => ({ symbol: c.symbol, measures: c.measures, features: c.features, snapshot: c.snapshot, entry: { session: q.session, minute: ENTRY }, outcome: result(c.i, q.d, h).outcome })) })) }); });
+  chosen.forEach((by, s) => { const tests = TESTS[NAMES[s]], has = (v) => Object.fromEntries(tests.features.map((f) => [f.key, v])), rows = by.flatMap((found, k) => { const d = PAST + k, session = date(d), asOf = date(d - 1), snapshot = { id: `list ${asOf}`, asOf, stocks: info.map((x) => ({ ...x, asOf })) }, picked = new Set(found.map((i) => info[i].symbol)); return found.map((i) => { const m = matchControls({ symbol: info[i].symbol, session }, snapshot, { picked, tests }); asked++; if (m.status === 'ok') matched++; return { i, d, k, session, snapshot: m.snapshot, features: has(surge(true)), c: m.controls.map((c) => ({ ...c, i: +c.symbol.slice(1), features: has(surge(false)) })) }; }); });
+    for (const h of horizons) groups.push({ screener: NAMES[s], rules, track: 'swing', horizon: h, rows: rows.map((q) => ({ account: 'a', rules, symbol: info[q.i].symbol, session: q.session, sessionIndex: q.k, entry: { session: q.session, minute: ENTRY }, snapshot: q.snapshot, measures: info[q.i], features: q.features, ...result(q.i, q.d, h, s), controls: q.c.map((c) => ({ symbol: c.symbol, measures: c.measures, features: c.features, snapshot: c.snapshot, entry: { session: q.session, minute: ENTRY }, outcome: result(c.i, q.d, h).outcome })) })) }); });
   return { groups, matched: matched / asked };
 }

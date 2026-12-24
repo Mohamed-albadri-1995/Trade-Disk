@@ -4,10 +4,10 @@ Protection tests and the calculation engine. No screen, no live data and no data
 
 ## 1. In short
 
-**Revision 3, after the owner's second review. Draft: nothing here is frozen or validated on the market.**
+**Revision 4, after the owner's third review. Draft: nothing here is frozen or validated on the market.**
 
-- All 232 tests pass: the 182 from before, unchanged, and 50 new ones. All five screens build.
-- The three corrections and the extra points of the second review are done (section 3). The seven points of the first review still hold.
+- All 236 tests pass: the 182 from before, unchanged, and 54 new ones. All five screens build.
+- The three corrections of the third review are done (section 3). Everything from the first two reviews still holds.
 - The engine is separate, in `app/core/evaluation/`. No page, route or nightly job uses it.
 - **No live screener has been evaluated, and no answer can be Good while the method is a draft.** "Good" is this engine's word for proven.
 - The live database has not been touched and has no tested backup yet. That must happen before phase 2 saves anything.
@@ -30,12 +30,32 @@ Found on the way:
 - Three live tables had no file in the repo. Now recorded in `radar-history.sql`.
 - Signed-in and signed-out roles still hold Postgres's "truncate" (empty a table) right on most tables. The API the app uses has no such command, so I rate it low risk. Removing it is a database change, so it waits for your yes.
 
-## 3. Second review: what changed
+## 3. What the reviews changed
+
+**Third review**
+
+| Weakness you found | Now |
+|---|---|
+| A report with only some screeners got an easier correction | The full list of questions is a fixed plan. It must hold all five built-in screeners, every holding time and both directions: 40 questions for Swing. A report that leaves one out is refused, and so is one with an unplanned extra. A screener without finds goes in empty and still counts |
+| Missing features on the unseen days could hide behind the days before | Every main feature must be measured and different on the unseen days alone too, or there is no Good |
+| A list dated on a Sunday counted as one session old | The list must be dated on a trading day, and that day must be the session just before |
+
+I found and closed five related holes:
+
+- Missing price, volume, volatility or sector facts, and missing trades, could hide in the unseen days in the same way.
+- The plan itself cannot be cut down. It is frozen together with the method, with the rule version of each screener.
+- Good is refused outside a full report.
+- A find made by other rules than its group says is refused.
+- Swing and Intraday are now corrected separately, so running one with or without the other changes nothing.
+
+One limit: while the method is a draft, the engine cannot know that an *older rule version* of a screener was left out. That can only affect a preliminary answer. Once frozen, only the planned version is accepted.
+
+**Second review**
 
 | You asked | Now |
 |---|---|
 | Same market list for a find and its controls | One dated list per comparison. The find's own facts are read from it too, so they cannot come from another day. The comparison checks this again and refuses a mix |
-| Stale controls | The list must be from the session just before (maximum age: 1 session, shown in the report). An older list gives no controls. A single stock with another date in it is left out and counted |
+| Stale controls | The list must be from the session just before, and its age is shown in the report. An older list gives no controls. A single stock with another date in it is left out and counted |
 | Diagnostics on the matched finds only | Balance, reuse and feature difference use only finds with at least 3 valid controls that have a result: the same finds as the performance comparison. A test checks the numbers are equal. Finds with fewer are still counted |
 | Proven borrowing | Section 5 |
 | Defining features | Section 4 |
@@ -79,7 +99,7 @@ A flag that says "verified" is ignored. The final answer checks the records agai
 
 I built made-up markets where the screeners know nothing, and ran the complete process: 5 screeners × 4 holding times × 2 directions = 40 questions per report. They include wild and quiet periods, sector moves, stocks found again and again, overlapping holds and shared controls. In the harder one, each screener's finds also move together.
 
-**260 reports, 10,400 questions, true advantage zero.** Repeated after revision 3 with the same result. False alarms per question at the usual 95% level, which allows 5%:
+**260 reports, 10,400 questions, true advantage zero.** Repeated after revision 4 with the same result. False alarms per question at the usual 95% level, which allows 5%:
 
 | Held | Easier market | Harder market | Harder, if overlap is forgotten | Harder, if every pair counts as proof |
 |---|---:|---:|---:|---:|
@@ -97,7 +117,7 @@ I built made-up markets where the screeners know nothing, and ran the complete p
 - Good is not in this table, because a draft can never say it. With a pretend frozen method, another 120 markets without an advantage gave no Good.
 - **My first version was wrong the other way:** 0 alarms in 4,000 questions. Its ranges were far too wide, so it would have missed real advantages. I replaced the formula. The claimed error is now 1.02 to 1.22 times the real one, so it is still slightly cautious.
 - A stock counts once, whether it was a find or a control, however often it appears. Five controls of one find are one vote.
-- Every holding time must be included, and unanswered questions still count as asked.
+- Every planned screener and holding time must be included, and unanswered questions still count as asked.
 - An answer also needs at least 10 separate time stretches, find stocks and control stocks after uneven use is discounted.
 
 **What it can see.** With about 800 finds over 110 sessions, 5-session holds, harder market:
@@ -113,8 +133,8 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 **Reading the report every day until something turns up** is another way to be fooled. Since revision 3 the engine enforces one final look for Good. A preliminary answer can still be seen early, so it must never be read as proof.
 
 **Other checks**
-- Separate Python code recalculated 128 statistics from their definitions. All match.
-- I broke the engine in 72 ways. The tests caught all of them.
+- Separate Python code recalculated 320 statistics from their definitions. All match.
+- I broke the engine in 89 ways. The tests caught all of them.
 
 ## 7. Does U behave? EXPLORATORY ONLY
 
@@ -142,7 +162,8 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 | `controls.mjs` | Similar stocks from one dated market list, and the matching report |
 | `tests.mjs` | What each built-in screener tests, rule by rule |
 | `borrow.mjs` | Whether a short could really have been borrowed |
-| `freeze.mjs` | Freezing the method with its final cutoff |
+| `plan.mjs` | The complete list of questions every report must contain |
+| `freeze.mjs` | Freezing the method with its plan and final cutoff |
 | `stats.mjs` | Ranges that account for repeats, overlap and many questions |
 | `report.mjs` | The three separate tables |
 | `verdict.mjs` | The answer for each direction, holding time and track |
@@ -184,7 +205,7 @@ It runs once, then only new days are added. No purchase is needed to start.
 | Position size for the borrow check | $10,000 |
 | Found in the last minute of the day | 09:35 next session |
 
-A screener you build yourself will need one extra line saying what it tests before it can be evaluated.
+A screener you build yourself needs one extra line saying what it tests, and must be added to the plan before the method is frozen.
 
 ## 11. What merging would do
 

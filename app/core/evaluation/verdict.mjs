@@ -12,6 +12,7 @@ import { finalLook, intact } from './freeze.mjs';
 import { average } from './movement.mjs';
 import { describe } from './report.mjs';
 import { blockOf, clustered, falseDiscovery, spanOf } from './stats.mjs';
+import { SIDES, checkPlan, plannedQuestions } from './plan.mjs';
 import { TESTS } from './tests.mjs';
 import { sameEntry } from './time.mjs';
 
@@ -55,8 +56,9 @@ export function assess(found, side, { track, horizon, tests, asOf = null, method
   return { side, track, horizon, method: method.version, status: method.status, final, afterCutoff: found.length - rows.length, provenance: rows.length && rows.every((r) => r.rules) ? 'known' : 'unknown', all, development: on ? part(seen, side, o) : all, unseen: part(fresh, side, o) };
 }
 
-// a: assess(...); q: its false-discovery rate among every question asked in this report
-export function decide(a, q, { method = METHOD } = {}) {
+const alike = ({ match: m }) => ['good', 'fair'].includes(m.balance) && (m.sameSector == null || m.sameSector === 1), shown = ({ match: m }) => m.features.filter((f) => f.main).every((f) => f.state === 'differs');
+// a: assess(...); q: its false-discovery rate among every question asked; asked: how many those were
+export function decide(a, q, { method = METHOD, asked = 0 } = {}) {
   const { all, unseen, development } = a, m = method.minLift, L = all.lift, short = gateOf(all, method), sure = q != null && q <= method.stats.falseDiscovery, say = (key, why) => ({ key, why: [].concat(why) });
   if (short.length || L.low == null) return say('insufficient', short.length ? short : 'few-separate-periods');
   if (L.high < 0 && L.mean <= -m && sure) return say('unfavorable', 'fewer-strong-moves-than-similar-stocks');
@@ -64,26 +66,29 @@ export function decide(a, q, { method = METHOD } = {}) {
   if (!(L.low > 0 && L.mean >= m && sure)) return say('insufficient', 'too-uncertain');
   if (all.trade.high != null && all.trade.high <= 0) return say('none', 'moves-more-but-the-reference-trade-loses');
   const missing = [method.status !== 'frozen' && 'method-is-a-draft', !method.frozenOn && 'method-not-frozen', method.status === 'frozen' && !intact(method) && 'method-changed-after-freezing', a.final.state !== 'reached' && a.final.state, method.calibration.status !== 'validated' && 'U-not-validated-at-the-entry-minute', a.provenance !== 'known' && 'unknown-rules', a.side === 'short' && all.trade.borrow?.status !== 'verified' && 'borrow-not-verified', !all.trade.costed && 'costs-not-stated',
-    !(all.trade.n >= method.gate.coverage * all.completed) && 'trades-missing', !all.match.features.filter((f) => f.main).every((f) => f.state === 'differs') && 'feature-difference-not-shown', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && unseen.lift.mean >= m) && 'not-confirmed-on-unseen-days', !(development.trade.mean > 0) && 'reference-trade-not-positive', !(unseen.trade.low > 0) && 'reference-trade-not-confirmed-on-unseen-days',
+    !(asked >= plannedQuestions(method, a.track)) && 'not-every-planned-question-asked',
+    // each of these must hold for all finds AND for the unseen ones alone: what is missing there must not hide behind the rest
+    ![all, unseen].every((p) => p.trade.n >= method.gate.coverage * p.completed) && 'trades-missing', !shown(all) && 'feature-difference-not-shown', !shown(unseen) && 'feature-difference-not-shown-on-unseen-days', !alike(all) && 'control-balance-not-shown', !alike(unseen) && 'control-balance-not-shown-on-unseen-days', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && unseen.lift.mean >= m) && 'not-confirmed-on-unseen-days', !(development.trade.mean > 0) && 'reference-trade-not-positive', !(unseen.trade.low > 0) && 'reference-trade-not-confirmed-on-unseen-days',
     !(all.withoutBest.symbol > 0 && all.withoutBest.session > 0 && all.withoutBest.control > 0) && 'owed-to-one-stock-day-or-control'].filter(Boolean);
   return missing.length ? say('preliminary', missing) : say('good', 'confirmed-on-unseen-days');
 }
 
 // groups: [{ screener, rules, track, horizon, rows, tests? }] → one answer per group and direction, and one
 // per screener and track read from the holding time chosen in advance, never from the best one.
-// Every holding time of a track must be there, even when empty: leaving some out would hide how
-// many questions were asked and make luck look like proof.
+// The whole plan must be there (plan.mjs), even when empty: leaving some out would hide how many
+// questions were asked and make luck look like proof. Each track is corrected on its own.
 // A screener of your own needs `tests`; a built-in one always uses its own entry in tests.mjs.
 export function evaluate(groups, { method = METHOD, asOf = null } = {}) {
   const own = (g) => `${g.screener}|${g.rules || null}|${g.track}`;
-  for (const [k, l] of Map.groupBy(groups, own)) { const have = l.map((g) => g.horizon), all = method.tracks[l[0].track].horizons; if (have.length !== all.length || !all.every((h) => have.includes(h))) throw new Error(`${k}: every holding time must be there once`); }
+  checkPlan(groups, method);
   if (new Set(groups.flatMap((g) => g.rows.map((r) => r.account))).size > 1) throw new Error('two accounts must never be evaluated together');
-  const asked = groups.flatMap((g) => ['long', 'short'].map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: TESTS[g.screener] || g.tests }) }))), qs = falseDiscovery(asked.map((x) => x.a.all.lift.p));
-  const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], evidence: a, ...decide(a, qs[i], { method }), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));
+  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: TESTS[g.screener] || g.tests }) }))), qs = asked.map(() => null), of = {};
+  for (const track of new Set(groups.map((g) => g.track))) { const at = asked.flatMap((x, i) => (x.g.track === track ? [i] : [])); of[track] = at.length; falseDiscovery(at.map((i) => asked[i].a.all.lift.p)).forEach((q, k) => { qs[at[k]] = q; }); }
+  const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], evidence: a, ...decide(a, qs[i], { method, asked: of[g.track] }), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));
   const verdicts = [...Map.groupBy(answers.filter((x) => x.horizon === method.tracks[x.track].primary), own).values()].map(([l, s]) => {
     const has = (k) => [l, s].filter((x) => x.key === k).map((x) => x.side), good = has('good'), pre = has('preliminary');
     const key = good.length ? `good-${good.length === 2 ? 'both' : good[0]}` : pre.length ? `preliminary-${pre.length === 2 ? 'both' : pre[0]}` : l.key === s.key ? l.key : has('insufficient').length ? 'insufficient' : 'none';
     return { screener: l.screener, rules: l.rules, track: l.track, horizon: l.horizon, key, long: l.key, short: s.key, why: { long: l.why, short: s.why } };
   });
-  return { method: method.version, status: method.status, calibration: method.calibration.status, questions: asked.length, answers, verdicts, reports: groups.map((g) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, ...describe(g.rows.filter((r) => !method.finalCutoff || r.session <= method.finalCutoff), method.controls) })) };
+  return { method: method.version, status: method.status, calibration: method.calibration.status, questions: asked.length, questionsByTrack: of, answers, verdicts, reports: groups.map((g) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, ...describe(g.rows.filter((r) => !method.finalCutoff || r.session <= method.finalCutoff), method.controls) })) };
 }
