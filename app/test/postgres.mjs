@@ -24,7 +24,7 @@ export function startPostgres() {
   run('pg_ctl', ['-D', join(dir, 'data'), '-w', '-l', join(dir, 'log'), '-o', `-k ${dir} -c listen_addresses='' -c fsync=off`, 'start'], { stdio: 'ignore' });
   const sql = (text, db = 'postgres') => run('psql', ['-h', dir, '-U', 'postgres', '-d', db, '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { input: text }).trim();
   return {
-    sql,
+    sql, env: (db) => ({ PGHOST: dir, PGUSER: 'postgres', PGDATABASE: db }),
     build(db) { sql(`create database ${db}`); if (db === 'a') sql(SUPABASE, db); else sql(SUPABASE.replace(/^create role.*$/m, ''), db); for (const f of FILES) run('psql', ['-h', dir, '-U', 'postgres', '-d', db, '-X', '-q', '-v', 'ON_ERROR_STOP=1'], { input: `set client_min_messages=warning;\n${execFileSync('cat', [join(SQL, f)])}` }); },
     // run as a signed-in user (or anon when uid is null), exactly as the API does
     as(uid, text, db = 'a') { return sql(`begin; set local role ${uid ? 'authenticated' : 'anon'}; select set_config('request.jwt.claim.sub', '${uid || ''}', true) \\g /dev/null\n${text}; commit;`, db); },

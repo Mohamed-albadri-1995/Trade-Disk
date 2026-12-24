@@ -1,0 +1,30 @@
+# A proven, encrypted backup of the live database (app/tools/backup.mjs). Reads only, and only when
+# started by hand. This repository is public: the file is encrypted and the log shows no records.
+# Afterwards: download the file, then delete the run and the three secrets.
+name: Backup
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: backup
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node app/tools/backup.mjs "$RUNNER_TEMP/trade-disk-backup.7z"
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          BACKUP_DB_PASSWORD: ${{ secrets.BACKUP_DB_PASSWORD }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trade-disk-backup
+          path: ${{ runner.temp }}/trade-disk-backup.7z
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
