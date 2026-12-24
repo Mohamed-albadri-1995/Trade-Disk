@@ -3,6 +3,7 @@
 // size. It is not a probability, a target or proof of anything; the stock's own past
 // percentiles always go beside it. Pure: give it prices, it returns numbers.
 import { METHOD } from './method.mjs';
+import { sameEntry } from './time.mjs';
 
 export const median = (a) => { if (!a.length) return null; const s = Float64Array.from(a).sort(), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 export function quantile(a, q) { if (!a.length) return null; const s = Float64Array.from(a).sort(), x = (s.length - 1) * q, i = Math.floor(x); return s[i] + (x - i) * ((s[i + 1] ?? s[i]) - s[i]); }
@@ -25,18 +26,20 @@ export function baseline(past, { track, before, method = METHOD }) {
 }
 
 // Past windows for Swing. sessions: [{ day, close }], oldest first and with no session missing;
-// entryPrice(day) → the price at the SAME minute as the find's entry on that day, or null.
+// entry = the find's { session, minute }; priceAt(day, minute) → the price at that SAME minute on a
+// past day, or null when there was none. A day's opening price is not a stand-in for it.
 // Prices must be on one split-adjusted scale. A window counts only if it closed before the entry day.
-export function swingWindows(sessions, h, entryDay, entryPrice, { lookback } = METHOD.tracks.swing) {
-  const end = sessions.findIndex((s) => s.day >= entryDay), done = end < 0 ? sessions : sessions.slice(0, end), out = [];
-  for (let i = Math.max(0, done.length - lookback - h); i + h < done.length; i++) { const p = entryPrice(done[i].day), c = done[i + h].close; if (p > 0 && c > 0) out.push({ start: done[i].day, end: done[i + h].day, r: Math.log(c / p) }); }
+export function swingWindows(sessions, h, entry, priceAt, { lookback } = METHOD.tracks.swing) {
+  const { session, minute } = sameEntry(entry), end = sessions.findIndex((s) => s.day >= session), done = end < 0 ? sessions : sessions.slice(0, end), out = [];
+  for (let i = Math.max(0, done.length - lookback - h); i + h < done.length; i++) { const p = priceAt(done[i].day, minute), c = done[i + h].close; if (p > 0 && c > 0) out.push({ start: done[i].day, end: done[i + h].day, r: Math.log(c / p) }); }
   return out;
 }
 // Past windows for Intraday. days: [{ day, bars, close }] before the find (close = closing minute);
-// minute = the find's entry minute. Begins at the first trade within `bucket` minutes of it.
-export function intradayWindows(days, h, minute, minuteOf, { bucket } = METHOD.tracks.intraday) {
-  const out = [];
+// entry = the find's { session, minute }. Begins at the first trade within `bucket` minutes of it.
+export function intradayWindows(days, h, entry, minuteOf, { bucket } = METHOD.tracks.intraday) {
+  const { session, minute } = sameEntry(entry), out = [];
   for (const d of days) {
+    if (!(d.day < session)) continue;
     const end = h === 'close' ? d.close : minute + h; if (end > d.close) continue;
     const i = d.bars.findIndex((b) => { const m = minuteOf(b.t); return m >= minute && m <= minute + bucket && b.v > 0; }); if (i < 0) continue;
     const stop = h === 'close' ? d.close : minuteOf(d.bars[i].t) + h; if (stop > d.close) continue;
@@ -51,14 +54,14 @@ export const rank = (past, r) => (past.length ? (past.filter((x) => x < r).lengt
 // What happened after the entry. steps: the path from the entry on, oldest first:
 //   [{ o, h, l, c, at }]  one-minute bars, then daily bars for later sessions; at = time or count.
 // complete = false → unfinished or with holes, and never a zero return.
+// Two different facts, kept apart: `closing` is where the price ENDED; `excursion` is how far it
+// went at any moment on the way, up and down. A stock can touch both levels and end in the middle.
 export function outcome({ entry, steps, complete, missing = null, base, bands = METHOD.bands }) {
   if (!complete || !steps?.length || !(entry > 0)) return { status: missing || (steps?.length ? 'horizon-incomplete' : 'no-prices') };
-  const end = steps.at(-1).c, r = Math.log(end / entry), hi = Math.max(...steps.map((s) => s.h)), lo = Math.min(...steps.map((s) => s.l)), U = base?.U ?? null;
-  const out = { status: 'ok', entry, end, ret: end / entry - 1, log: r, longMfe: hi / entry - 1, longMae: lo / entry - 1, shortMfe: (entry - lo) / entry, shortMae: (entry - hi) / entry };
-  if (!(U > 0)) return { ...out, status: base?.status || 'baseline-insufficient' };
-  const first = (test) => { const s = steps.find(test); return s ? s.at : null; }, up = entry * Math.exp(bands.strong * U), down = entry * Math.exp(-bands.strong * U), z = r / U;
-  return { ...out, U, z, percentile: rank(base.returns, r), sizePercentile: rank(base.returns.map(Math.abs), Math.abs(r)),
-    band: z >= bands.strong ? 'up' : z <= -bands.strong ? 'down' : 'inside', exceptional: z >= bands.exceptional ? 'up' : z <= -bands.exceptional ? 'down' : null, meaningful: Math.abs(z) >= bands.meaningful,
-    touchedUp: first((s) => s.h >= up), touchedDown: first((s) => s.l <= down) };
+  const end = steps.at(-1).c, r = Math.log(end / entry), hi = Math.max(...steps.map((s) => s.h)), lo = Math.min(...steps.map((s) => s.l)), U = base?.U ?? null, size = (x) => (U > 0 ? Math.log(x) / U : null);
+  const first = (test) => { const s = steps.find(test); return s ? s.at : null; }, up = entry * Math.exp(bands.strong * U), down = entry * Math.exp(-bands.strong * U), z = r / U, known = U > 0;
+  return { status: known ? 'ok' : base?.status || 'baseline-insufficient', entry, U,
+    closing: { price: end, ret: end / entry - 1, log: r, ...(known ? { z, percentile: rank(base.returns, r), sizePercentile: rank(base.returns.map(Math.abs), Math.abs(r)), band: z >= bands.strong ? 'up' : z <= -bands.strong ? 'down' : 'inside', exceptional: z >= bands.exceptional ? 'up' : z <= -bands.exceptional ? 'down' : null, meaningful: Math.abs(z) >= bands.meaningful } : {}) },
+    excursion: { longMfe: hi / entry - 1, longMae: lo / entry - 1, shortMfe: (entry - lo) / entry, shortMae: (entry - hi) / entry, highU: size(hi / entry), lowU: size(lo / entry), ...(known ? { reachedUp: first((s) => s.h >= up), reachedDown: first((s) => s.l <= down) } : {}) } };
 }
 export const average = mean;

@@ -121,7 +121,7 @@ The spec holds back the last 30% of days. Here that is about 13 days, and their 
 ## 11. Owner's decisions, 23 December 2026
 
 1. Swing first; Intraday stays a separate track with its full history requirement. No data is bought before needs and costs are confirmed. The Polygon plan is free.
-2. Found before the open: 09:35. Found during the market: the next one-minute bar. The same for the stock's past and for the controls.
+2. Found before the open or before 09:35: 09:35 (tightened 24 December 2026). Found later in the market: the next one-minute bar. The same for the stock's past and for the controls.
 3. At least 5 percentage points over matched controls, and never enough alone. The 100 / 30 / 30 gate allows a preliminary report only.
 4. Controls come from a list as it was that day. Unknown rules stay labelled unknown. Accounts are never mixed.
 5. Backup and restore are proven before any database change.

@@ -1,6 +1,6 @@
 // Screener Evaluation — when could this find first have been acted on?
-//   found before 09:35, or on a day the market is shut   → 09:35 of that (or the next) session
-//   found during market hours                            → the next one-minute bar after the find
+//   found before the open, or on a day the market is shut → 09:35 of that (or the next) session
+//   found during market hours                            → the next one-minute bar, never before 09:35
 //   found after the close, or with no bar left           → 09:35 of the next session
 // The same minute is then used for the stock's own past and for its controls.
 // All clock times are New York; the arithmetic is safe across the summer and winter clock change.
@@ -26,7 +26,7 @@ export function entryFor(discovered, { entry } = METHOD) {
   const at = (session, minute, rule) => ({ session, minute, earliest: secondsAt(session, minute), rule });
   const phase = !open ? 'closed' : c.min < 570 ? 'premarket' : c.min < close ? 'regular' : 'afterhours';
   if (phase === 'premarket') return { phase, ...at(c.day, entry.openMinute, 'open-0935') };
-  if (phase === 'regular' && c.min + 1 < close) return { phase, ...at(c.day, c.min + 1, 'next-minute') };   // the bar in progress has already begun
+  if (phase === 'regular' && c.min + 1 < close) return c.min + 1 <= entry.openMinute ? { phase, ...at(c.day, entry.openMinute, 'open-0935') } : { phase, ...at(c.day, c.min + 1, 'next-minute') };   // the bar in progress has already begun
   return { phase, ...at(nextSession(c.day), entry.openMinute, 'next-session-0935') };
 }
 
@@ -36,6 +36,9 @@ export function entryBar(bars, e) {
   const end = secondsAt(e.session, closeMinute(e.session)), i = bars.findIndex((b) => b.t >= e.earliest && b.t < end && b.o > 0 && b.v > 0);
   return i < 0 ? null : { i, bar: bars[i], late: Math.round((bars[i].t - e.earliest) / 60) };
 }
+
+// The stock's past and its controls must start at the find's own minute, and never before 09:35.
+export function sameEntry(e, { entry } = METHOD) { if (!e || !Number.isInteger(e.minute) || e.minute < entry.openMinute) throw new Error('no evaluation entry before 09:35 New York'); return e; }
 
 // Repeated sightings → one candidate: same account, screener, rules, stock and entry session.
 // The first sighting decides the time; how often it came back is kept.
