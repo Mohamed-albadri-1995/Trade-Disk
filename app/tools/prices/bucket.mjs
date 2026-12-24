@@ -1,6 +1,7 @@
 // Price research — a second copy of the private folder in a private bucket.
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> save             copies what is new
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> watch 115        saves every 20 minutes, for 115 minutes
+//   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> contest          eight writers at once, five times: one may win
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <folder> check            counts, sizes and checksums of all files
 //   KEEPER_FILE=… node tools/prices/bucket.mjs <empty folder> restore    brings everything back, checked
 // The local folder is only read when saving. Nothing is ever deleted from the bucket, and a price file
@@ -16,7 +17,7 @@ import { openStore } from './store.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 // these change while collecting; everything else is written once
-const CHANGES = new Set(['want.json.gz', 'state.json.gz', 'matched.json.gz', 'proceeds.json.gz', 'report.json.gz']), MANIFEST = 'manifest.json.gz';
+const CHANGES = new Set(['want.json.gz', 'state.json.gz', 'matched.json.gz', 'proceeds.json.gz', 'report.json.gz']), MANIFEST = 'manifest.json.gz', PROBE = 'probe.json.gz';        // the probe holds no prices
 
 export function readAccess(path) {
   if (!path) throw new Error('KEEPER_FILE must name the file with the addresses and the signing key'); if (statSync(path).mode & 0o077) throw new Error('the keeper file must be readable by its owner only (chmod 600)');
@@ -39,7 +40,7 @@ export function openBucket({ saver, reader, key }, { fetch = globalThis.fetch, n
     refused: async () => JSON.parse(await ask('reader', 'GET', '/refused')),
     sum: async (n) => { const b = await ask('reader', 'GET', `/sum/${at(n)}`); return b && JSON.parse(b); },
     // a changing file names the version it replaces
-    async put(n, body) { const was = CHANGES.has(n) || n === MANIFEST ? (await this.sum(n))?.sha256 || '' : '', r = JSON.parse(await ask('saver', 'PUT', `/file/${at(n)}`, body, was)); if (r.bytes !== body.length || r.sha256 !== sha(body)) throw new Error(`${n} did not arrive whole`); },
+    async put(n, body, version = null) { const was = version ?? (CHANGES.has(n) || n === MANIFEST || n === PROBE ? (await this.sum(n))?.sha256 || '' : ''), r = JSON.parse(await ask('saver', 'PUT', `/file/${at(n)}`, body, was)); if (r.bytes !== body.length || r.sha256 !== sha(body)) throw new Error(`${n} did not arrive whole`); },
     async list() { const out = new Map(); for (let after = '', more = true; more;) { const r = JSON.parse(await ask('reader', 'GET', `/list${after ? `?after=${encodeURIComponent(after)}` : ''}`)); for (const [n, size] of r.files) out.set(n, size); more = r.more; if (more && !r.files.length) throw new Error('the list does not end'); after = r.files.at(-1)?.[0]; } return out; },
   };
 }
@@ -58,7 +59,7 @@ export async function save(folder, bucket) {
 }
 async function goThrough(bucket, one) {
   const known = await manifestOf(bucket), there = await bucket.list(), names = Object.keys(known), bad = []; if (!names.length) throw new Error('there is nothing saved');
-  for (const n of there.keys()) if (n !== MANIFEST && !known[n]) bad.push(`${n}: not in the list`);
+  for (const n of there.keys()) if (n !== MANIFEST && n !== PROBE && !known[n]) bad.push(`${n}: not in the list`);
   await each(names, async (n) => { if (there.get(n) !== known[n][0] || !(await one(n, known[n]))) bad.push(`${n}: missing or changed`); });
   return { files: names.length, bytes: names.reduce((a, n) => a + known[n][0], 0), bad };
 }
@@ -74,6 +75,16 @@ export async function restore(folder, bucket) {
   return goThrough(bucket, async (n, [bytes, hash]) => { const p = resolve(root, n), b = await bucket.get(n); if (!p.startsWith(`${root}/`)) throw new Error('a name may not leave the folder'); if (!b || b.length !== bytes || sha(b) !== hash) return false; mkdirSync(dirname(p), { recursive: true, mode: 0o700 }); writeFileSync(`${p}.part`, b, { mode: 0o600 }); renameSync(`${p}.part`, p); return true; });
 }
 
+// Does the real bucket let only one of several writers win? `writers` requests at the same moment, each
+// naming the same version and carrying different content; what is saved must be the one winner's.
+export async function contest(bucket, { writers = 8, turns = 5 } = {}) {
+  const out = []; for (let t = 0; t < turns; t++) {
+    const was = (await bucket.sum(PROBE))?.sha256 || '', files = Array.from({ length: writers }, () => gzipSync(randomBytes(32))), said = await Promise.all(files.map((b) => bucket.put(PROBE, b, was).then(() => 'won', (e) => (/409: (another request|the saved version)/.test(e.message) ? 'refused' : e.message))));
+    const won = files.filter((_, i) => said[i] === 'won'), last = (await bucket.sum(PROBE)).sha256; out.push({ won: won.length, refused: said.filter((x) => x === 'refused').length, savedIsWinner: won.length === 1 && sha(won[0]) === last });
+  }
+  return { turns: out, ok: out.every((x) => x.won === 1 && x.refused === writers - 1 && x.savedIsWinner) };
+}
+
 // The schedule: a save at the start, then every 20 minutes, and one more at the end. A save that fails
 // is told and tried again at the next turn; it never stops the collector, which is another program.
 export const EVERY = 20;
@@ -87,6 +98,6 @@ export async function watch(folder, bucket, minutes, { now = Date.now, sleep = n
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  process.umask(0o077); const [folder, what, minutes] = process.argv.slice(2), act = { save, check, restore, watch }[what]; if (!act) throw new Error('save, watch, check or restore?');
-  const r = await act(folder, openBucket(readAccess(process.env.KEEPER_FILE)), ...(what === 'watch' ? [Number(minutes) || 60] : [])); console.log(JSON.stringify(r)); if (r.bad?.length || r.differs?.length || r.failed) process.exitCode = 1;
+  process.umask(0o077); const [folder, what, minutes] = process.argv.slice(2), act = { save, check, restore, watch, contest: (_, b) => contest(b) }[what]; if (!act) throw new Error('save, watch, check, restore or contest?');
+  const r = await act(folder, openBucket(readAccess(process.env.KEEPER_FILE)), ...(what === 'watch' ? [Number(minutes) || 60] : [])); console.log(JSON.stringify(r)); if (r.bad?.length || r.differs?.length || r.failed || r.ok === false) process.exitCode = 1;
 }

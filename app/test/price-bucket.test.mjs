@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { check, openBucket, readAccess, restore, save, watch } from '../tools/prices/bucket.mjs';
+import { check, contest, openBucket, readAccess, restore, save, watch } from '../tools/prices/bucket.mjs';
 import { keeper } from '../tools/prices/keeper.mjs';
 import { round } from '../tools/prices/round.mjs';
 import { openStore } from '../tools/prices/store.mjs';
 
+// how a bucket keeps files: each with a tag; a write names the tag it replaces, and looks and writes in one step
+const shelf = (m) => ({ get: async (k) => (m.has(k) ? { bytes: m.get(k), tag: createHash('md5').update(m.get(k)).digest('hex') } : null), put: async (k, b, tag) => { const now = m.has(k) ? createHash('md5').update(m.get(k)).digest('hex') : null; if (now !== tag) return false; m.set(k, Buffer.from(b)); return true; } });
 const top = mkdtempSync(join(tmpdir(), 'bucket-')), pair = generateKeyPairSync('ed25519'), KEY = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), PUBLIC = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'); after(() => rmSync(top, { recursive: true }));
 // the two real services in front of a pretend bucket that pages its list two at a time
 function fake(key = KEY) {
-  const m = new Map(), seen = [], s3 = { get: async (k) => m.get(k) || null, put: async (k, b) => { m.set(k, Buffer.from(b)); }, list: async (from = '') => { const l = [...m.keys()].sort().filter((k) => k > from); return { files: l.slice(0, 2).map((k) => [k, m.get(k).length]), more: l.length > 2 }; }, refused: async () => ({ write: 'AccessDenied', delete: 'AccessDenied', there: false }) };
+  const m = new Map(), seen = [], s3 = { ...shelf(m), list: async (from = '') => { const l = [...m.keys()].sort().filter((k) => k > from); return { files: l.slice(0, 2).map((k) => [k, m.get(k).length]), more: l.length > 2 }; }, refused: async () => ({ write: 'AccessDenied', delete: 'AccessDenied', there: false }) };
   const run = Object.fromEntries(['saver', 'reader'].map((role) => [role, keeper({ role, publicKey: PUBLIC, s3: role === 'reader' ? { ...s3, put: () => { throw new Error('read only'); } } : s3 })])), fetch = async (url, o) => { const role = new URL(url).hostname.split('.')[0]; seen.push({ role, url, o }); return run[role](new Request(url, { method: o.method, body: o.body, headers: o.headers })); };
   return { m, seen, run, fetch, bucket: openBucket({ saver: 'https://saver.example', reader: 'https://reader.example', key }, { fetch, sleep: async () => {} }) };
 }
@@ -50,7 +52,7 @@ test('bucket: the schedule saves at the start, every 20 minutes and at the end, 
   assert.deepEqual(at, [0, 20, 40, 60, 70]); assert.match(lines[2], /NOT saved \(1 in a row\): no line/); assert.match(lines[3], /saved 1 new, 6 files in all/); assert.equal(r.failed, 0); assert.equal((await check(d, f.bucket)).notSavedYet, 0);
 });
 test('bucket: a request sent again is harmless, also after a restart and with two services running', async () => {
-  const f = fake(), s3 = { get: async (k) => f.m.get(k) || null, put: async (k, b) => { f.m.set(k, Buffer.from(b)); } }, n = 'state.json.gz'; await f.bucket.put(n, Buffer.from('one')); await f.bucket.put(n, Buffer.from('two')); const [first, second] = f.seen.filter((x) => x.o.method === 'PUT'), send = async (service, x) => (await service(new Request(x.url, { method: 'PUT', body: x.o.body, headers: x.o.headers }))).status;
+  const f = fake(), s3 = shelf(f.m), n = 'state.json.gz'; await f.bucket.put(n, Buffer.from('one')); await f.bucket.put(n, Buffer.from('two')); const [first, second] = f.seen.filter((x) => x.o.method === 'PUT'), send = async (service, x) => (await service(new Request(x.url, { method: 'PUT', body: x.o.body, headers: x.o.headers }))).status;
   const twin = keeper({ role: 'saver', publicKey: PUBLIC, s3, now: () => Date.now() - 1000 }); assert.equal(await send(twin, first), 409, 'the old version may not come back'); assert.equal(await send(twin, second), 200); assert.equal(String(f.m.get(n)), 'two');
   const restarted = keeper({ role: 'saver', publicKey: PUBLIC, s3, now: () => Date.now() + 1000 }); assert.equal(await send(restarted, second), 425); const again = { url: second.url, o: { ...second.o, headers: { ...second.o.headers, 'x-was': '' } } }; assert.equal(await send(twin, again), 401, 'the version is signed too');
   // the workspace signs anew when the service has only just started
@@ -65,4 +67,19 @@ test('round: collector and schedule always start together, and it ends with a la
   let started = false; await assert.rejects(round({ folder: d, bucket: openBucket({ saver: 'https://x.example', reader: 'https://x.example', key: KEY }, { sleep: async () => {}, fetch: async () => { throw new Error('down'); } }), log: () => {}, collecting: async () => { started = true; } }), /said nothing/); assert.equal(started, false, 'without a second copy nothing is collected');
   for (const bad of [{ write: 'ALLOWED', delete: 'AccessDenied', there: true }, { write: 'AccessDenied', delete: 'ALLOWED', there: false }, { write: 'failed', delete: 'failed', there: false }]) await assert.rejects(round({ folder: d, bucket: { ...f.bucket, refused: async () => bad }, log: () => {}, collecting: async () => { started = true; } }), /did not clearly refuse/); assert.equal(started, false);
   const x = filled(), g = fake(); await assert.rejects(round({ folder: x.d, bucket: g.bucket, log: () => {}, collecting: async () => { x.s.write('days/2026-12-23', { k: 1 }); throw new Error('collector broke'); } }), /collector broke/); assert.ok(g.m.has('days/2026-12-23.json.gz'), 'what it had is still saved');
+});
+test('bucket: of several writers at the very same moment only one wins, in one service and across two', async () => {
+  const f = fake(), n = 'state.json.gz', base = shelf(f.m); await f.bucket.put(n, Buffer.from('old')); const was = createHash('sha256').update('old').digest('hex');
+  // a barrier: nobody may write before everybody has read the same old version
+  const meet = (count, inner) => { let here = 0, open; const all = new Promise((r) => { open = r; }); return () => ({ ...inner, get: async (k) => { const x = await inner.get(k); if (here < count) { if (++here === count) open(); await all; } return x; } }); };
+  for (const services of [1, 2]) for (const [kind, from, to] of [['changing', was, null], ['new price file', '', 'days/2026-12-0']]) {
+    f.m.set(n, Buffer.from('old')); const name = to ? `${to}${services}.json.gz` : n, make = meet(2, base)(), run = Array.from({ length: services }, () => keeper({ role: 'saver', publicKey: PUBLIC, s3: make })); let i = 0;
+    const b = openBucket({ saver: 'https://x.example', reader: 'https://x.example', key: KEY }, { sleep: async () => {}, fetch: (u, o) => run[i++ % services](new Request(u, o)) }), said = await Promise.all(['one', 'two'].map((x) => b.put(name, Buffer.from(x), from).then(() => x, (e) => e.message)));
+    const won = said.filter((x) => ['one', 'two'].includes(x)); assert.equal(won.length, 1, `${kind}, ${services}: ${said}`); assert.equal(String(f.m.get(name)), won[0]); assert.match(said.find((x) => x !== won[0]), /409: another request saved this file first/);
+  }
+});
+test('bucket: the contest for the real bucket tells one winner from two', async () => {
+  const f = fake(); assert.equal((await contest(f.bucket)).ok, true); assert.deepEqual((await contest(f.bucket, { turns: 1 })).turns, [{ won: 1, refused: 7, savedIsWinner: true }]); const { d } = filled(); f.m.delete('probe.json.gz'); await save(d, f.bucket); await contest(f.bucket, { turns: 1 }); assert.equal((await check(d, f.bucket, { final: true })).whole, true, 'the probe is no price file');
+  const m = new Map(), careless = { ...shelf(m), put: async (k, b) => { m.set(k, Buffer.from(b)); return true; } }, slow = { ...careless, get: async (k) => { const x = await careless.get(k); await new Promise((r) => setTimeout(r, 5)); return x; } }, run = { saver: keeper({ role: 'saver', publicKey: PUBLIC, s3: slow }), reader: keeper({ role: 'reader', publicKey: PUBLIC, s3: slow }) };
+  const b = openBucket({ saver: 'https://saver.example', reader: 'https://reader.example', key: KEY }, { sleep: async () => {}, fetch: (u, o) => run[new URL(u).hostname.split('.')[0]](new Request(u, o)) }); assert.equal((await contest(b, { turns: 1 })).ok, false, 'a bucket that ignores the condition is found out');
 });
