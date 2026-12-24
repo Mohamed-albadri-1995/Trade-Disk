@@ -10,8 +10,7 @@ const closing = (o) => ({ completed: o.length, strongUp: share(o, (x) => x.closi
 const excursion = (o) => { const E = o.map((x) => x.excursion), m = (k) => ({ average: average(E.map((e) => e[k])), median: median(E.map((e) => e[k])) }), t = (k) => median(E.map((e) => e[k]).filter((x) => x != null));
   return { completed: o.length, reachedUp: share(E, (e) => e.reachedUp != null), reachedDown: share(E, (e) => e.reachedDown != null), reachedBoth: share(E, (e) => e.reachedUp != null && e.reachedDown != null), longMfe: m('longMfe'), longMae: m('longMae'), shortMfe: m('shortMfe'), shortMae: m('shortMae'), timeToUp: t('reachedUp'), timeToDown: t('reachedDown') }; };
 const firstTouch = (t) => ({ trades: t.length, target: share(t, (x) => x.exit === 'target'), stop: share(t, (x) => x.exit === 'stop'), neither: share(t, (x) => x.exit === 'time'), orderUnknown: share(t, (x) => x.ambiguous), timeToTarget: median(t.filter((x) => x.exit === 'target').map((x) => x.at)), timeToStop: median(t.filter((x) => x.exit === 'stop').map((x) => x.at)),
-  costR: average(t.map((x) => x.costR)), costSources: [...new Set(t.map((x) => x.costSource))], borrow: t.some((x) => x.borrow) ? { verified: share(t, (x) => x.borrow?.status === 'verified'), why: tally(t.map((x) => x.borrow?.why).filter(Boolean)) } : null, label: t.find((x) => x.label)?.label || null });
-const tally = (l) => { const m = {}; for (const k of l) m[k] = (m[k] || 0) + 1; return m; };
+  costR: average(t.map((x) => x.costR)), costSources: [...new Set(t.map((x) => x.costSource))] });
 const ok = (o) => o?.status === 'ok';
 
 // controls are described only for finds with enough of them, with those same finds beside them (matchedFinds)

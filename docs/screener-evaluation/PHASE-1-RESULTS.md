@@ -4,10 +4,10 @@ Protection tests and the calculation engine. No screen, no live data and no data
 
 ## 1. In short
 
-**Revision 4, after the owner's third review. Draft: nothing here is frozen or validated on the market.**
+**Revision 5, after the owner's fourth review. Draft: nothing here is frozen or validated on the market.**
 
-- All 236 tests pass: the 182 from before, unchanged, and 54 new ones. All five screens build.
-- The three corrections of the third review are done (section 3). Everything from the first two reviews still holds.
+- All 237 tests pass: the 182 from before, unchanged, and 55 new ones. All five screens build.
+- Both corrections of the fourth review are done (section 3). Everything from the earlier reviews still holds.
 - The engine is separate, in `app/core/evaluation/`. No page, route or nightly job uses it.
 - **No live screener has been evaluated, and no answer can be Good while the method is a draft.** "Good" is this engine's word for proven.
 - The live database has not been touched and has no tested backup yet. That must happen before phase 2 saves anything.
@@ -32,6 +32,15 @@ Found on the way:
 
 ## 3. What the reviews changed
 
+**Fourth review**
+
+| Weakness you found | Now |
+|---|---|
+| One screener judged by hand could get Good, by claiming how many questions were asked | Only the full report, `evaluate()`, can say Good. It checks the plan and counts the questions itself, and accepts no number from outside. The hand tool, `decide()`, can never say Good, whatever it is given |
+| Up to 10% of short trades could be missing, and escape the borrowing check | **Every** find must have a result, a short trade and proven borrowing. One missing among 1,600 blocks a Good short, and the report counts why |
+
+The short rule is strict on purpose: a halted stock, or one that could not be borrowed, is just the one that matters. It means a Good short will be rare. For longs, up to 10% missing results are still allowed, and the report counts them.
+
 **Third review**
 
 | Weakness you found | Now |
@@ -40,11 +49,10 @@ Found on the way:
 | Missing features on the unseen days could hide behind the days before | Every main feature must be measured and different on the unseen days alone too, or there is no Good |
 | A list dated on a Sunday counted as one session old | The list must be dated on a trading day, and that day must be the session just before |
 
-I found and closed five related holes:
+I found and closed four related holes:
 
 - Missing price, volume, volatility or sector facts, and missing trades, could hide in the unseen days in the same way.
 - The plan itself cannot be cut down. It is frozen together with the method, with the rule version of each screener.
-- Good is refused outside a full report.
 - A find made by other rules than its group says is refused.
 - Swing and Intraday are now corrected separately, so running one with or without the other changes nothing.
 
@@ -91,7 +99,7 @@ Each record holds the stock, the day, the time it was looked up, the shares avai
 - there is a record of **that stock**, made **that day**, **before the entry**, with enough shares for a $10,000 position;
 - there is a record for **every later day it was held**, for the fee. The highest fee of the day is charged.
 
-A flag that says "verified" is ignored. The final answer checks the records again by itself, and **one unproven trade is enough to block Good**. Leaving out the difficult trades does not help either.
+A flag that says "verified" is ignored. The final answer checks the records again by itself, and **one unproven find is enough to block Good**. Leaving out the difficult ones does not help: a missing trade or result counts as unproven.
 
 **We have no source for these records today.** Until we do, every short stays a price-only simulation. The later days need a record, but not a number of free shares, because the shares are already borrowed by then. The risk that a lender calls them back is not modelled.
 
@@ -99,7 +107,7 @@ A flag that says "verified" is ignored. The final answer checks the records agai
 
 I built made-up markets where the screeners know nothing, and ran the complete process: 5 screeners × 4 holding times × 2 directions = 40 questions per report. They include wild and quiet periods, sector moves, stocks found again and again, overlapping holds and shared controls. In the harder one, each screener's finds also move together.
 
-**260 reports, 10,400 questions, true advantage zero.** Repeated after revision 4 with the same result. False alarms per question at the usual 95% level, which allows 5%:
+**260 reports, 10,400 questions, true advantage zero.** Repeated after revision 5 with the same result. False alarms per question at the usual 95% level, which allows 5%:
 
 | Held | Easier market | Harder market | Harder, if overlap is forgotten | Harder, if every pair counts as proof |
 |---|---:|---:|---:|---:|
@@ -134,7 +142,7 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 
 **Other checks**
 - Separate Python code recalculated 320 statistics from their definitions. All match.
-- I broke the engine in 89 ways. The tests caught all of them.
+- I broke the engine in 97 ways. The tests caught all of them.
 
 ## 7. Does U behave? EXPLORATORY ONLY
 
