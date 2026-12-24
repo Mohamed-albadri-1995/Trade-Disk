@@ -45,3 +45,4 @@ These fill in what the method leaves open. They may not change after results are
 - All finds come from one two-month market. A promising number is a reason to keep watching, not proof.
 - A stock that changed its ticker has a shorter history here and may have no U.
 - The screeners' own facts (volume, averages, month high) are recalculated from Polygon prices and can differ a little from TradingView's.
+- Some finds are over-the-counter stocks, which are not in the exchange list. They have no controls and count as missing; they are not quietly removed.
