@@ -5,41 +5,55 @@ Phase 2, step 1. The procedure is built and tested on a temporary database. **It
 ## How it works
 
 1. A GitHub workflow is started by hand. It never runs by itself, and only from `main`.
-2. It reads all 29 application tables inside one read-only transaction. All records are from the same moment. The database refuses any change through it.
-3. It restores the copy into a separate temporary database on the same machine.
-4. It compares a fingerprint of every record with the original. If one value differs, it stops and there is no file.
-5. It locks the copy in one encrypted file, opens that file again to check it, and deletes the open copy.
+2. It connects only to a server that proves, with Supabase's certificate, that it is Supabase. Otherwise it stops before signing in.
+3. It checks its own login. If the login can do more than read the application tables, it stops.
+4. It reads all 29 application tables inside one read-only transaction, so all records are from the same moment.
+5. It restores the copy into a separate temporary database on the same machine: Postgres 17, like the live one.
+6. It compares a fingerprint of every record with the original. If one value differs, it stops and there is no file.
+7. It locks the copy in one encrypted file, opens that file again to check it, and deletes the open copy.
 
 The workflow log shows no records, names or counts, because this repository is public.
 
-## What you need
+## The backup login
 
-It uses the database password, not the service-role key. The service-role key reads one page per request, so it cannot give one moment.
+`app/db/supabase/backup-login.sql` makes a login named `trade_backup`, only for this job.
 
-Three secrets in GitHub (Settings → Secrets and variables → Actions), for this one run:
+- It can read the 29 application tables. It cannot write, delete, create anything or manage the database.
+- It cannot read the sign-in accounts. The account ids it needs are in the `profile` table.
+- It may read every account's rows (`bypassrls`). Without that, the access rules would hide them and the backup would be incomplete. It gives no right to any other table.
+- Its password is random and new each time, and expires after two days.
+
+Making and removing this login changes the live database's logins, not its tables or records. It needs the owner's yes.
+
+## Steps, only after the owner's yes
+
+1. In Supabase's SQL editor, run `backup-login.sql`. It shows a password once. Do not save the query's result anywhere else.
+2. In GitHub (Settings → Secrets and variables → Actions), add three secrets:
 
 | Name | Value |
 |---|---|
-| `BACKUP_DB_URL` | Supabase → Connect → Session pooler address. Leave `[YOUR-PASSWORD]` in it |
-| `BACKUP_DB_PASSWORD` | The database password. If you do not know it, reset it in Supabase. No code in this repository uses it |
-| `BACKUP_PASSWORD` | A new long password for the file, 20 characters or more. Make it random. If you lose it, the backup cannot be opened |
+| `BACKUP_DB_URL` | Supabase → Connect → Session pooler address, unchanged. Leave `[YOUR-PASSWORD]` in it. The tool uses only the server and project from it, never the main login |
+| `BACKUP_DB_PASSWORD` | The password from step 1. Never the main database password |
+| `BACKUP_PASSWORD` | Made by a password manager: random, 32 characters or more. Keep it in the password manager, away from the database password. If you lose it, the backup cannot be opened |
 
-Best time: while the market is closed.
-
-## Afterwards
-
-1. Download `trade-disk-backup` from the finished run. GitHub deletes it after one day.
-2. Delete the run and the three secrets.
-3. Reset the database password again.
+3. Start the Backup workflow, best while the market is closed.
+4. Download `trade-disk-backup` from the finished run. GitHub deletes it after one day.
+5. Delete the run and the three secrets, and run `backup-login-remove.sql` in Supabase.
 
 ## Limits
 
-- **Download:** while the file is on GitHub, any signed-in GitHub user can download it. They cannot open it without the password, so the password must be strong.
-- **Sign-in accounts** (email and password logins) stay with Supabase. Only their ids are copied. To rebuild in a new project, the accounts must be created there with the same ids first.
+- **Download:** while the file is on GitHub, any signed-in GitHub user can download it. They cannot open it without the password.
+- **Password:** the tool refuses short, repetitive or reused passwords. It cannot know if a password is really random.
+- **Sign-in accounts** (email and password logins) stay with Supabase. To rebuild in a new project, the accounts must be created there with the same ids first.
 - **Structure:** the tables and access rules come from `app/db/supabase`, not from the backup. Settings of Supabase itself are not included.
-- **Connection:** it is encrypted, but the server's certificate is not checked.
-- **Version:** the live database is Postgres 17. The restore test uses the version on the GitHub machine.
+- **Certificate:** `supabase-ca.crt` is Supabase's public root certificate, from its official download address, valid until April 2031. SHA-256 `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`.
+- **Not tested yet:** the real Supabase server. The tests use a local Postgres 17 whose administrator is no superuser, as in Supabase. If Supabase differs, the tool stops and nothing is copied.
 
 ## Tests
 
-`app/test/database.test.mjs` proves, on a real temporary Postgres: records changed during the copy are not in it; writing is refused; hidden rows, an unknown table, a damaged file or one different value stop it; nothing is overwritten; errors show no records; only the encrypted file is left.
+`app/test/database.test.mjs` proves on a real temporary Postgres 17:
+
+- Records changed during the copy are not in it. One different value, a damaged file, hidden rows or an unknown table stops it.
+- The backup login is refused every kind of write on every table, and the sign-in accounts. The tool refuses 16 kinds of login that can do more.
+- A wrong certificate, a wrong server name, a missing certificate or no encryption stops the connection.
+- Nothing is overwritten, errors show no records, and only the encrypted file is left.

@@ -1,6 +1,7 @@
 # A proven, encrypted backup of the live database (app/tools/backup.mjs). Reads only, and only when
 # started by hand. This repository is public: the file is encrypted and the log shows no records.
-# Afterwards: download the file, then delete the run and the three secrets.
+# Afterwards: download the file, then delete the run and the three secrets,
+# and remove the backup login (app/db/supabase/backup-login-remove.sql).
 name: Backup
 on: workflow_dispatch
 permissions:
@@ -16,6 +17,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Postgres 17, like the live database
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-17
       - run: node app/tools/backup.mjs "$RUNNER_TEMP/trade-disk-backup.7z"
         env:
           BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}

@@ -1,13 +1,13 @@
 // The real access rules, and backup and restore, on a real Postgres (test/postgres.mjs).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { X509Certificate, createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BIN, startPostgres } from './postgres.mjs';
-import { TABLES, connection, fingerprintSql, lock, proveCopy, psql, restoreSql, run, snapshotSql, takeCopy } from '../tools/backup.mjs';
+import { BIN, VERSION, startPostgres } from './postgres.mjs';
+import { TABLES, checkPassword, connection, fingerprintSql, lock, proveCopy, psql, restoreSql, run, snapshotSql, takeCopy } from '../tools/backup.mjs';
 
 // On GitHub Postgres must be there: a skipped access test must not look like a passed one.
 const skip = BIN ? false : process.env.CI ? false : 'Postgres is not installed here', live = JSON.parse(readFileSync(new URL('./fixtures/live-shape.json', import.meta.url)));
@@ -23,9 +23,14 @@ function row(table, owner, n = 1) {
 }
 const denied = (fn) => { try { fn(); } catch (e) { return /permission denied|row-level security/.test(String(e.stderr)); } return false; };
 
+// the live tables belong to an administrator that is no superuser, as in Supabase; that one runs the two login files
+const file = (f) => readFileSync(new URL(`../db/supabase/${f}`, import.meta.url), 'utf8'), asAdmin = (f, p = pg, db = 'a') => p.sql(`set session authorization boss;\n${file(f)}`, db);
+const admin = (p, db = 'a') => { p.sql(`do $$ declare t text; begin if not exists (select from pg_roles where rolname='boss') then create role boss login createrole createdb bypassrls; end if; alter schema public owner to boss; for t in select tablename from pg_tables where schemaname='public' loop execute format('alter table public.%I owner to boss', t); end loop; end $$;`, db); return asAdmin('backup-login.sql', p, db); };
+const login = (db = 'a') => ({ ...pg.env(db), PGUSER: 'trade_backup' });
+
 before(() => { if (skip) return; pg = startPostgres(); pg.build('a'); pg.sql(`insert into auth.users values ('${A}'),('${B}'); insert into public.profile (id, email, role) values ('${A}','a@example.com','member'),('${B}','b@example.com','member');`, 'a');
   for (const t of owned) for (const [o, n] of [[A, 1], [A, 2], [B, 1]]) pg.sql(row(t, o, n), 'a');
-  for (const t of [...shared, 'app_secret']) pg.sql(row(t, A, 1), 'a'); });
+  for (const t of [...shared, 'app_secret']) pg.sql(row(t, A, 1), 'a'); admin(pg); });
 after(() => pg?.stop());
 
 // (contype n: from version 18 Postgres also lists each "not null" here; the columns above compare those)
@@ -63,10 +68,10 @@ test('database: signed out sees nothing; a member cannot change shared settings,
   assert.ok(denied(() => pg.as(A, 'select * from public.app_secret'))); assert.ok(denied(() => pg.as(A, `update public.profile set role='owner' where id='${A}'`)));
 });
 
-const folder = (fn) => async () => { const dir = mkdtempSync(join(tmpdir(), 'td-test-')); try { await fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); } }, PASS = 'correct horse battery staple 42';
+const folder = (fn) => async () => { const dir = mkdtempSync(join(tmpdir(), 'td-test-')); try { await fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); } }, PASS = 'q7Rv-2mXz-9KdLw-4pTsh-8BnYc-3GfJe';
 const accounts = (db) => pg.sql(`insert into auth.users values ('${A}'),('${B}')`, db);
 test('backup: every record comes back exactly, a damaged file is refused, nothing is overwritten', { skip }, folder((dir) => {
-  const to = join(dir, 'copy'), env = pg.env('a');
+  const to = join(dir, 'copy'), env = login();
   pg.sql(`update public.radar_register set card='{"p":0.1,"big":12345678901234567890,"n":1.10,"t":"tab\\t quote '' \\\\ \\n é 📈 $b$ \\\\."}'::jsonb; update public.trade set entry=0.1+0.2, qty=1e-7;`, 'a');
   takeCopy(env, to); assert.throws(() => takeCopy(env, to), /EEXIST/); assert.equal(readdirSync(to).length, Object.keys(TABLES).length + 4);
   pg.build('b'); proveCopy(to, pg.env('b')); const was = pg.sql(fingerprintSql(), 'a'); assert.equal(pg.sql(fingerprintSql(), 'b'), was); assert.equal(was.split('\n').length, 29); assert.match(was, /trade\|3\|/);
@@ -79,26 +84,58 @@ test('backup: one moment only; what others write during the copy is not in it', 
   const to = join(dir, 'copy'), was = pg.sql(fingerprintSql(), 'a'), first = `\\copy public.setup `, other = join(dir, 'other.sql');
   writeFileSync(other, `insert into public.setup (owner_id, id${/name text not null/.test(live.columns.setup) ? ', name' : ''}) select owner_id, 'late'${/name text not null/.test(live.columns.setup) ? ", 'late'" : ''} from public.setup limit 1; update public.trade set entry=99; delete from public.day_note;`);
   const script = snapshotSql(to); assert.equal(script.split(first).length, 2); pg.build('c');
-  takeCopy(pg.env('a'), to, script.replace(first, `\\! psql -X -q -v ON_ERROR_STOP=1 -f '${other}'\n${first}`)); const now = pg.sql(fingerprintSql(), 'a'); for (const t of ['setup', 'trade', 'day_note']) assert.notEqual(now.match(`${t}\\|.*`)[0], was.match(`${t}\\|.*`)[0], `${t} really changed meanwhile`);
+  takeCopy(login(), to, script.replace(first, `\\! psql -U postgres -X -q -v ON_ERROR_STOP=1 -f '${other}'\n${first}`)); const now = pg.sql(fingerprintSql(), 'a'); for (const t of ['setup', 'trade', 'day_note']) assert.notEqual(now.match(`${t}\\|.*`)[0], was.match(`${t}\\|.*`)[0], `${t} really changed meanwhile`);
   assert.equal(readFileSync(join(to, 'fingerprint.txt'), 'utf8').trim(), was); proveCopy(to, pg.env('c')); assert.equal(pg.sql(fingerprintSql(), 'c'), was);
 }));
 test('backup: it cannot change the database, hide rows or miss a table, and errors show no records', { skip }, folder((dir) => {
-  const env = pg.env('a'), was = pg.sql(fingerprintSql(), 'a'), with_ = (n, sql) => () => takeCopy(env, join(dir, n), snapshotSql(join(dir, n)).replace('\ncommit;', `\n${sql};\ncommit;`));
-  for (const [i, sql] of ['delete from public.trade', 'update public.profile set role=role', 'create table public.x (a int)', 'truncate public.trade'].entries()) assert.throws(with_(`w${i}`, sql), /read-only/, sql); assert.equal(pg.sql(fingerprintSql(), 'a'), was);
+  const env = login(), was = pg.sql(fingerprintSql(), 'a'), begin = snapshotSql(dir).split('\n')[0];
+  for (const sql of ['delete from public.trade', 'update public.profile set role=role', 'create table public.x (a int)', 'truncate public.trade']) assert.throws(() => psql(pg.env('a'), `${begin}\n${sql};\ncommit;`), /read-only/, `even an administrator, inside it: ${sql}`); assert.equal(pg.sql(fingerprintSql(), 'a'), was);
   pg.sql('create table public.newcomer (a int)', 'a'); assert.throws(() => takeCopy(env, join(dir, 'n')), /other tables/); pg.sql('drop table public.newcomer', 'a');
-  pg.sql(`create role reader login; grant usage on schema auth to reader; grant select on all tables in schema public to reader; grant select on auth.users to reader`, 'a'); assert.throws(() => takeCopy({ ...env, PGUSER: 'reader' }, join(dir, 'r')), /may not read every record/);
+  pg.sql('alter role trade_backup nobypassrls', 'a'); assert.throws(() => takeCopy(env, join(dir, 'r')), /may not read every record/); pg.sql('alter role trade_backup bypassrls', 'a');
   assert.throws(() => psql(env, `select 'my private note'::uuid`), (e) => /22P02/.test(e.message) && !/private/.test(e.message)); assert.throws(() => psql({ ...env, PGHOST: join(dir, 'none') }, 'select 1'), /could not connect/);
 }));
-test('backup: the address is read as Supabase gives it, and the wrong kind is refused', () => {
-  const want = { PGUSER: 'postgres.ref', PGHOST: 'x.pooler.supabase.com', PGPORT: '5432', PGDATABASE: 'postgres', PGPASSWORD: 'p@:/ s', PGSSLMODE: 'require' }; for (const p of ['[YOUR-PASSWORD]', 'p@:/w']) assert.deepEqual(connection(`postgresql://postgres.ref:${p}@x.pooler.supabase.com:5432/postgres`, 'p@:/ s'), want);
-  assert.throws(() => connection('postgresql://postgres.ref:[YOUR-PASSWORD]@x.pooler.supabase.com:6543/postgres', 'x'), /Session pooler/); for (const [u, p] of [[undefined, 'x'], ['https://x', 'x'], ['postgresql://a:b@c:5432/d', '']]) assert.throws(() => connection(u, p), /set BACKUP_DB_URL/);
+test('backup login: it reads the application tables and can do nothing else, even outside the tool', { skip }, () => {
+  const env = login(), no = (sql) => assert.throws(() => psql(env, `set default_transaction_read_only=off;\n${sql};`), /code 42501|may not read/, sql), was = pg.sql(fingerprintSql(), 'a');
+  assert.equal(psql(env, `begin; set local timezone='UTC';\n${fingerprintSql()};\ncommit;`), pg.sql(`set timezone='UTC'; ${fingerprintSql()}`, 'a'), 'every row of every account');
+  for (const t of Object.keys(TABLES)) { const col = live.columns[t].split(' ')[0]; for (const sql of [`insert into public.${t} default values`, `update public.${t} set ${col}=${col}`, `delete from public.${t}`, `truncate public.${t}`, `drop table public.${t}`, `alter table public.${t} disable row level security`]) no(sql); }
+  for (const sql of ['select * from auth.users', 'select id from auth.users', 'create table public.x (a int)', 'create schema x', 'create role x', 'create database x', 'alter role trade_backup createrole', 'set role boss', 'set role service_role', "copy public.trade to program 'cat'", "select pg_read_file('/etc/passwd')"]) no(sql); assert.equal(pg.sql(fingerprintSql(), 'a'), was);
+  const rights = () => pg.sql("select string_agg(relname || relacl::text, ',' order by relname) from pg_class where relnamespace='public'::regnamespace", 'a'), had = rights(); psql(env, 'set default_transaction_read_only=off; grant select on public.trade to public;'); assert.equal(rights(), had, 'it cannot pass its reading right on (Postgres only warns)');
+});
+test('backup login: the tool refuses any login that can do more', { skip }, folder((dir) => {
+  let n = 0; const more = (env = login()) => assert.throws(() => takeCopy(env, join(dir, `m${n++}`)), /can do more than read/); more(pg.env('a')); more({ ...login(), PGUSER: 'boss' });
+  pg.sql('create schema storage; create table storage.objects (a int); create function public.sly() returns int language sql security definer as $$ select 1 $$; revoke execute on function public.sly() from public; create view public.peek as select 1 as a; revoke all on public.peek from public', 'a');
+  for (const [give, take] of [...['delete', 'truncate'].map((x) => [`grant ${x} on public.trade to trade_backup`, `revoke ${x} on public.trade from trade_backup`]), ['grant update on public.trade to trade_backup', 'revoke update on public.trade from trade_backup'], ['grant update (note) on public.day_note to trade_backup', 'revoke update (note) on public.day_note from trade_backup'], ['grant create on schema public to trade_backup', 'revoke create on schema public from trade_backup'], ['grant create on database a to trade_backup', 'revoke create on database a from trade_backup'], ['alter role trade_backup createrole', 'alter role trade_backup nocreaterole'], ['alter role trade_backup createdb', 'alter role trade_backup nocreatedb'], ['alter role trade_backup replication', 'alter role trade_backup noreplication'], ['grant service_role to trade_backup', 'revoke service_role from trade_backup'],
+    ['grant usage on schema auth to trade_backup; grant select (id) on auth.users to trade_backup', 'revoke usage on schema auth from trade_backup; revoke select (id) on auth.users from trade_backup'], ['grant usage on schema storage to trade_backup; grant select on storage.objects to trade_backup', 'revoke usage on schema storage from trade_backup; revoke select on storage.objects from trade_backup'], ['grant select on public.peek to trade_backup', 'revoke select on public.peek from trade_backup'], ['grant execute on function public.sly() to trade_backup', 'revoke execute on function public.sly() from trade_backup']]) { pg.sql(give, 'a'); more(); pg.sql(take, 'a'); }
+  pg.sql('drop schema storage cascade; drop function public.sly(); drop view public.peek', 'a'); takeCopy(login(), join(dir, 'ok'));
+}));
+test('backup login: made with a new random password each time, and removed without a trace', { skip }, () => {
+  const a = asAdmin('backup-login.sql'), b = asAdmin('backup-login.sql'); assert.match(a, /^[0-9a-f]{64}$/); assert.match(b, /^[0-9a-f]{64}$/); assert.notEqual(a, b); assert.equal(pg.sql("select rolvaliduntil between now() + interval '47 hours' and now() + interval '49 hours' from pg_authid where rolname='trade_backup'", 'a'), 't');
+  assert.deepEqual([...file('backup-login.sql').match(/grant select on (.*) to trade_backup/)[1].matchAll(/public\.(\w+)/g)].map((m) => m[1]), Object.keys(TABLES)); const was = pg.sql(fingerprintSql(), 'a');
+  asAdmin('backup-login-remove.sql'); assert.equal(pg.sql("select count(*) from pg_roles where rolname='trade_backup'", 'a'), '0'); assert.throws(() => psql(login(), 'select 1'), /could not connect/); assert.equal(pg.sql(fingerprintSql(), 'a'), was); admin(pg);
+});
+test('backup: it signs in only to a server that proves who it is', { skip }, folder((dir) => {
+  const p = startPostgres({ tls: true }); try {
+    p.build('a'); const PGPASSWORD = admin(p), real = connection('postgresql://postgres.ref:[YOUR-PASSWORD]@x.pooler.supabase.com:5432/a', PGPASSWORD), env = { ...real, PGUSER: 'trade_backup', PGHOST: 'localhost', PGPORT: p.port, PGSSLROOTCERT: join(p.dir, 'ca.crt') }, stop = (x, why = /could not prove that it is Supabase/) => assert.throws(() => psql({ ...env, ...x }, 'select 1'), why);
+    assert.equal(psql(env, 'select ssl from pg_stat_ssl where pid=pg_backend_pid()'), 't'); takeCopy(env, join(dir, 'copy'));
+    stop({ PGSSLROOTCERT: join(p.dir, 'other.crt') }); stop({ PGSSLROOTCERT: real.PGSSLROOTCERT }); stop({ PGHOST: '127.0.0.1' }); stop({ PGSSLROOTCERT: join(dir, 'missing.crt') }); stop({ PGPASSWORD: 'wrong' }, /check the address and the password/);
+    p.sql('alter system set ssl=off'); p.sql('select pg_reload_conf()'); p.sql('select pg_sleep(0.5)'); assert.equal(p.sql('show ssl'), 'off'); stop({});
+  } finally { p.stop(); }
+}));
+test('backup: tested on the version of the live database, and refused on another', { skip: skip || (VERSION === 17 ? false : process.env.CI ? false : 'Postgres 17 is not installed here') }, folder((dir) => {
+  assert.equal(VERSION, 17); assert.match(pg.sql('show server_version', 'a'), /^17\./); const s = snapshotSql(join(dir, 'x')); assert.ok(s.includes('10000 <> 17 ')); assert.throws(() => takeCopy(login(), join(dir, 'x'), s.replace('10000 <> 17 ', '10000 <> 18 ')), /not Postgres 17/);
+}));
+test('backup: only Supabase’s address and its own login are used, with full certificate checking', () => {
+  const ca = new URL('../db/supabase/supabase-ca.crt', import.meta.url).pathname, want = { PGUSER: 'trade_backup.ref', PGHOST: 'x.pooler.supabase.com', PGPORT: '5432', PGDATABASE: 'postgres', PGPASSWORD: 'p@:/ s', PGSSLMODE: 'verify-full', PGSSLROOTCERT: ca }; for (const p of ['[YOUR-PASSWORD]', 'p@:/w']) assert.deepEqual(connection(`postgresql://postgres.ref:${p}@x.pooler.supabase.com:5432/postgres`, 'p@:/ s'), want); assert.equal(connection('postgresql://postgres.ref@x.pooler.supabase.com:5432/postgres?sslmode=disable', 'x').PGSSLMODE, 'verify-full');
+  const c = new X509Certificate(readFileSync(ca)); assert.equal(c.fingerprint256.replaceAll(':', ''), '807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA'); assert.match(c.subject, /Supabase Root 2021 CA/); assert.ok(c.ca && c.verify(c.publicKey));
+  assert.throws(() => connection('postgresql://postgres.ref:[YOUR-PASSWORD]@x.pooler.supabase.com:6543/postgres', 'x'), /Session pooler/); for (const [u, p] of [[undefined, 'x'], ['https://x', 'x'], ['postgresql://postgres.ref:b@evil.com:5432/postgres', 'x'], ['postgresql://postgres.ref:b@x.pooler.supabase.com.evil.com:5432/postgres', 'x'], ['postgresql://postgres.ref:b@evil.com/x.pooler.supabase.com:5432/postgres', 'x'], ['postgresql://postgres.ref:b@x.pooler.supabase.com:5432/postgres', '']]) assert.throws(() => connection(u, p), /set BACKUP_DB_URL/, u);
+  checkPassword(PASS, 'other'); for (const p of [undefined, '', PASS.slice(0, 31), 'a'.repeat(40), 'abcabcabc'.repeat(5)]) assert.throws(() => checkPassword(p), /random and have 32/); assert.throws(() => checkPassword(PASS, PASS), /must not be the database password/); assert.throws(() => checkPassword(`${PASS}x`, PASS), /must not be/);
 });
 const zip = spawnSync('7z', ['i']).error ? (process.env.CI ? false : '7z is not installed here') : false;
 test('backup: from start to end; only an encrypted file is left, and the log shows no records', { skip: skip || zip }, folder(async (dir) => {
-  const out = join(dir, 'b.7z'), log = [], left = () => readdirSync(tmpdir()).filter((f) => /^td-(backup|check)-/.test(f)).length, before_ = left(), opts = { live: pg.env('a'), say: (x) => log.push(x) };
-  await assert.rejects(run(out, { BACKUP_PASSWORD: 'short' }, opts), /20 characters/); assert.ok(!existsSync(out)); await run(out, { BACKUP_PASSWORD: PASS }, opts); assert.deepEqual([log.length, left()], [3, before_]); assert.doesNotMatch(log.join(), /example|k1|\|/);
+  const out = join(dir, 'b.7z'), log = [], left = () => readdirSync(tmpdir()).filter((f) => /^td-(backup|check)-/.test(f)).length, before_ = left(), opts = { live: login(), say: (x) => log.push(x) };
+  await assert.rejects(run(out, { BACKUP_PASSWORD: 'short' }, opts), /32 characters/); assert.ok(!existsSync(out)); await run(out, { BACKUP_PASSWORD: PASS }, opts); assert.deepEqual([log.length, left()], [3, before_]); assert.doesNotMatch(log.join(), /example|k1|\|/);
   const open = (p) => spawnSync('7z', ['l', `-p${p}`, out], { encoding: 'utf8' }); assert.notEqual(open('wrong').status, 0); assert.doesNotMatch(open('wrong').stdout, /trade\.copy/, 'even the table names are hidden'); assert.match(open(PASS).stdout, /trade\.copy/); assert.ok(!readFileSync(out).includes('a@example.com'));
   const back = join(dir, 'back'); mkdirSync(back); execFileSync('7z', ['x', `-p${PASS}`, `-o${back}`, out], { stdio: 'ignore' }); pg.build('d'); proveCopy(back, pg.env('d')); assert.equal(pg.sql(fingerprintSql(), 'd'), pg.sql(fingerprintSql(), 'a'));
-  await assert.rejects(run(out, { BACKUP_PASSWORD: PASS }, opts), /already exists/); assert.throws(() => lock(back, out, PASS), /already exists/); assert.throws(() => lock(back, join(dir, 'x.7z'), 'short'), /20 characters/);
-  await assert.rejects(run(join(dir, 'c.7z'), { BACKUP_PASSWORD: PASS }, { ...opts, live: { ...pg.env('a'), PGDATABASE: 'nope' } }), /could not connect/); assert.deepEqual([existsSync(join(dir, 'c.7z')), left()], [false, before_], 'a failure leaves nothing behind');
+  await assert.rejects(run(out, { BACKUP_PASSWORD: PASS }, opts), /already exists/); assert.throws(() => lock(back, out, PASS), /already exists/); assert.throws(() => lock(back, join(dir, 'x.7z'), 'short'), /32 characters/);
+  await assert.rejects(run(join(dir, 'c.7z'), { BACKUP_PASSWORD: PASS }, { ...opts, live: { ...login(), PGDATABASE: 'nope' } }), /could not connect/); assert.deepEqual([existsSync(join(dir, 'c.7z')), left()], [false, before_], 'a failure leaves nothing behind');
 }));
