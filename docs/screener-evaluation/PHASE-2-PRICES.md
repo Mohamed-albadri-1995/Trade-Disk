@@ -53,3 +53,14 @@ These fill in what the method leaves open. They may not change after results are
 - **Splits** take effect on their own date. The entry, stop and target are the prices seen on the entry day; a later split converts only the later bars. Premarket volume is in the shares of that day. Matching uses the price as traded on the list day.
 - **Exact and late prices** are counted apart for finds and controls. The finds and controls that traded in the very entry minute are also shown on their own, as a description and not as another question.
 - **Missing** is told per screener and by reason (`not-on-an-exchange`, `no-price-within-5-minutes`, `not-traded-that-day`, `no-price-after-entry`, `stopped-trading`). It never becomes a trade, a loss or a zero. A result speaks only for the finds that have prices, not for the over-the-counter ones.
+
+## The labels of the report, fixed before any result
+
+| Label | When |
+|---|---|
+| Not testable with current coverage | more than 10% of the finds have no result |
+| Insufficient data | the engine says `insufficient` |
+| No demonstrated advantage | the engine says `none` or `unfavorable` |
+| Promising | the engine says `preliminary`; it is not proof |
+
+Beside each label: win rate, average return after costs, expectancy in R, worst trade and drawdown, for finds and controls; confidence range, sample size, missing prices by reason.

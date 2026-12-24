@@ -31,6 +31,19 @@ export function rowsFor(matched, of, market) {
       controls: f.match.controls.map((c) => { const m = of(c.symbol)[k]; return { symbol: c.symbol, late: m.entry?.late ?? null, entry: pick(f.entry, ['session', 'minute']), snapshot, measures: c.measures, features: m.features, outcome: m.horizons[h].outcome, trade: m.horizons[h].trades?.long }; }) }];
   }) }); return groups;
 }
+// The reader's four words for the engine's answer; the engine's own answer always stands beside it.
+// Coverage comes first: with more than a tenth of the finds without a result, the rest may not speak for them.
+export function label({ finds, missing, key }) {
+  if (finds && missing > 1 - METHOD.gate.coverage) return 'Not testable with current coverage';
+  return { preliminary: 'Promising', good: 'Promising', none: 'No demonstrated advantage', unfavorable: 'No demonstrated advantage' }[key] || 'Insufficient data';
+}
+// The reference trades after costs. Drawdown: every day's trades count as one equal bet in R, in the
+// order of their entry days; it is the deepest fall from a high. Overlapping holds make it a rough figure.
+export function money(trades) {
+  const t = trades.filter((x) => ok(x.t)), R = t.map((x) => x.t.r); if (!t.length) return { trades: 0, winRate: null, averageReturn: null, expectancyR: null, worstR: null, drawdownR: null };
+  let sum = 0, top = 0, deep = 0; for (const [, l] of [...Map.groupBy(t, (x) => x.day)].sort((a, b) => (a[0] < b[0] ? -1 : 1))) { sum += mean(l.map((x) => x.t.r)); top = Math.max(top, sum); deep = Math.max(deep, top - sum); }
+  return { trades: t.length, winRate: R.filter((x) => x > 0).length / R.length, averageReturn: mean(t.map((x) => x.t.net)), expectancyR: mean(R), worstR: Math.min(...R), drawdownR: deep };
+}
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 export function summary(groups, evaluated) {
   return groups.map((g) => { const a = evaluated.answers.filter((x) => x.screener === g.screener && x.horizon === g.horizon), at = (s) => a.find((x) => x.side === s), why = {}; for (const r of g.rows) if (!ok(r.outcome)) why[r.outcome.status] = (why[r.outcome.status] || 0) + 1;
@@ -39,6 +52,7 @@ export function summary(groups, evaluated) {
     const band = (o, b) => (o.closing.band === b ? 1 : 0), sharp = g.rows.filter((r) => ok(r.outcome) && r.late === 0).map((r) => ({ r, c: r.controls.filter((c) => ok(c.outcome) && c.late === 0) })).filter((x) => x.c.length >= METHOD.controls.fewest), all = g.rows.flatMap((r) => r.controls), lost = {}; for (const c of all) if (!ok(c.outcome)) lost[c.outcome.status] = (lost[c.outcome.status] || 0) + 1;
     return { screener: g.screener, horizon: g.horizon, exactOnly: { finds: sharp.length, up: mean(sharp.map((x) => band(x.r.outcome, 'up'))), controlUp: mean(sharp.map((x) => mean(x.c.map((c) => band(c.outcome, 'up'))))), down: mean(sharp.map((x) => band(x.r.outcome, 'down'))), controlDown: mean(sharp.map((x) => mean(x.c.map((c) => band(c.outcome, 'down'))))) }, controls: { used: all.length, missing: lost, exactMinute: all.filter((c) => c.late === 0).length, fewMinutesLate: all.filter((c) => c.late > 0).length }, finds: g.rows.length, stocks: new Set(g.rows.map((r) => r.symbol)).size, days: E.days, periods: E.blocks, missing: g.rows.length ? 1 - E.coverage : null, why, exactMinute: g.rows.filter((r) => r.late === 0).length, fewMinutesLate: g.rows.filter((r) => r.late > 0).length, matched: E.match.matched, match: E.match,
       long: at('long') && { key: at('long').key, why: at('long').why, q: at('long').q, up: E.matchedRate, controlUp: E.controlRate, lift: E.lift, tradeR: E.trade }, short: { key: at('short').key, why: at('short').why, down: at('short').evidence.all.matchedRate, controlDown: at('short').evidence.all.controlRate, lift: at('short').evidence.all.lift },
+      label: { long: label({ finds: g.rows.length, missing: 1 - E.coverage, key: at('long').key }), short: label({ finds: g.rows.length, missing: 1 - E.coverage, key: at('short').key }) }, money: { finds: money(g.rows.map((r) => ({ t: r.trades.long, day: r.session }))), controls: money(g.rows.flatMap((r) => r.controls.map((c) => ({ t: c.trade, day: r.session })))) },
       afterCosts: { pairs: pairs.length, finds: mean(pairs.map((x) => x.f.net)), controls: mean(pairs.map((x) => mean(x.c.map((c) => c.net)))), costPct: mean(pairs.map((x) => x.f.costPct)) } }; });
 }
 

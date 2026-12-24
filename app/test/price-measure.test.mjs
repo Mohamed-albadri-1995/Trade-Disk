@@ -73,3 +73,8 @@ test('measure: a missing price is never a loss, and is named and counted apart',
   const m = match(readFinds(['F', 'G', 'V', 'OTCX', 'A'].map(x).join('\n')), market), done = new Map([...shopping(m)].map(([t, k]) => [t, measure(t, k, { store, market, eps: null })])), g = rowsFor(m, (t) => done.get(t), market), q = summary(g, evaluate(g)).find((z) => z.screener === 'volume-surges' && z.horizon === 5);
   assert.deepEqual(q.why, { 'no-price-within-5-minutes': 1, 'stopped-trading': 1, 'not-on-an-exchange': 1 }); near(q.missing, 0.6); assert.equal(q.finds, 5); assert.equal(q.long.tradeR.n, 2, 'only real prices make a trade'); assert.equal(q.exactMinute, 2); assert.equal(q.fewMinutesLate, 1);
 });
+test('measure: the four words, win rate, expectancy and drawdown', async () => {
+  const { label, money } = await import('../tools/prices/results.mjs'), t = (day, r) => ({ day, t: { status: 'ok', r, net: r / 100 } }), l = (key, missing = 0, finds = 200) => label({ finds, missing, key });
+  assert.deepEqual([l('preliminary'), l('none'), l('unfavorable'), l('insufficient'), l('preliminary', 0.11), l('insufficient', null, 0)], ['Promising', 'No demonstrated advantage', 'No demonstrated advantage', 'Insufficient data', 'Not testable with current coverage', 'Insufficient data']);
+  const m = money([t('b', -1), t('a', 1), t('a', 0), t('c', -1), t('d', 1.5), { day: 'd', t: undefined }]); assert.equal(m.trades, 5); near(m.winRate, 0.4); near(m.expectancyR, 0.1); near(m.averageReturn, 0.001); near(m.drawdownR, 2); assert.equal(m.worstR, -1); assert.equal(money([]).winRate, null);
+});
