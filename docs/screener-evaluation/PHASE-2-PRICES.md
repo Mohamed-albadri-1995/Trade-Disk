@@ -78,3 +78,11 @@ A trade in a stock that left the exchange stays in the performance figures:
 A stock with no trade on one day of a hold, but trading later, is `no-trade-on-a-held-day`, not a disappearance. Cash dividends are not included.
 
 Splits: a test buys $10,000 at the price as traded, multiplies or divides the number of shares on the split day, and sells at the price as traded. The calculated profit must be the same, for a 2-for-1 split, a 1-for-10 merge and no split, long and short.
+
+## Keeping the data
+
+`app/tools/prices/bucket.mjs` copies the private folder to a private S3 bucket in its own Railway project, not connected to Trade-Disk.
+
+- Saving only reads the local folder. Nothing is ever deleted from the bucket, and a saved price file is never replaced by a different one.
+- `check` downloads every file and compares number, size and SHA-256 checksum. `restore` works only into an empty folder and checks the same.
+- The bucket has no snapshots or versions, so it must never be the only copy.
