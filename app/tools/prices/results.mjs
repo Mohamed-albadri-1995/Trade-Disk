@@ -1,0 +1,50 @@
+// Price research — measures every find and control and asks the evaluation engine.
+//   node tools/prices/results.mjs <folder> earnings     past earnings of the stocks Growth Pullback needs (SEC, free)
+//   node tools/prices/results.mjs <folder> measure 0/4  one quarter of the stocks, to run four at once
+//   node tools/prices/results.mjs <folder> report       the answer, as <folder>/report.json.gz
+// Refuses to report before everything planned is collected, so nobody can stop at a lucky moment.
+import { pathToFileURL } from 'node:url';
+import { METHOD } from '../../core/evaluation/method.mjs';
+import { clock } from '../../core/evaluation/time.mjs';
+import { evaluate } from '../../core/evaluation/verdict.mjs';
+import { jobs } from './collect.mjs';
+import { fetchEps, grew } from './earnings.mjs';
+import { openMarket } from './market.mjs';
+import { features, openStock, result } from './measure.mjs';
+import { openStore, safe } from './store.mjs';
+
+const H = METHOD.tracks.swing.horizons, ok = (o) => o?.status === 'ok', keyOf = (f) => `${f.entry.session}|${f.entry.minute}|${f.discovered}`;
+export function shopping(matched) {      // stock → every moment it has to be measured at, as find or control
+  const out = new Map(); for (const f of matched) for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol)]) { if (!out.has(t)) out.set(t, new Map()); out.get(t).set(keyOf(f), f); } return out;
+}
+export function measure(t, moments, { store, market, eps }) {
+  const s = openStock(store, market, t), out = {};
+  for (const [k, f] of moments) { const i = market.index.get(f.entry.session), seen = clock(f.discovered); out[k] = { ...result(s, market, f.entry, { dollarVol: market.measures(t, market.sessions[i - 1]).dollarVol }), features: features(s, market, seen, eps ? grew(eps, seen.day) : null) }; }
+  return out;
+}
+const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? null])), KEYS = [...Object.keys(METHOD.controls.calipers), 'sector'];
+// what the engine wants: one row per find and holding time. Holds that cannot have ended yet are left out, by date alone
+export function rowsFor(matched, of, market) {
+  const groups = []; for (const p of METHOD.plan.swing) for (const h of H) groups.push({ screener: p.screener, rules: null, track: 'swing', horizon: h, rows: matched.filter((f) => f.screener === p.screener).flatMap((f) => {
+    const k = keyOf(f), own = of(f.symbol)[k], r = own.horizons[h]; if (!r.due) return []; const snapshot = pick(f.match.snapshot, ['id', 'asOf']);
+    return [{ account: f.account, rules: null, symbol: f.symbol, session: f.entry.session, sessionIndex: market.index.get(f.entry.session), entry: pick(f.entry, ['session', 'minute']), late: own.entry?.late ?? null, snapshot, measures: pick(f.match.background, KEYS), features: own.features, outcome: r.outcome, trades: r.trades || {},
+      controls: f.match.controls.map((c) => { const m = of(c.symbol)[k]; return { symbol: c.symbol, entry: pick(f.entry, ['session', 'minute']), snapshot, measures: c.measures, features: m.features, outcome: m.horizons[h].outcome, trade: m.horizons[h].trades?.long }; }) }];
+  }) }); return groups;
+}
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+export function summary(groups, evaluated) {
+  return groups.map((g) => { const a = evaluated.answers.filter((x) => x.screener === g.screener && x.horizon === g.horizon), at = (s) => a.find((x) => x.side === s), why = {}; for (const r of g.rows) if (!ok(r.outcome)) why[r.outcome.status] = (why[r.outcome.status] || 0) + 1;
+    const pairs = g.rows.map((r) => ({ f: r.trades.long, c: r.controls.map((c) => c.trade).filter(ok) })).filter((x) => ok(x.f) && x.c.length >= METHOD.controls.fewest), E = at('long').evidence.all;
+    return { screener: g.screener, horizon: g.horizon, finds: g.rows.length, stocks: new Set(g.rows.map((r) => r.symbol)).size, days: E.days, periods: E.blocks, missing: g.rows.length ? 1 - E.coverage : null, why, exactMinute: g.rows.filter((r) => r.late === 0).length, fewMinutesLate: g.rows.filter((r) => r.late > 0).length, matched: E.match.matched, match: E.match,
+      long: at('long') && { key: at('long').key, why: at('long').why, q: at('long').q, up: E.matchedRate, controlUp: E.controlRate, lift: E.lift, tradeR: E.trade }, short: { key: at('short').key, why: at('short').why, down: at('short').evidence.all.matchedRate, controlDown: at('short').evidence.all.controlRate, lift: at('short').evidence.all.lift },
+      afterCosts: { pairs: pairs.length, finds: mean(pairs.map((x) => x.f.net)), controls: mean(pairs.map((x) => mean(x.c.map((c) => c.net)))), costPct: mean(pairs.map((x) => x.f.costPct)) } }; });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const [folder, step, part = '0/1'] = process.argv.slice(2), store = openStore(folder), want = store.read('want'), left = jobs(want, store, want.days.at(-1)).length; if (left) throw new Error(`${left} things are not collected yet`);
+  const market = openMarket(store, want.days), matched = store.read('matched'), growth = matched.filter((f) => f.screener === 'growth-pullback'), cik = new Map(store.read(`lists/${want.lists.at(-1)}`).stocks.map((s) => [s[0], s[3]])), need = shopping(growth), cikOf = (t) => market.details(t)?.cik || cik.get(t);
+  if (step === 'earnings') { let n = 0; for (const t of need.keys()) { const c = cikOf(t); if (!c || store.has(`eps/${c}`)) continue; store.write(`eps/${c}`, await fetchEps(c, { agent: 'price-research/1.0' })); n++; await new Promise((r) => setTimeout(r, 300)); } console.log(`${n} companies fetched, ${[...need.keys()].filter((t) => !cikOf(t)).length} without a company number`); }
+  else if (step === 'measure') { const [i, n] = part.split('/').map(Number), all = [...shopping(matched)].filter((_, k) => k % n === i); for (const [t, m] of all) { if (store.has(`measured/${safe(t)}`)) continue; const c = need.has(t) && cikOf(t); store.write(`measured/${safe(t)}`, measure(t, m, { store, market, eps: c && store.has(`eps/${c}`) ? store.read(`eps/${c}`) : null })); } console.log(`${all.length} stocks measured`); }
+  else if (step === 'report') { const cache = new Map(), of = (t) => { if (!cache.has(t)) cache.set(t, store.read(`measured/${safe(t)}`)); return cache.get(t); }, groups = rowsFor(matched, of, market), e = evaluate(groups), out = { until: want.days.at(-1), finds: matched.length, method: e.method, status: e.status, questions: e.questions, verdicts: e.verdicts, rows: summary(groups, e) }; store.write('report', out); console.log(JSON.stringify(out.rows.map((r) => [r.screener, r.horizon, r.finds, r.long.key]))); }
+  else throw new Error('earnings, measure or report?');
+}

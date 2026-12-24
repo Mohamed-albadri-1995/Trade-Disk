@@ -1,0 +1,75 @@
+// Price research — collects what the evaluation needs, step by step, into the private folder.
+//   POLYGON_KEY_FILE=… node tools/prices/collect.mjs <folder> <minutes to run>
+// It can be stopped at any moment and carries on where it was. Everything is stored exactly as
+// recorded (not adjusted for splits); splits are kept beside it. A price that does not exist is not
+// stored, so it stays missing. Reads: <folder>/want.json.gz, written by plan.mjs. No database, no purchases.
+import { pathToFileURL } from 'node:url';
+import { clock, isSession, nextSession } from '../../core/evaluation/time.mjs';
+import { Restricted, client, readKey } from './client.mjs';
+import { openStore, pack, safe } from './store.mjs';
+
+export const sessionsBetween = (from, to) => { const out = []; for (let d = isSession(from) ? from : nextSession(from); d <= to; d = nextSession(d)) out.push(d); return out; };
+// the last session that is certainly finished: the free plan is end-of-day, and late corrections arrive overnight
+export const lastFinished = (now = Date.now()) => { const today = clock(now / 1000).day; return sessionsBetween(new Date(Date.parse(today) - 12 * 864e5).toISOString().slice(0, 10), today).filter((d) => d < today).at(-1); };
+const PAGE = 50000;
+
+// want: { days: [session], lists: [session], splits: { from, to }, details: [[ticker, date]], minutes: [[ticker, from, to]] }
+export function jobs(want, store, last) {
+  const out = [];
+  for (const d of want.lists || []) if (d <= last && !store.has(`lists/${d}`)) out.push({ kind: 'list', d });
+  for (const d of want.days || []) if (d <= last && !store.has(`days/${d}`)) out.push({ kind: 'day', d });
+  if (want.splits && !store.has(`splits/${want.splits.to}`)) out.push({ kind: 'splits', ...want.splits });
+  for (const [t, d] of want.details || []) if (!store.has(`details/${safe(t)}`)) out.push({ kind: 'details', t, d });
+  for (const [t, from, to] of want.minutes || []) if (!store.has(`minutes/${safe(t)}`)) out.push({ kind: 'minutes', t, from, to: to < last ? to : last });
+  return out;
+}
+
+export async function run(job, api, store) {
+  const { t, d } = job, enc = encodeURIComponent;
+  if (job.kind === 'day') {
+    const j = await api.get(`/v2/aggs/grouped/locale/us/market/stocks/${d}?adjusted=false&include_otc=false`), r = j?.results || [];
+    if (r.length < 5000) throw new Error(`${d}: only ${r.length} stocks in the whole market, something is wrong`);
+    return store.write(`days/${d}`, { d, T: r.map((x) => x.T), o: r.map((x) => x.o), h: r.map((x) => x.h), l: r.map((x) => x.l), c: r.map((x) => x.c), v: r.map((x) => x.v) });
+  }
+  if (job.kind === 'list') {
+    const r = await api.all(`/v3/reference/tickers?market=stocks&active=true&date=${d}&limit=1000&sort=ticker`);
+    if (r.length < 5000 || new Set(r.map((x) => x.ticker)).size < r.length) throw new Error(`${d}: the market list has ${r.length} rows, or a stock twice`);
+    return store.write(`lists/${d}`, { d, stocks: r.map((x) => [x.ticker, x.type || null, x.primary_exchange || null, x.cik || null, x.composite_figi || null]) });
+  }
+  if (job.kind === 'splits') return store.write(`splits/${job.to}`, (await api.all(`/v3/reference/splits?execution_date.gte=${job.from}&execution_date.lte=${job.to}&limit=1000&sort=execution_date`)).map((x) => [x.ticker, x.execution_date, x.split_from, x.split_to]));
+  if (job.kind === 'details') {
+    const r = (await api.get(`/v3/reference/tickers/${enc(t)}?date=${d}`))?.results;
+    return store.write(`details/${safe(t)}`, r ? { t, d, type: r.type || null, sic: r.sic_code || null, shares: r.weighted_shares_outstanding || r.share_class_shares_outstanding || null, cik: r.cik || null, figi: r.composite_figi || null } : { t, d, missing: true });
+  }
+  // minutes: pages of up to 50,000, each saved at once, joined only when the last one is there
+  const parts = store.list(`parts/${safe(t)}`), rows = []; let from = job.from;
+  for (const p of parts) { const x = store.read(`parts/${safe(t)}/${p}`); if (x.next) from = x.next; else return finish(); }
+  for (let n = parts.length; ; n++) {
+    const j = await api.get(`/v2/aggs/ticker/${enc(t)}/range/1/minute/${from}/${job.to}?adjusted=false&sort=asc&limit=${PAGE}`), r = j?.results || [], more = r.length >= PAGE || !!j?.next_url;
+    for (let i = 1; i < r.length; i++) if (!(r[i].t > r[i - 1].t)) throw new Error(`${t}: bars out of order`);
+    if (more && !r.length) throw new Error(`${t}: an empty page that says there is more`);
+    const next = more ? r.at(-1).t + 60000 : null; store.write(`parts/${safe(t)}/${String(n).padStart(3, '0')}`, { next, ...pack(r) }); if (!next) return finish(); from = next;
+  }
+  function finish() { for (const p of store.list(`parts/${safe(t)}`)) rows.push(p); store.write(`minutes/${safe(t)}`, { t, from: job.from, to: job.to, parts: rows }); }
+}
+
+export async function collect({ store, api, minutes, now = Date.now, log = console.log }) {
+  const end = now() + minutes * 60000, last = lastFinished(now()), bad = []; if (!store.has('want')) throw new Error('nothing to collect: run plan.mjs first');
+  const todo = jobs(store.read('want'), store, last); let done = 0, row = 0;
+  const state = (status, extra = {}) => { const s = { status, done, left: todo.length - done - bad.length, bad, calls: api.calls(), at: new Date(now()).toISOString(), ...extra }; store.write('state', s); return s; };
+  for (const job of todo) {
+    if (now() >= end) return state('paused');
+    try { await run(job, api, store); done++; row = 0; } catch (e) {
+      if (e instanceof Restricted) { log(e.message); return state('restricted', { why: e.message, job }); }
+      bad.push([job.kind, job.t || job.d || '', e.message]); log(job.kind, job.t || job.d || '', e.message); if (++row >= 5) return state('stopped', { why: 'five failures in a row' });
+    }
+    if (done % 50 === 0) { const s = state('running'); log(`${job.kind}: ${s.done} done, ${s.left} left, ${s.calls} requests`); }
+  }
+  return state(bad.length ? 'finished with gaps' : 'finished');
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const [folder, minutes] = process.argv.slice(2); process.umask(0o077);
+  const s = await collect({ store: openStore(folder), api: client({ key: readKey(process.env.POLYGON_KEY_FILE) }), minutes: Number(minutes) || 60 });
+  console.log(JSON.stringify({ ...s, bad: s.bad.slice(0, 10) })); process.exitCode = s.status === 'restricted' ? 3 : s.status === 'stopped' ? 1 : 0;
+}

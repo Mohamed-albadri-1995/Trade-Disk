@@ -1,0 +1,71 @@
+// Price research — one stock at a time: what it cost at the entry minute, its own ruler U, what
+// happened next, and the facts the screeners look for. The rules are the evaluation's own; this
+// file only feeds them stored prices.
+//
+// A price at a minute = the open of the first bar that traded in that minute or in the four after it
+// (METHOD.validation.late). `late` says how many minutes it waited; 0 = traded in that very minute.
+// Nothing within five minutes → the price is missing and stays missing. Past days follow the same rule.
+import { closeMinute } from '../../core/calendar.mjs';
+import { sideBps } from '../../core/costs.mjs';
+import { METHOD } from '../../core/evaluation/method.mjs';
+import { baseline, outcome, swingWindows } from '../../core/evaluation/movement.mjs';
+import { entryBar, secondsAt } from '../../core/evaluation/time.mjs';
+import { referenceTrade } from '../../core/evaluation/trade.mjs';
+import { splitFactor } from './market.mjs';
+import { safe, unpack } from './store.mjs';
+
+const LATE = METHOD.validation.late, H = METHOD.tracks.swing.horizons, OPEN = 570, sum = (a) => a.reduce((x, y) => x + y, 0), avg = (a) => (a.length ? sum(a) / a.length : null);
+export const COSTS = 'estimated spread and slippage by price and dollars traded (core/costs.mjs), not a quote';
+
+// bars of one stock on today's split scale, cut into sessions; m = the New York minute
+export function openStock(store, market, t) {
+  if (!store.has(`minutes/${safe(t)}`)) throw new Error(`${t}: minutes are not collected`);
+  const own = market.splits.get(t), all = store.read(`minutes/${safe(t)}`).parts.flatMap((p) => unpack(store.read(`parts/${safe(t)}/${p}`))), days = new Map(); let i = 0;
+  for (const d of market.sessions) {
+    const zero = secondsAt(d, 0), f = splitFactor(own, d), bars = []; while (i < all.length && all[i].t < zero) i++;
+    for (; i < all.length && all[i].t < zero + 86400; i++) { const b = all[i]; if (b.o > 0 && b.v > 0) bars.push({ t: b.t, m: (b.t - zero) / 60, o: b.o * f, h: b.h * f, l: b.l * f, c: b.c * f, v: b.v / f }); }
+    days.set(d, bars);
+  }
+  const daily = market.sessions.map((day, k) => { const b = market.bar(t, k), f = splitFactor(own, day); return { day, ...(b && b.c > 0 && b.v > 0 ? { o: b.o * f, h: b.h * f, l: b.l * f, close: b.c * f } : { close: null }) }; });
+  const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE)?.o ?? null;
+  return { t, days, daily, priceAt, scale: (day) => splitFactor(own, day) };
+}
+
+export function result(stock, market, entry, { dollarVol }) {
+  const e = market.index.get(entry.session), bars = (stock.days.get(entry.session) || []).filter((b) => b.m < closeMinute(entry.session)), first = entryBar(bars, entry), out = { entry: null, horizons: {} };
+  const usable = first && first.late < LATE; if (usable) out.entry = { price: first.bar.o, raw: first.bar.o / stock.scale(entry.session), late: first.late };
+  const missing = !stock.daily[e]?.close ? 'not-traded-that-day' : !first ? 'no-price-after-entry' : 'no-price-within-5-minutes';
+  for (const h of H) {
+    if (e + h >= market.sessions.length) { out.horizons[h] = { due: false }; continue; }
+    const base = baseline(swingWindows(stock.daily, h, entry, stock.priceAt), { track: 'swing', before: entry.session }), later = stock.daily.slice(e + 1, e + h + 1), complete = usable && later.every((d) => d.close > 0);
+    if (!complete) { out.horizons[h] = { due: true, outcome: { status: usable ? 'stopped-trading' : missing } }; continue; }
+    const steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), ...later.map((d, k) => ({ o: d.o, h: d.h, l: d.l, c: d.close, at: k + 1, day: d.day }))], price = first.bar.o;
+    const costs = { roundTripPct: 2 * sideBps({ price: out.entry.raw, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, trade = (side) => referenceTrade({ side, entry: price, steps, U: base.U, costs, at: { symbol: stock.t, session: entry.session, minute: entry.minute } });
+    out.horizons[h] = { due: true, regime: base.regime, outcome: outcome({ entry: price, steps, complete, base }), trades: { long: trade('long'), short: trade('short') } };
+  }
+  return out;
+}
+
+const sma = (a, n) => (a.length >= n ? avg(a.slice(-n)) : null), ema = (a, n) => { if (a.length < 3 * n) return null; const k = 2 / (n + 1); let x = avg(a.slice(0, n)); for (const v of a.slice(n)) x += k * (v - x); return x; };
+const vwap = (b) => { const v = sum(b.map((x) => x.v)); return v > 0 ? sum(b.map((x) => x.v * (x.h + x.l + x.c) / 3)) / v : null; }, met = (...c) => (c.some((x) => x == null) ? null : c.every(Boolean) ? 1 : 0), over = (a, b, same = false) => (a == null || b == null ? null : same ? a >= b : a > b);
+
+// The screeners' facts at the moment of the find, from bars that had ended by then. Before the open,
+// the day's own figures are those of the last session, as on the screener's page. null = not known.
+export function features(stock, market, seen, growth = null) {
+  const { day, min } = seen, i = market.sessions.findIndex((d) => d >= day), today = market.sessions[i] === day, live = today && min >= OPEN, regular = (k) => (stock.days.get(market.sessions[k]) || []).filter((b) => b.m >= OPEN && b.m < closeMinute(market.sessions[k]));
+  const past = i < 0 ? market.sessions.length : i, k = live ? past : past - 1; if (k < 130) return {};
+  const cache = new Map(), reg = (j) => { if (!cache.has(j)) cache.set(j, regular(j)); return cache.get(j); }, now = live ? reg(k).filter((b) => b.m + 1 <= min) : reg(k), volume = (j) => sum(reg(j).map((b) => b.v)), price = now.at(-1)?.c ?? null;
+  if (price == null) return {};
+  const before = stock.daily.slice(0, k).map((d) => d.close), closes = [...before.slice(-126).filter((x) => x > 0), price], minutes = []; for (let j = k; j >= 0 && minutes.length < 400; j--) minutes.unshift(...(j === k ? now : reg(j)).map((b) => b.c));
+  const same = Array.from({ length: 10 }, (_, j) => volume(k - 1 - j)), until = live ? min : 1e9, soFar = Array.from({ length: 10 }, (_, j) => sum(reg(k - 1 - j).filter((b) => b.m + 1 <= until).map((b) => b.v))), v = sum(now.map((b) => b.v)), rel = (a) => (avg(a) > 0 ? v / avg(a) : null);
+  const highs = stock.daily.slice(k - 21, k).map((d) => d.h).filter((x) => x > 0), monday = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); }, D = market.sessions[k], from = (test) => { const b = []; for (let j = k - 1; j >= 0 && test(market.sessions[j]); j--) b.unshift(...reg(j)); return [...b, ...now]; };
+  const V = vwap(now), five = []; for (let j = minutes.length - 1; j >= 0 && five.length < 75; j -= 5) five.unshift(minutes[j]);
+  const pre = today ? stock.days.get(day).filter((b) => b.m < OPEN && b.m + 1 <= min) : [], half = stock.daily[k - 126]?.close;
+  return {
+    relativeVolume: rel(same), volumeNow: rel(soFar), premarketVolume: today ? sum(pre.map((b) => b.v)) : null,
+    monthHigh: highs.length >= 15 ? met(price >= Math.max(...highs)) : null, stackNow: met(over(sma(minutes, 5), ema(minutes, 9)), over(ema(minutes, 9), ema(minutes, 13)), over(ema(minutes, 13), ema(minutes, 20))),
+    trend: met(over(price, sma(closes, 5), true), over(price, V, true), over(price, vwap(from((d) => monday(d) === monday(D)))), over(price, vwap(from((d) => d.slice(0, 7) === D.slice(0, 7))))),
+    trendNow: met(over(ema(minutes, 50), ema(minutes, 120)), over(price, ema(minutes, 50), true), over(V, sma(five, 75), true)),
+    pullback: met(over(ema(closes, 20), price, true), over(price, sma(closes, 50), true)), sixMonths: half > 0 ? price / half - 1 : null, earningsGrowth: growth,
+  };
+}
