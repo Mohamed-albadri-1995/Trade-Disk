@@ -77,12 +77,13 @@ export async function restore(folder, bucket) {
 
 // Does the real bucket let only one of several writers win? `writers` requests at the same moment, each
 // naming the same version and carrying different content; what is saved must be the one winner's.
+// refusedByStorage: the bucket said no, in the write. refusedByService: the service already saw a newer version.
 export async function contest(bucket, { writers = 8, turns = 5 } = {}) {
   const out = []; for (let t = 0; t < turns; t++) {
-    const was = (await bucket.sum(PROBE))?.sha256 || '', files = Array.from({ length: writers }, () => gzipSync(randomBytes(32))), said = await Promise.all(files.map((b) => bucket.put(PROBE, b, was).then(() => 'won', (e) => (/409: (another request|the saved version)/.test(e.message) ? 'refused' : e.message))));
-    const won = files.filter((_, i) => said[i] === 'won'), last = (await bucket.sum(PROBE)).sha256; out.push({ won: won.length, refused: said.filter((x) => x === 'refused').length, savedIsWinner: won.length === 1 && sha(won[0]) === last });
+    const was = (await bucket.sum(PROBE))?.sha256 || '', files = Array.from({ length: writers }, () => gzipSync(randomBytes(32))), said = await Promise.all(files.map((b) => bucket.put(PROBE, b, was).then(() => 'won', (e) => (/409: another request/.test(e.message) ? 'storage' : /409: the saved version/.test(e.message) ? 'service' : e.message))));
+    const won = files.filter((_, i) => said[i] === 'won'), last = (await bucket.sum(PROBE)).sha256; out.push({ won: won.length, refusedByStorage: said.filter((x) => x === 'storage').length, refusedByService: said.filter((x) => x === 'service').length, savedIsWinner: won.length === 1 && sha(won[0]) === last });
   }
-  return { turns: out, ok: out.every((x) => x.won === 1 && x.refused === writers - 1 && x.savedIsWinner) };
+  return { turns: out, ok: out.every((x) => x.won === 1 && x.refusedByStorage + x.refusedByService === writers - 1 && x.savedIsWinner) };
 }
 
 // The schedule: a save at the start, then every 20 minutes, and one more at the end. A save that fails
