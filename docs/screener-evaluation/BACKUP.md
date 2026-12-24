@@ -6,7 +6,7 @@ Phase 2, step 1. The procedure is built and tested on a temporary database. **It
 
 1. A GitHub workflow is started by hand. It never runs by itself, and only from `main`.
 2. It connects only to a server that proves, with Supabase's certificate, that it is Supabase. Otherwise it stops before signing in.
-3. It checks who answered: the login `trade_backup`, in the project the app uses, on one lasting connection. It also checks what the login may do. It reads Postgres's own register of everything a login owns or was given. That register must show the 29 application tables and the `public` schema, read only, and nothing else. Rights that everyone has are checked too.
+3. It checks who answered: the login `trade_backup`, in the project the app uses, on one lasting connection. It also checks what the login may do. It reads Postgres's own register of everything a login owns or was given. That register must show the 29 application tables and the `public` schema, read only, and nothing else. Rights that everyone has are checked too, and rights that everyone would get on future tables, sequences and schemas.
 4. It reads all 29 application tables inside one read-only transaction, so all records are from the same moment.
 5. It restores the copy into a separate temporary database on the same machine: Postgres 17, like the live one.
 6. It compares a fingerprint of every record with the original. If one value differs, it stops and there is no file.
@@ -66,7 +66,7 @@ The backup itself runs in a read-only transaction and does none of this. None of
 
 - Records changed during the copy are not in it. One different value, a damaged file, hidden rows or an unknown table stops it.
 - The backup login is refused every kind of write on every table, and the sign-in accounts.
-- The tool refuses any login that can do more: extra rights in any schema, `MAINTAIN`, owning 18 kinds of object, passing access on, rights on other databases, settings or future tables, and an access rule of its own. Rights given to everyone are tested too.
+- The tool refuses any login that can do more: extra rights in any schema, `MAINTAIN`, owning 18 kinds of object, passing access on, rights on other databases, settings or future tables, and an access rule of its own. Rights given to everyone are tested too, on what exists now and on what is made later.
 - What the login can still do is tested as well, so this document is not a guess.
 - A wrong certificate, a wrong server name, a missing certificate or no encryption stops the connection.
 - Nothing is overwritten, errors show no records, and only the encrypted file is left.

@@ -38,6 +38,9 @@ export const fingerprintSql = () => Object.entries(TABLES).map(([t, key]) => `se
 // 1. What was given to this login itself? Postgres keeps a register of everything a role owns or was granted, of every
 //    kind and in every database (pg_shdepend). It must hold these tables and the public schema only: reading, not passing on.
 // 2. What does it get because everyone has it (PUBLIC), or from its own attributes or another role?
+//    That includes default rights on tables, sequences and schemas that do not exist yet. Default rights on future
+//    functions and types are left out: Postgres gives those to everyone by itself, and a function that acts as its
+//    owner is refused as soon as it exists.
 // What every Postgres login can do anyway, and this cannot take away, is in docs/screener-evaluation/BACKUP.md.
 const OWN = "n.nspname not like 'pg\\_%' and n.nspname <> 'information_schema'", LIST = `array[${names.map((t) => `'${t}'`)}]`;
 const LEAST = `do $$ declare me oid := (select oid from pg_roles where rolname=current_user); begin if
@@ -51,6 +54,7 @@ const LEAST = `do $$ declare me oid := (select oid from pg_roles where rolname=c
   or exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace where ${OWN} and case when c.relkind='S' then has_sequence_privilege(c.oid, 'usage,select,update') else false end)
   or exists (select from pg_foreign_server f where has_server_privilege(f.oid, 'usage')) or exists (select from pg_foreign_data_wrapper f where has_foreign_data_wrapper_privilege(f.oid, 'usage')) or exists (select from pg_tablespace t where has_tablespace_privilege(t.oid, 'create'))
   or exists (select from pg_largeobject_metadata l, aclexplode(l.lomacl) a where a.grantee=0) or exists (select from pg_parameter_acl p, aclexplode(p.paracl) a where a.grantee=0)
+  or exists (select from pg_default_acl d, aclexplode(d.defaclacl) a where a.grantee=0 and d.defaclobjtype not in ('f','T'))
   or exists (select from pg_proc p where p.prosecdef and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype) and has_schema_privilege(p.pronamespace, 'usage') and has_function_privilege(p.oid, 'execute'))
   then raise exception using errcode='TD003'; end if; end $$;`;
 const CHECK = `do $$ begin if (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p')) is distinct from array[${[...names].sort().map((t) => `'${t}'`)}] then raise exception using errcode='TD001'; end if; end $$;

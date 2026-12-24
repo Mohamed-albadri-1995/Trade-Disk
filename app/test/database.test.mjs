@@ -140,6 +140,16 @@ test('backup login: owning anything, or passing its rights on, is refused, whate
   pg.sql('create policy mine on public.trade for select to trade_backup using (true)', 'a'); more('an access rule of its own'); pg.sql('drop policy mine on public.trade', 'a');
   pg.sql('select lo_unlink(4242); drop publication pub; drop server away; drop foreign data wrapper far; drop schema own cascade', 'a'); pg.sql('drop database other'); fine();
 }));
+test('backup login: rights that everyone would get on future tables, sequences or schemas are refused', { skip }, folder((dir) => {
+  let n = 0; const env = login(), fine = () => { psql(env, serverSql()); takeCopy(env, join(dir, `f${n++}`)); }, more = (why) => { assert.throws(() => psql(env, serverSql()), /can do more than read/, why); assert.throws(() => takeCopy(env, join(dir, `m${n++}`)), /can do more than read/, why); };
+  pg.sql('create schema later', 'a'); const defaults = (rest) => pg.sql(`alter default privileges ${rest}`, 'a'), rows = () => pg.sql('select count(*) from pg_default_acl, aclexplode(defaclacl) where grantee=0', 'a'); fine(); assert.equal(rows(), '0');
+  for (const who of ['', 'for role boss ']) for (const where of ['', 'in schema public ', 'in schema later ']) for (const right of ['select on tables', 'maintain on tables', 'insert on tables', 'select on sequences', 'usage on sequences', 'update on sequences', ...(where ? [] : ['usage on schemas', 'create on schemas'])]) { defaults(`${who}${where}grant ${right} to public`); assert.equal(rows(), '1'); more(`${who}${where}${right}`); defaults(`${who}${where}revoke ${right} from public`); assert.equal(rows(), '0'); }
+  // what the refusal is about: a table made later is open to the login at once
+  defaults('in schema later grant select on tables to public'); pg.sql('grant usage on schema later to public; create table later.t as select 7 as a', 'a'); assert.equal(psql(env, 'select a from later.t'), '7'); defaults('in schema later revoke select on tables from public'); more('the table itself'); pg.sql('drop table later.t; revoke usage on schema later from public', 'a'); fine();
+  // Supabase's own defaults for its named roles, and Postgres's for functions and types, give the login nothing
+  defaults('in schema public grant all on tables to anon, authenticated, service_role'); defaults('grant execute on functions to anon'); defaults('grant usage on types to anon'); defaults('in schema later grant execute on functions to public'); assert.notEqual(rows(), '0'); fine();
+  defaults('in schema later revoke execute on functions from public'); defaults('revoke execute on functions from anon'); defaults('revoke usage on types from anon'); pg.sql('drop schema later', 'a'); fine();
+}));
 test('backup login: what any Postgres login can still do is known, and leaves no trace unnoticed', { skip }, () => {
   const env = login(), was = pg.sql(fingerprintSql(), 'a'), off = 'set default_transaction_read_only=off;\n';
   assert.equal(psql(env, `${off}create temporary table mine (a int); insert into mine values (1); select count(*) from mine;`), '1'); assert.equal(psql(env, "select count(*) from pg_class where relname='mine'"), '0', 'gone with the connection'); psql(env, serverSql());
