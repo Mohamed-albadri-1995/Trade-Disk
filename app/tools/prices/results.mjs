@@ -38,17 +38,23 @@ export const unresolvedIn = (groups) => { const out = new Map(); for (const g of
 // Nothing is promising if the holds without an end could take its profit away.
 export function label({ finds, missing, key, money: m = null }) {
   if (finds && missing > 1 - METHOD.gate.coverage) return 'Not testable with current coverage';
-  if (['preliminary', 'good'].includes(key) && m?.unresolved && !(m.withUnresolvedLost?.expectancyR > 0)) return 'Insufficient data';
+  if (['preliminary', 'good'].includes(key) && m?.unresolved && !(m.lost?.expectancyR > 0)) return 'Insufficient data';
   return { preliminary: 'Promising', good: 'Promising', none: 'No demonstrated advantage', unfavorable: 'No demonstrated advantage' }[key] || 'Insufficient data';
 }
 // The reference trades after costs. Drawdown: every day's trades count as one equal bet in R, in the
 // order of their entry days; it is the deepest fall from a high. Overlapping holds make it a rough figure.
+// Holds without an end stay in: every figure, risk included, is given three times. `completed` leaves
+// them out, `atLastPrice` ends them at the last traded price, `lost` as a total loss. A case that
+// cannot be known (a short has no largest loss) is null, never left out in silence.
+const NOTHING = { trades: 0, winRate: null, averageReturn: null, expectancyR: null, worstR: null, drawdownR: null };
+function figures(l) {       // l: [{ day, r, net }]
+  if (!l.length) return { ...NOTHING }; let sum = 0, top = 0, deep = 0;
+  for (const [, d] of [...Map.groupBy(l, (x) => x.day)].sort((a, b) => (a[0] < b[0] ? -1 : 1))) { sum += mean(d.map((x) => x.r)); top = Math.max(top, sum); deep = Math.max(deep, top - sum); }
+  return { trades: l.length, winRate: l.filter((x) => x.r > 0).length / l.length, averageReturn: mean(l.map((x) => x.net)), expectancyR: mean(l.map((x) => x.r)), worstR: l.reduce((a, x) => Math.min(a, x.r), Infinity), drawdownR: deep };
+}
 export function money(trades) {
-  const t = trades.filter((x) => ok(x.t)), open = trades.filter((x) => x.t?.status === 'unresolved'), R = t.map((x) => x.t.r), all = (k) => { const l = [...t.map((x) => x.t), ...open.map((x) => x.t[k])]; return l.length && l.every(Boolean) ? { averageReturn: mean(l.map((x) => x.net)), expectancyR: mean(l.map((x) => x.r)) } : null; };
-  // unresolved holds stay in the sum: once at their last price, once as a total loss. The truth lies between, or above
-  const unresolved = { unresolved: open.length, proceeds: t.filter((x) => x.t.exit === 'proceeds').length, withUnresolvedAtLastPrice: all('atLast'), withUnresolvedLost: all('worst') }; if (!t.length) return { trades: 0, winRate: null, averageReturn: null, expectancyR: null, worstR: null, drawdownR: null, ...unresolved };
-  let sum = 0, top = 0, deep = 0; for (const [, l] of [...Map.groupBy(t, (x) => x.day)].sort((a, b) => (a[0] < b[0] ? -1 : 1))) { sum += mean(l.map((x) => x.t.r)); top = Math.max(top, sum); deep = Math.max(deep, top - sum); }
-  return { trades: t.length, winRate: R.filter((x) => x > 0).length / R.length, averageReturn: mean(t.map((x) => x.t.net)), expectancyR: mean(R), worstR: Math.min(...R), drawdownR: deep, ...unresolved };
+  const done = trades.filter((x) => ok(x.t)).map((x) => ({ day: x.day, r: x.t.r, net: x.t.net })), open = trades.filter((x) => x.t?.status === 'unresolved'), as = (k) => (open.every((x) => x.t[k]) ? figures([...done, ...open.map((x) => ({ day: x.day, r: x.t[k].r, net: x.t[k].net }))]) : null);
+  return { unresolved: open.length, proceeds: trades.filter((x) => x.t?.exit === 'proceeds').length, completed: figures(done), atLastPrice: as('atLast'), lost: as('worst') };
 }
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 export function summary(groups, evaluated) {

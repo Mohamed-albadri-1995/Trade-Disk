@@ -71,7 +71,7 @@ A trade in a stock that left the exchange stays in the performance figures:
 
 1. The stop or target was met before it left: that trade counts as it was.
 2. The cash per share is known from a named source: the trade ends at that cash. Cash without a source is refused.
-3. Otherwise it is **unresolved**. The report shows the average return and expectancy twice more, with these trades at the last traded price and with them as a total loss, and lists each stock so its proceeds can be looked up. A short has no worst case, so its figure stays empty.
+3. Otherwise it is **unresolved**. The report shows every performance figure three times (win rate, average return, expectancy, worst trade, drawdown): without these trades, with them at the last traded price, and with them as a total loss, and lists each stock so its proceeds can be looked up. A short has no worst case, so its figure stays empty.
 
 `Promising` is not given if counting the unresolved trades as total losses takes the profit away. The engine's own comparison with controls uses completed holds only; its rules are unchanged, so the number of unresolved holds stands beside it.
 
