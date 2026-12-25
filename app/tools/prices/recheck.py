@@ -61,12 +61,12 @@ def similar(t,i,picked,other=False):
         if good: out.append((unk,math.sqrt(sum(z)/len(z)),u))
     out.sort(); return len(out),[u for *_,u in out[:5]] if len(out)>=3 else []
 mad=lambda r:(lambda m:1.4826*median([abs(x-m) for x in r]))(median(r))
-memoU={}
+memoU={}; memoN={}   # memoN: how many past moves are behind each U
 def ruler(t,i,m,h,intra):
     k=(t,i,m,h)
     if k in memoU:return memoU[k]
     r=[];B=bars(t)
-    if intra:
+    if intra:   # both prices are of the same day, so a split multiplies both and cancels out of the move
         for j in range(i):
             d=days[j];c=cl(d)
             if h!='close' and m+h>c: continue
@@ -81,6 +81,7 @@ def ruler(t,i,m,h,intra):
             s=next((b for b in B[days[j]] if m<=b[0]<m+5),None); e=daily[j+h].get(t)
             if s and e: r.append(math.log(e[3]*fac(t,days[j+h])/(s[1]*fac(t,days[j]))))
         need=120
+    memoN[k]=len(r)
     u=(None,'baseline-insufficient') if len(r)<need else (mad(r),'ok') if mad(r)>0 else (None,'baseline-no-movement')
     memoU[k]=u; return u
 def cost(p,dv): return 2*min(300,max(next(b for m,b in((5e8,3),(1e8,6),(2e7,15),(5e6,35),(1e6,80),(0,200)) if dv>=m) if dv is not None else 35,50/p))/1e4
@@ -179,7 +180,7 @@ for T in page['tracks']:
                     eq('left out: reason|'+tag,L.get(key,{}).get('why'),a[0] if a[0]!='ok' else 'few-similar'); continue
                 r=R.get(key); mine+=1
                 if not r: bad.append(('row missing|'+tag,0,0)); continue
-                eq('entry minute|'+tag,r['e'],m); eq('move|'+tag,r['m'],a[1],2e-5); eq('U|'+tag,r['u'],a[2],2e-5); eq('strong|'+tag,r['b'],band(a[1],a[2])); eq('similar stocks chosen|'+tag,sorted(x['s'] for x in r['c']),sorted(u for u,_ in good))
+                eq('entry minute|'+tag,r['e'],m); eq('move|'+tag,r['m'],a[1],2e-5); eq('U|'+tag,r['u'],a[2],2e-5); want=120 if intra else 252; eq('past moves behind U|'+tag,(r['n'],r.get('q',0)),(memoN[t,i,m,h],int(memoN[t,i,m,h]<want*.9))); eq('strong|'+tag,r['b'],band(a[1],a[2])); eq('similar stocks chosen|'+tag,sorted(x['s'] for x in r['c']),sorted(u for u,_ in good))
                 C={x['s']:x for x in r['c']}
                 for u,x in good:
                     if u in C: eq('similar: move|'+tag+u,C[u]['m'],x[1],2e-5); eq('similar: U|'+tag+u,C[u]['u'],x[2],2e-5); eq('similar: strong|'+tag+u,C[u]['b'],band(x[1],x[2]))
@@ -222,6 +223,28 @@ for T in page['tracks']:
                     for p in P: ids.setdefault((p[0],p[1]),[p[3],[]])[1].append(p[4])
                     eq('other industries: percent|'+tag,x[k]['rate'],sum(v[0]==b for v in ids.values())/cnt); eq('other industries: percent|'+tag+'s',x[k]['normal'],sum(sum(y==b for y in v[1])/len(v[1]) for v in ids.values())/cnt)
                     sp_=1 if intra else h+1; lo,hi=rng([((p[3]==b)-(p[4]==b),p[5],p[1]//sp_,p[0],p[2],(p[0],p[1])) for p in P],sp_); eq('other industries: range|'+tag+k,x[k]['low'],lo,1e-6); eq('other industries: range|'+tag+k+'h',x[k]['high'],hi,1e-6)
+# the check of U itself: ordinary moves before the first list, at 09:35 and noon
+first=min(rd('want')['lists']); E=I[first]; names=sorted({x for s,t,i,m in finds for x in [t]+sim[s,t,i]+oth2.get((s,t,i),[])})
+assert len(names)<=600,'this part expects a market without sampling'
+fulldays=N
+N=E
+for key,x in (page['ruler'] or {}).items():
+    tk,h=key.split('|'); intra=tk=='intraday'; h=h if h=='close' else int(h); hist=60 if intra else 120
+    for a in x['at']:
+        c=Counter(); st=set(); m=a['minute']
+        for t in names:
+            k=0
+            for i in range(hist+(not intra),E,10):
+                use=intra or (i>=hist+h and k%math.ceil(h/10)==0); k+=1
+                if not use or t not in set().union(*(daily[j].keys() for j in range(E))): continue
+                y=look(t,i,m,h,intra,None)
+                if y[0] not in('ok','baseline-insufficient','baseline-no-movement'): continue
+                c['moves']+=1; st.add(t)
+                if y[0]!='ok': c['noU']+=1; continue
+                z=math.log(1+y[1])/y[2]; c['up']+=z>=1.5; c['down']+=z<=-1.5; c['far']+=abs(z)>=2; c['short']+=memoN[t,i,m,h]<(120 if intra else 252)*.9
+        q=c['moves']-c['noU']; eq('check of U: moves|'+key,(a['moves'],a['noU'],a['stocks'],a['short']),(c['moves'],c['noU'],len(st),c['short']))
+        for w in('up','down','far'): eq('check of U: share|'+key+w,a[w],c[w]/q if q else None)
+N=fulldays
 print('finds',len(finds),'reasons',dict(Counter(l['why'] for x in page['cards'].values() for c in x for l in c['left'])))
 B=Counter(x[0].split('|')[0] for x in bad)
 for k,v in n.items(): print(f'{v:7d} compared, {B[k]:5d} different  {k}')

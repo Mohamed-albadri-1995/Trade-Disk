@@ -10,6 +10,7 @@ import { secondsAt } from '../core/evaluation/time.mjs';
 import { sessionsBetween } from '../tools/prices/collect.mjs';
 import { dayResult } from '../tools/prices/measure.mjs';
 import { demoView, pageOf } from '../tools/prices/page.mjs';
+import { label } from '../tools/prices/results.mjs';
 import { overall, REASONS, viewOf } from '../tools/prices/view.mjs';
 import { matchOther } from '../tools/prices/plan.mjs';
 import { matchControls } from '../core/evaluation/controls.mjs';
@@ -39,7 +40,7 @@ test('page: one stock with two different sets of facts on one day is refused', (
   const g = clone(swing), r = g[0].rows.find((x) => x.outcome.status === 'ok' && x.controls.length >= 3); r.measures.price *= 1.1; assert.throws(() => viewOf(g, evaluate(g)), /two different sets of facts/);
 });
 test('page: intraday stands apart and changes no swing answer', () => {
-  const both = [...swing, ...day], a = evaluate(swing), b = evaluate(both), v = viewOf(both, b), alone = viewOf(swing, a); assert.deepEqual(v.tracks, [{ key: 'intraday', horizons: [15, 30, 60, 120, 'close'], main: 60 }, { key: 'swing', horizons: [1, 5, 10, 20], main: 5 }]);
+  const both = [...swing, ...day], a = evaluate(swing), b = evaluate(both), v = viewOf(both, b), alone = viewOf(swing, a); assert.deepEqual(v.tracks, [{ key: 'intraday', horizons: [15, 30, 60, 120, 'close'], past: 120, least: 60, main: 60 }, { key: 'swing', horizons: [1, 5, 10, 20], past: 252, least: 120, main: 5 }]);
   for (const h of [1, 5, 10, 20]) assert.deepEqual(v.cards[h], alone.cards[h]); assert.equal(Object.keys(v.cards).length, 9); assert.equal(b.questionsByTrack.swing, 40); assert.equal(b.questionsByTrack.intraday, 50);
 });
 test('page: what is said overall names the direction, and never promises more than the labels', () => {
@@ -78,4 +79,11 @@ test('other industries: the same limits, the same list and the same exclusions; 
   const x = (symbol, sector, price = 20) => ({ symbol, asOf: '2026-12-21', price, dollarVol: 5e7, volatility: 0.03, marketCap: 1e9, sector }), list = { id: 'l', asOf: '2026-12-21', stocks: [x('F', '73'), x('S1', '73'), x('S2', '73'), x('A', '28'), x('B', '36', 25), x('C', '60', 22), x('FAR', '28', 40), x('PICK', '28'), x('NONE', null), { ...x('OLD', '28'), asOf: '2026-12-18' }] }, f = { symbol: 'F', entry: { session: '2026-12-22' } }, o = { picked: new Set(['F', 'PICK']), tests: TESTS['volume-surges'] };
   const r = matchOther(f, list, o); assert.equal(r.status, 'ok'); assert.deepEqual(r.controls.map((c) => c.symbol), ['A', 'C', 'B']); assert.deepEqual(r.controls.map((c) => c.measures.sector), ['28', '60', '36']); assert.equal(r.left.picked, 1); assert.equal(r.left.stale, 1); assert.equal(r.left['not-similar'], 1);
   const m = matchControls({ symbol: 'F', session: '2026-12-22' }, list, o); assert.equal(m.status, 'unmatched'); assert.equal(m.available, 2, 'the main rule is as it was');
+});
+test('page: without a fair U nothing is promising; the check can only take the word away, and changes no number', () => {
+  assert.equal(label({ finds: 9, missing: 0, key: 'preliminary' }), 'Promising'); assert.equal(label({ finds: 9, missing: 0, key: 'preliminary', fair: false }), 'Insufficient data'); assert.equal(label({ finds: 9, missing: 0, key: 'none', fair: false }), 'No demonstrated advantage');
+  const e = evaluate(swing), a = viewOf(swing, e), ruler = Object.fromEntries([1, 5, 10, 20].map((h) => [`swing|${h}`, { ok: h !== 5, at: [] }])), b = viewOf(swing, e, { ruler }), bare = (c) => ({ ...c, label: 0, up: { ...c.up, label: 0, why: 0 }, down: { ...c.down, label: 0, why: 0 } }); for (const h of [1, 10, 20]) assert.deepEqual(b.cards[h], a.cards[h]); assert.deepEqual(b.cards[5].map(bare), a.cards[5].map(bare)); assert.ok(b.cards[5].every((c) => /not shown to be a fair/.test(c.up.why[0]) && /not shown to be a fair/.test(c.down.why[0]) && c.label !== 'Promising'));
+});
+test('page: a U from a short past, or a stock that lately changed, is counted and named', () => {
+  const g = clone(swing), used = g[0].rows.filter((r) => r.outcome.status === 'ok' && r.controls.length >= 3); used[0].past = { n: 130, short: true }; used[1].past = { n: 252, short: false }; used[1].regime = 'calmer'; const c = viewOf(g, evaluate(g)).cards[g[0].horizon].find((x) => x.key === g[0].screener), at = (r) => c.rows.find((x) => x.s === r.symbol && x.d === r.session); assert.equal(c.short, 1); assert.equal(c.changed, 1); assert.deepEqual([at(used[0]).n, at(used[0]).q, at(used[1]).g], [130, 1, -1]);
 });

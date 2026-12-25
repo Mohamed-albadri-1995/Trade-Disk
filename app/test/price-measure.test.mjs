@@ -10,6 +10,7 @@ import { grew } from '../tools/prices/earnings.mjs';
 import { readFinds } from '../tools/prices/finds.mjs';
 import { openMarket, polygonName, splitFactor, splitsOf } from '../tools/prices/market.mjs';
 import { features, openStock, result } from '../tools/prices/measure.mjs';
+import { rulerCheck, rulerOf } from '../tools/prices/ruler.mjs';
 import { match, wantDetails, wantMinutes } from '../tools/prices/plan.mjs';
 import { openStore, pack } from '../tools/prices/store.mjs';
 
@@ -103,11 +104,18 @@ test('measure: one quiet day in a hold is not a disappearance', () => {
 test('measure: the commands themselves, from stored prices to the page', async () => {
   const { execFileSync } = await import('node:child_process'), { existsSync, readFileSync, statSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), go = (...a) => execFileSync(process.execPath, [new URL('../tools/prices/results.mjs', import.meta.url).pathname, dir, ...a], { encoding: 'utf8' });
   const x = (i, t = 'F') => `${S[i]},vo,${t},${S[i].slice(5, 7)}${S[i].slice(8)}080000`; store.write('matched', match(readFinds([x(N - 25), x(N - 12), x(N - 3), x(N - 25, 'G')].join('\n')), market)); store.write('want', { days: S, lists: S.slice(N - 44) });
-  go('measure', '0/2'); go('measure', '1/2'); go('report'); const page = join(dir, 'report.html'); assert.equal(statSync(page).mode & 0o777, 0o600); const v = JSON.parse(gunzipSync(Buffer.from(readFileSync(page, 'utf8').match(/id="data">([^<]*)</)[1], 'base64')));
+  go('measure', '0/2'); go('measure', '1/2'); assert.throws(() => go('report'), /first check U/); assert.throws(() => go('ruler'), /not checked yet/); go('ruler', '0/2'); go('ruler', '1/2'); assert.match(go('ruler'), /intraday\|60 +minute 575 .*too-few/); go('report'); const page = join(dir, 'report.html'); assert.equal(statSync(page).mode & 0o777, 0o600); const v = JSON.parse(gunzipSync(Buffer.from(readFileSync(page, 'utf8').match(/id="data">([^<]*)</)[1], 'base64')));
   assert.equal(v.demo, false); assert.equal(Object.keys(v.cards).length, 9); const c = v.cards[5].find((q) => q.key === 'volume-surges'); assert.equal(c.name, 'Volume Surges'); assert.equal(c.compared, 2); assert.deepEqual(c.left.map((l) => [l.s, l.why]).sort(), [['F', 'unfinished'], ['G', 'no-price-within-5-minutes']]);
   const m = v.cards[15].find((q) => q.key === 'volume-surges'); assert.deepEqual(m.left.map((l) => l.why).sort(), ['baseline-no-movement', 'baseline-no-movement', 'baseline-no-movement', 'no-price-within-5-minutes'], 'a price that never moves within a day has no ruler'); assert.ok(m.left.every((l) => l.e === 575)); assert.ok(existsSync(join(dir, 'report.json.gz'))); store.write('want', { days: S, lists: S.slice(N - 44), details: [['NEW', S[0]]] }); assert.throws(() => go('report'), /not collected yet/);
 });
 test('measure: after the close there is no price for a minute, on a half day or in the last minutes', () => {
   const half = '2026-11-27', full = '2026-11-24', b = (d, m) => ({ t: secondsAt(d, m) * 1000, o: m, h: m, l: m, c: m, v: 1 }); store.write('parts/HD/000', { next: null, ...pack([b(full, 779), b(full, 840), b(full, 957), b(full, 961), b(half, 778), b(half, 781), b(half, 840)]) }); store.write('minutes/HD', { t: 'HD', parts: ['000'] });
   const s = openStock(store, market, 'HD'); assert.equal(s.priceAt(full, 840), 840); assert.equal(s.priceAt(half, 840), null); assert.equal(s.priceAt(half, 778), 778); assert.equal(s.priceAt(half, 779), null); assert.equal(s.priceAt(full, 957), 957); assert.equal(s.priceAt(full, 958), null);
+});
+test('ruler: U is checked for every holding time, from the time before the first list and nothing after it', () => {
+  const until = S[N - 60], s = openStock(store, market, 'F'), a = rulerOf(s, market, until), later = openStock(store, market, 'F'); assert.equal(a['swing|1|575'].moves, Math.ceil((N - 60 - 1 - 121) / 10)); assert.ok(a['swing|5|575'].up + a['swing|5|575'].down >= 0 && a['swing|20|575'].moves < a['swing|5|575'].moves && a['intraday|15|575'].noU > 0);
+  S.forEach((d, i) => { if (d < until) return; later.daily[i] = { day: d, close: 999, o: 999, h: 999, l: 999 }; later.days.get(d).forEach((b) => { b.o = b.c = b.h = b.l = 999; }); }); assert.deepEqual(rulerOf(later, market, until), a, 'later prices change nothing');
+});
+test('ruler: a holding time passes only with enough moves, few without U, and neither too many nor too few strong moves, at both minutes', () => {
+  const list = (n, x) => Array.from({ length: n }, () => ({ 'swing|5|575': { moves: 10, noU: 0, up: 1, down: 1, far: 1, short: 0 }, 'swing|5|720': { moves: 10, noU: 0, up: 1, down: 1, far: 1, short: 0, ...x } })), why = (n, x) => rulerCheck(list(n, x))['swing|5'].at[1].why; assert.equal(rulerCheck(list(100))['swing|5'].ok, true); assert.equal(why(99), 'too-few'); assert.equal(why(100, { moves: 4 }), 'too-few'); assert.equal(why(100, { noU: 2 }), 'no-u'); assert.equal(why(100, { up: 2 }), 'too-short'); assert.equal(why(200, { up: 0, down: 0.9 }), 'too-long'); assert.equal(rulerCheck(list(100, { up: 2 }))['swing|5'].ok, false); assert.equal(rulerCheck(list(100))['intraday|60'].ok, false, 'never shown is not passed');
 });

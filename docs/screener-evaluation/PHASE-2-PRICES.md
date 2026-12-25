@@ -95,6 +95,19 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 - It is shown on its own page: per find how many stocks of its own and of other industries, the industry of each, the balance of the two groups, and whether they still differ in what the screener looks for.
 - It has no label, adds no question, and is never combined with the main percentages. A test checks that the main result is identical with and without it, and the page is refused if a find is in both.
 
+## Is U a fair ruler? (decided 25 December 2026, before any result)
+
+`ruler.mjs` asks this on the collected prices, for all nine holding times, intraday included, bought at 09:35 and at noon. It must be run before `report`, and is read first.
+
+- Only days before the first market list are used. No find, and nothing after a find, is looked at. Moves of one stock never overlap. At most 600 stocks, evenly through the alphabet.
+- The numbers to be shown are the method's own `validation`, unchanged: 100 stocks and 500 moves at each minute, at most 10% without U, and 10% to 25% of ordinary moves beyond 1.5 U. The share beyond 2 U is printed beside it.
+- A holding time that does not pass can never be called Promising. The check can only take that word away; it changes no number.
+- It is weaker than `calibration.mjs`, which stays swing-only and is still the only way to a frozen method. These stocks were collected because a screener picked them, or something like them, later. So passing means nothing was found against U; it does not certify U, nor 1.5 or 2 as the best limits.
+
+**Short past.** The specification prefers 252 past moves for swing and 120 for intraday, and accepts 120 and 60. A U between the minimum and nine tenths of the preferred number is used, as before; the page now counts those finds and names them, and also those whose stock lately moved much more or much less than in its past. Refusing them would change the method and drop young companies.
+
+**Splits and intraday U.** Both prices of an intraday move are of the same day, so a split multiplies both and cancels out. `recheck.py` therefore needs no adjustment there. Tried on the invented market: 195 intraday U with a split inside their past, no change from adjusting.
+
 ## The page
 
 `results.mjs report` also writes `report.html` in the private folder: one file that asks the network for nothing. `page.mjs demo <file>` makes the same page with an invented market. The real page is made from licensed prices and stays private, like the folder. The bucket does not copy it; it can be made again.
