@@ -11,10 +11,13 @@ import { sessionsBetween } from '../tools/prices/collect.mjs';
 import { dayResult } from '../tools/prices/measure.mjs';
 import { demoView, pageOf } from '../tools/prices/page.mjs';
 import { overall, REASONS, viewOf } from '../tools/prices/view.mjs';
+import { matchOther } from '../tools/prices/plan.mjs';
+import { matchControls } from '../core/evaluation/controls.mjs';
+import { TESTS } from '../core/evaluation/tests.mjs';
 import { nullMarket } from './evaluation-null.mjs';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`), clone = (x) => structuredClone(x);
-const swing = nullMarket({ seed: 3, sessions: 30, stocks: 120 }).groups, H = METHOD.tracks.intraday.horizons, day = nullMarket({ seed: 4, sessions: 30, stocks: 120, horizons: [1, 2, 3, 4, 5] }).groups.map((g) => ({ ...g, track: 'intraday', horizon: H[g.horizon - 1] }));
+const swing = nullMarket({ seed: 3, sessions: 30, stocks: 120 }).groups, H = METHOD.tracks.intraday.horizons, day = nullMarket({ seed: 4, sessions: 30, stocks: 120, horizons: [1, 2, 3, 4, 5] }).groups.map((g) => ({ ...g, track: 'intraday', horizon: H[g.horizon - 1], rows: g.rows.map((r) => ({ ...r, symbol: `D${r.symbol}`, controls: r.controls.map((c) => ({ ...c, symbol: `D${c.symbol}` })) })) }));   // another market, so other stocks
 
 test('page: every percentage can be counted again from the stocks shown behind it', () => {
   const v = viewOf(swing, evaluate(swing)); let seen = 0;
@@ -31,6 +34,9 @@ test('page: finds without a result are named with their reason, never counted, a
 });
 test('page: no page is made when the stocks do not give the number of the engine', () => {
   const e = evaluate(swing), a = e.answers.find((x) => x.side === 'long').evidence.all; a.matchedRate += 0.001; assert.throws(() => viewOf(swing, e), /do not give the engine's number/);
+});
+test('page: one stock with two different sets of facts on one day is refused', () => {
+  const g = clone(swing), r = g[0].rows.find((x) => x.outcome.status === 'ok' && x.controls.length >= 3); r.measures.price *= 1.1; assert.throws(() => viewOf(g, evaluate(g)), /two different sets of facts/);
 });
 test('page: intraday stands apart and changes no swing answer', () => {
   const both = [...swing, ...day], a = evaluate(swing), b = evaluate(both), v = viewOf(both, b), alone = viewOf(swing, a); assert.deepEqual(v.tracks, [{ key: 'intraday', horizons: [15, 30, 60, 120, 'close'], main: 60 }, { key: 'swing', horizons: [1, 5, 10, 20], main: 5 }]);
@@ -62,4 +68,14 @@ test('intraday: too late in the day is left out by the clock; a missing price is
   const late = run(stock(), at(E, 930)); assert.deepEqual(H.map((h) => late[h].due), [true, true, false, false, true]); const i = S.indexOf('2026-11-27'); assert.equal(closeMinute(S[i]), 780); assert.deepEqual(H.map((h) => run(stock(), at(i, 700))[h].due), [true, true, true, false, true], 'a half day');
   const hole = run(stock(1, (k, m) => k === E && m >= 575 && m < 582), at(E)); assert.ok(H.every((h) => hole[h].outcome.status === 'no-price-within-5-minutes' && !hole[h].trades)); const two = run(stock(1, (k, m) => k === E && m >= 575 && m < 577), at(E)); near(two[15].outcome.closing.log, Math.log(wave(E, 592) / wave(E, 577)));
   assert.equal(run(stock(), at(40))[60].outcome.status, 'baseline-insufficient'); assert.equal(baseline([], { track: 'intraday', before: 'x' }).status, 'baseline-insufficient');
+});
+test('other industries: a separate check that changes nothing in the main result, and refuses to mix', () => {
+  const small = clone([...swing, ...day]), cut3 = (g) => g.rows.filter((r, i) => i % 3 === 0), other = small.map((g) => ({ ...g, rows: clone(cut3(g)).map((r) => ({ ...r, same: 2, others: r.controls.length, controls: r.controls.map((c) => ({ ...c, symbol: `${c.symbol}x`, measures: { ...c.measures, sector: 'OTHER' } })) })) })); small.forEach((g) => cut3(g).forEach((r) => { r.controls = r.controls.slice(0, 2); }));
+  const e = evaluate(small), a = viewOf(small, e), b = viewOf(small, e, { other }); let n = 0; for (const [h, l] of Object.entries(b.cards)) l.forEach((c, i) => { const { other: x, ...rest } = c; assert.deepEqual(rest, a.cards[h][i], 'label, numbers, finds and reasons are the same without it'); if (!x) return; n++; assert.equal(x.label ?? x.up.label ?? x.down.label, undefined, 'no verdict'); assert.ok(x.rows.every((r) => !c.rows.some((q) => q.s === r.s && q.d === r.d) && c.left.some((q) => q.s === r.s && q.d === r.d && q.why === 'few-similar') && r.same === 2)); assert.ok(x.balance && Object.keys(x.gaps).length === 4 && x.features.some((f) => f.main)); });
+  assert.equal(n, 45); const same = clone(other); same[1].rows[0].controls[0].measures.sector = same[1].rows[0].measures.sector; assert.throws(() => viewOf(small, e, { other: same }), /same or an unknown industry/); assert.throws(() => viewOf(swing, evaluate(swing), { other: other.slice(0, 20) }), /both comparisons/);
+});
+test('other industries: the same limits, the same list and the same exclusions; only the industry differs', () => {
+  const x = (symbol, sector, price = 20) => ({ symbol, asOf: '2026-12-21', price, dollarVol: 5e7, volatility: 0.03, marketCap: 1e9, sector }), list = { id: 'l', asOf: '2026-12-21', stocks: [x('F', '73'), x('S1', '73'), x('S2', '73'), x('A', '28'), x('B', '36', 25), x('C', '60', 22), x('FAR', '28', 40), x('PICK', '28'), x('NONE', null), { ...x('OLD', '28'), asOf: '2026-12-18' }] }, f = { symbol: 'F', entry: { session: '2026-12-22' } }, o = { picked: new Set(['F', 'PICK']), tests: TESTS['volume-surges'] };
+  const r = matchOther(f, list, o); assert.equal(r.status, 'ok'); assert.deepEqual(r.controls.map((c) => c.symbol), ['A', 'C', 'B']); assert.deepEqual(r.controls.map((c) => c.measures.sector), ['28', '60', '36']); assert.equal(r.left.picked, 1); assert.equal(r.left.stale, 1); assert.equal(r.left['not-similar'], 1);
+  const m = matchControls({ symbol: 'F', session: '2026-12-22' }, list, o); assert.equal(m.status, 'unmatched'); assert.equal(m.available, 2, 'the main rule is as it was');
 });

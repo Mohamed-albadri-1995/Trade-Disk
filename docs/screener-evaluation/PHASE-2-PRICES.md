@@ -87,6 +87,14 @@ The engine's own intraday rules (15, 30, 60 and 120 minutes, and until the close
 - Never held overnight. If the day has not enough time left at the entry minute, the find is left out by the clock alone and named as such.
 - Asked and corrected apart: adding intraday changes no swing answer (a test checks this).
 
+## Too few similar stocks: a separate check (decided 25 December 2026, before any result)
+
+In the first five sessions only 45% of the finds had 3 similar stocks of their own two-digit industry; the gate needs 80%. The main comparison stays as it is: a find with fewer than 3 is unmatched there.
+
+- For exactly those finds, `matchOther` in `plan.mjs` also looks for similar stocks of other, known industries. Same limits on price, dollar volume, volatility and size, same list of the day before, same exclusion of the screener's other picks. The engine is not changed.
+- It is shown on its own page: per find how many stocks of its own and of other industries, the industry of each, the balance of the two groups, and whether they still differ in what the screener looks for.
+- It has no label, adds no question, and is never combined with the main percentages. A test checks that the main result is identical with and without it, and the page is refused if a find is in both.
+
 ## The page
 
 `results.mjs report` also writes `report.html` in the private folder: one file that asks the network for nothing. `page.mjs demo <file>` makes the same page with an invented market. The real page is made from licensed prices and stays private, like the folder. The bucket does not copy it; it can be made again.

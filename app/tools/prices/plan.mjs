@@ -1,6 +1,7 @@
 // Price research — decides what to collect: node tools/prices/plan.mjs <folder> <finds.csv> details|minutes
 //   details  company facts for every stock that could be a control of any find
-//   minutes  picks the controls with the evaluation's own rule, then asks for the minutes of finds and controls
+//   minutes  picks the controls with the evaluation's own rule, then asks for the minutes of finds and controls;
+//            finds without enough of them also get stocks of other industries, for a separate check
 // It never looks at what happened after a find.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -24,16 +25,23 @@ export function wantDetails(finds, market) {
   return [...first];           // [ticker, the first list day it matters]: facts from after that day are never used
 }
 
+// A supplementary look, never part of the main comparison: for a find with too few similar stocks of its own industry,
+// similar stocks of OTHER, known industries. The engine's own matching with the same limits, the same list and the same
+// exclusion of the screener's other picks; only the industry differs. Decided before any price after a find was seen.
+const OTHER = { ...METHOD, controls: { ...METHOD.controls, sameSector: false } };
+export function matchOther(f, snapshot, options) {
+  const own = snapshot.stocks.find((x) => x.symbol === f.symbol); return matchControls({ symbol: f.symbol, session: f.entry.session }, { ...snapshot, stocks: snapshot.stocks.filter((x) => x.symbol === f.symbol || (x.sector && x.sector !== own?.sector)) }, { ...options, method: OTHER });
+}
 export function match(finds, market) {
   const picked = new Map(); for (const f of finds) { const k = `${f.screener}|${f.entry.session}`; if (!picked.has(k)) picked.set(k, new Set()); picked.get(k).add(f.symbol); }
-  return finds.map((f) => ({ ...f, match: matchControls({ symbol: f.symbol, session: f.entry.session }, market.snapshot(listDay(market, f.entry.session)), { picked: picked.get(`${f.screener}|${f.entry.session}`), tests: TESTS[f.screener] }) }));
+  return finds.map((f) => { const list = market.snapshot(listDay(market, f.entry.session)), o = { picked: picked.get(`${f.screener}|${f.entry.session}`), tests: TESTS[f.screener] }, main = matchControls({ symbol: f.symbol, session: f.entry.session }, list, o); return { ...f, match: main, other: main.status === 'ok' ? null : matchOther(f, list, o) }; });
 }
 
 export function wantMinutes(matched, market) {
   const { lookback, horizons } = METHOD.tracks.swing, back = lookback + Math.max(...horizons) + 1, fwd = Math.max(...horizons), out = new Map(), last = market.sessions.length - 1;
   for (const f of [...matched].sort((a, b) => ORDER.indexOf(a.screener) - ORDER.indexOf(b.screener))) {
     const i = market.index.get(f.entry.session); if (i == null) continue; const lo = Math.max(0, i - back), hi = Math.min(last, i + fwd);
-    for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol)]) { const e = out.get(t); if (e) { e[0] = Math.min(e[0], lo); e[1] = Math.max(e[1], hi); } else out.set(t, [lo, hi]); }
+    for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol), ...(f.other?.controls || []).map((c) => c.symbol)]) { const e = out.get(t); if (e) { e[0] = Math.min(e[0], lo); e[1] = Math.max(e[1], hi); } else out.set(t, [lo, hi]); }
   }
   return [...out].map(([t, [a, b]]) => [t, market.sessions[a], market.sessions[b]]);
 }
@@ -45,7 +53,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   else if (step === 'minutes') {
     const missing = want.details.filter(([t]) => !market.details(t)).length; if (missing) throw new Error(`${missing} company facts are not collected yet`);
     const m = match(finds, market); want.minutes = wantMinutes(m, market); store.write('matched', m); store.write('want', want);
-    for (const [s, l] of Map.groupBy(m, (f) => f.screener)) { const why = {}; for (const f of l) if (f.match.status !== 'ok') { const w = f.match.why.replace(/\d+/g, 'N'); why[w] = (why[w] || 0) + 1; } console.log(s, l.length, 'finds,', l.filter((f) => f.match.status === 'ok').length, 'with controls', JSON.stringify(why)); }
+    for (const [s, l] of Map.groupBy(m, (f) => f.screener)) { const why = {}; for (const f of l) if (f.match.status !== 'ok') { const w = f.match.why.replace(/\d+/g, 'N'); why[w] = (why[w] || 0) + 1; } console.log(s, l.length, 'finds,', l.filter((f) => f.match.status === 'ok').length, 'with controls,', l.filter((f) => f.other?.status === 'ok').length, 'more with controls of other industries only,', JSON.stringify(why)); }
     const n = want.minutes.reduce((a, [, x, y]) => a + market.index.get(y) - market.index.get(x) + 1, 0); console.log(`${want.minutes.length} stocks, ${n} stock-days of minutes`);
   } else throw new Error('details or minutes?');
 }

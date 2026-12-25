@@ -44,21 +44,22 @@ def facts(t,i):
     k=rd('details/'+safe(t)) if os.path.exists(f'{D}/details/{safe(t)}.json.gz') else {}; k=k if k.get('d') and not k.get('missing') else dict(d='9999',shares=None,sic=None); m=sum(r)/len(r) if r else 0; known=k['d']<=days[i]
     return dict(price=b[3],dollarVol=sum(vol)/len(vol) if len(vol)>=15 else None,volatility=math.sqrt(sum((x-m)**2 for x in r)/(len(r)-1)) if len(r)>=15 else None,marketCap=k['shares']/fac(t,k['d'])*fac(t,days[i])*b[3] if known and k['shares'] else None,sector=k['sic'][:2] if known and k['sic'] else None)
 LIM=dict(price=1.6,dollarVol=2.5,volatility=1.4,marketCap=4)
-def similar(t,i,picked):
+def similar(t,i,picked,other=False):
+    # returns (how many fit, the chosen ones); other = only stocks of other, known industries
     me=facts(t,i); names=[x[0] for x in rd('lists/'+days[i])['stocks']]
-    if t not in names or not me or not me['sector'] or not all(me[k] for k in('price','dollarVol','volatility')): return []
+    if t not in names or not me or not (me['sector'] or other) or not all(me[k] for k in('price','dollarVol','volatility')): return 0,[]
     out=[]
     for u in names:
         if u==t or u in picked: continue
         f=facts(u,i)
-        if not f or f['sector']!=me['sector'] or not all(f[k] for k in('price','dollarVol','volatility')): continue
+        if not f or (not f['sector'] or f['sector']==me['sector'] if other else f['sector']!=me['sector']) or not all(f[k] for k in('price','dollarVol','volatility')): continue
         z=[];unk=0;good=True
         for k,l in LIM.items():
             if not me[k]: continue
             if not f[k]: unk+=1; continue
             q=abs(math.log(f[k]/me[k]))/math.log(l); good&=q<=1; z.append(q*q)
         if good: out.append((unk,math.sqrt(sum(z)/len(z)),u))
-    out.sort(); return [u for *_,u in out[:5]] if len(out)>=3 else []
+    out.sort(); return len(out),[u for *_,u in out[:5]] if len(out)>=3 else []
 mad=lambda r:(lambda m:1.4826*median([abs(x-m) for x in r]))(median(r))
 memoU={}
 def ruler(t,i,m,h,intra):
@@ -130,7 +131,7 @@ for x,d,s,t in sorted(rows):
 finds=[(s,t,i,m) for (s,t,i),m in seen.items() if i<N]
 pick=defaultdict(set)
 for s,t,i,m in finds: pick[s,i].add(t)
-sim={(s,t,i):similar(t,i-1,pick[s,i]) for s,t,i,m in finds}; f0={}
+fit={(s,t,i):similar(t,i-1,pick[s,i]) for s,t,i,m in finds}; sim={k:v[1] for k,v in fit.items()}; oth2={k:similar(k[1],k[2]-1,pick[k[0],k[2]],True)[1] for k in fit if not sim[k]}; f0={}
 def dv(t,i):
     k=(t,i)
     if k not in f0: x=facts(t,i-1); f0[k]=x['dollarVol'] if x else None
@@ -197,6 +198,30 @@ for T in page['tracks']:
                     sp_=1 if intra else h+1; lo,hi=rng([((p[3]==b)-(p[4]==b),p[5],p[1]//sp_,p[0],p[2],(p[0],p[1])) for p in P],sp_); eq('range low|'+tag+k,c[k]['low'],lo,1e-6); eq('range high|'+tag+k,c[k]['high'],hi,1e-6)
                 ok=[x for q,x in tr[k] if q=='ok']; op=[x for q,x in tr[k] if q=='open']; eq('after costs|'+tag+k,c[k]['r'],sum(ok)/len(ok) if ok else None); eq('no known end|'+tag+k,c[k]['open'],len(op))
                 if op and k=='up': eq('as total loss|'+tag,c[k]['lost'],(sum(ok)+sum(op))/(len(ok)+len(op)))
+# the separate check with stocks of other industries: only finds the main comparison could not match
+for T in page['tracks']:
+    for h in T['horizons']:
+        intra=T['key']=='intraday'
+        for c in page['cards'][str(h)]:
+            x=c.get('other') or dict(rows=[],compared=0); R={(r['s'],r['d']):r for r in x['rows']}; main={(r['s'],r['d']) for r in c['rows']}; P=[]; cnt=0; tag=f"{c['key']} {h}"
+            eq('other industries: in both|'+tag,len(main&set(R)),0)
+            for s,t,i,m in finds:
+                if s!=c['key'] or not oth2.get((s,t,i)): continue
+                a=look(t,i,m,h,intra,dv(t,i)); good=[(u,y) for u,y in ((u,look(u,i,m,h,intra,dv(u,i))) for u in oth2[s,t,i]) if y[0]=='ok'] if a[0]=='ok' else []
+                if len(good)<3: continue
+                cnt+=1; r=R.get((t,days[i]))
+                if not r: bad.append(('other industries: row missing|'+tag+t,0,0)); continue
+                eq('other industries: same-industry count|'+tag+t,r['same'],fit[s,t,i][0]); eq('other industries: stocks|'+tag+t,sorted(y['s'] for y in r['c']),sorted(u for u,_ in good)); C={y['s']:y for y in r['c']}; eq('other industries: strong|'+tag+t,r['b'],band(a[1],a[2]))
+                for u,y in good:
+                    if u in C: eq('other industries: move|'+tag+u,C[u]['m'],y[1],2e-5); eq('other industries: strong|'+tag+u,C[u]['b'],band(y[1],y[2]))
+                    eq('other industries: industry|'+u,page['facts'][u+'|'+days[i-1]][4],facts(u,i-1)['sector']); P.append((t,i,u,band(a[1],a[2]),band(y[1],y[2]),1/len(good)))
+            eq('other industries: counted|'+tag,x['compared'],cnt)
+            for k,b in(('up',1),('down',-1)):
+                if cnt and len(R)==cnt:
+                    ids={}
+                    for p in P: ids.setdefault((p[0],p[1]),[p[3],[]])[1].append(p[4])
+                    eq('other industries: percent|'+tag,x[k]['rate'],sum(v[0]==b for v in ids.values())/cnt); eq('other industries: percent|'+tag+'s',x[k]['normal'],sum(sum(y==b for y in v[1])/len(v[1]) for v in ids.values())/cnt)
+                    sp_=1 if intra else h+1; lo,hi=rng([((p[3]==b)-(p[4]==b),p[5],p[1]//sp_,p[0],p[2],(p[0],p[1])) for p in P],sp_); eq('other industries: range|'+tag+k,x[k]['low'],lo,1e-6); eq('other industries: range|'+tag+k+'h',x[k]['high'],hi,1e-6)
 print('finds',len(finds),'reasons',dict(Counter(l['why'] for x in page['cards'].values() for c in x for l in c['left'])))
 B=Counter(x[0].split('|')[0] for x in bad)
 for k,v in n.items(): print(f'{v:7d} compared, {B[k]:5d} different  {k}')

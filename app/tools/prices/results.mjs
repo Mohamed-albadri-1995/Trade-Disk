@@ -17,7 +17,7 @@ import { openStore, safe } from './store.mjs';
 
 const ok = (o) => o?.status === 'ok', keyOf = (f) => `${f.entry.session}|${f.entry.minute}|${f.discovered}`;
 export function shopping(matched) {      // stock → every moment it has to be measured at, as find or control
-  const out = new Map(); for (const f of matched) for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol)]) { if (!out.has(t)) out.set(t, new Map()); out.get(t).set(keyOf(f), f); } return out;
+  const out = new Map(); for (const f of matched) for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol), ...(f.other?.controls || []).map((c) => c.symbol)]) { if (!out.has(t)) out.set(t, new Map()); out.get(t).set(keyOf(f), f); } return out;
 }
 export function measure(t, moments, { store, market, eps, proceeds = null }) {
   const s = openStock(store, market, t), out = {};
@@ -27,11 +27,12 @@ export function measure(t, moments, { store, market, eps, proceeds = null }) {
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? null])), KEYS = [...Object.keys(METHOD.controls.calipers), 'sector'];
 // what the engine wants: one row per find and holding time. Holds that cannot have ended yet are left out, by date alone
 // swing and intraday are asked, corrected and shown apart
-export function rowsFor(matched, of, market, track = 'swing') {
-  const holds = (m) => (track === 'swing' ? m.horizons : m.intraday), groups = []; for (const p of METHOD.plan[track]) for (const h of METHOD.tracks[track].horizons) groups.push({ screener: p.screener, rules: null, track, horizon: h, rows: matched.filter((f) => f.screener === p.screener).flatMap((f) => {
-    const k = keyOf(f), own = of(f.symbol)[k], r = holds(own)[h]; if (!r.due) return []; const snapshot = pick(f.match.snapshot, ['id', 'asOf']);
-    return [{ account: f.account, rules: null, symbol: f.symbol, session: f.entry.session, sessionIndex: market.index.get(f.entry.session), entry: pick(f.entry, ['session', 'minute']), late: own.entry?.late ?? null, snapshot, measures: pick(f.match.background, KEYS), features: own.features, outcome: r.outcome, trades: r.trades || {},
-      controls: f.match.controls.map((c) => { const m = of(c.symbol)[k]; return { symbol: c.symbol, late: m.entry?.late ?? null, entry: pick(f.entry, ['session', 'minute']), snapshot, measures: c.measures, features: m.features, outcome: holds(m)[h].outcome, trade: holds(m)[h].trades?.long }; }) }];
+// by: 'match' = the main comparison. 'other' = the separate one with stocks of other industries, only for finds the main one could not compare
+export function rowsFor(matched, of, market, track = 'swing', by = 'match') {
+  const holds = (m) => (track === 'swing' ? m.horizons : m.intraday), groups = []; for (const p of METHOD.plan[track]) for (const h of METHOD.tracks[track].horizons) groups.push({ screener: p.screener, rules: null, track, horizon: h, rows: matched.filter((f) => f.screener === p.screener && (by === 'match' || f.other?.status === 'ok')).flatMap((f) => {
+    const k = keyOf(f), own = of(f.symbol)[k], r = holds(own)[h]; if (!r.due) return []; const snapshot = pick(f[by].snapshot, ['id', 'asOf']);
+    return [{ account: f.account, rules: null, symbol: f.symbol, session: f.entry.session, sessionIndex: market.index.get(f.entry.session), entry: pick(f.entry, ['session', 'minute']), late: own.entry?.late ?? null, snapshot, same: f.match.available, others: f.other?.matched ?? 0, measures: pick(f[by].background, KEYS), features: own.features, outcome: r.outcome, trades: r.trades || {},
+      controls: f[by].controls.map((c) => { const m = of(c.symbol)[k]; return { symbol: c.symbol, late: m.entry?.late ?? null, entry: pick(f.entry, ['session', 'minute']), snapshot, measures: c.measures, features: m.features, outcome: holds(m)[h].outcome, trade: holds(m)[h].trades?.long }; }) }];
   }) }); return groups;
 }
 // every hold without an end, by name, so its real proceeds can be looked up and entered with a source
@@ -78,7 +79,7 @@ async function main() {
   if (step === 'earnings') { let n = 0; for (const t of need.keys()) { const c = cikOf(t); if (!c || store.has(`eps/${c}`)) continue; store.write(`eps/${c}`, await fetchEps(c, { agent: 'price-research/1.0' })); n++; await new Promise((r) => setTimeout(r, 300)); } console.log(`${n} companies fetched, ${[...need.keys()].filter((t) => !cikOf(t)).length} without a company number`); }
   else if (step === 'measure') { const [i, n] = part.split('/').map(Number), paid = store.has('proceeds') ? store.read('proceeds') : {}, all = [...shopping(matched)].filter((_, k) => k % n === i); for (const [t, m] of all) { if (store.has(`measured/${safe(t)}`)) continue; const c = need.has(t) && cikOf(t); store.write(`measured/${safe(t)}`, measure(t, m, { store, market, eps: c && store.has(`eps/${c}`) ? store.read(`eps/${c}`) : null, proceeds: paid[t] || null })); } console.log(`${all.length} stocks measured`); }
   else if (step === 'report') { const cache = new Map(), of = (t) => { if (!cache.has(t)) cache.set(t, store.read(`measured/${safe(t)}`)); return cache.get(t); }, groups = [...rowsFor(matched, of, market, 'swing'), ...rowsFor(matched, of, market, 'intraday')], e = evaluate(groups), out = { unresolved: unresolvedIn(groups), until: want.days.at(-1), finds: matched.length, method: e.method, status: e.status, questions: e.questions, verdicts: e.verdicts, rows: summary(groups, e) }; store.write('report', out);
-    const { viewOf } = await import('./view.mjs'), { pageOf } = await import('./page.mjs'), { listScreeners } = await import('../../core/screeners.mjs'), html = pageOf(viewOf(groups, e, { names: Object.fromEntries(listScreeners().map((s) => [s.key, s.name])), planned: matched })); writeFileSync(join(store.root, 'report.html'), html, { mode: 0o600 });
+    const { viewOf } = await import('./view.mjs'), { pageOf } = await import('./page.mjs'), { listScreeners } = await import('../../core/screeners.mjs'), html = pageOf(viewOf(groups, e, { names: Object.fromEntries(listScreeners().map((s) => [s.key, s.name])), planned: matched, other: [...rowsFor(matched, of, market, 'swing', 'other'), ...rowsFor(matched, of, market, 'intraday', 'other')] })); writeFileSync(join(store.root, 'report.html'), html, { mode: 0o600 });
     console.log(JSON.stringify(out.rows.map((r) => [r.screener, r.horizon, r.finds, r.long.key]))); }
   else throw new Error('earnings, measure or report?');
 }
