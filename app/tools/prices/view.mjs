@@ -48,7 +48,7 @@ export function viewOf(groups, evaluated, { names = {}, planned = [], demo = fal
       if (rows.length !== p.match.matched || (rows.length && !(near(rate, p.matchedRate) && near(normal, p.controlRate) && near(rate - normal, p.lift.mean)))) throw new Error(`${g.screener}, ${g.track} ${g.horizon}, ${k}: the stocks on the page do not give the engine's number`);
       const m = money(g.rows.map((r) => ({ t: r.trades[side], day: r.session }))), shown = label[side], why = shown === 'Not testable with current coverage' ? [whyOf('missing-outcomes', x.evidence)] : shown === 'Promising' ? [] : x.why.map((w) => whyOf(w, x.evidence)).filter(Boolean);
       if (shown === 'Insufficient data' && x.key === 'preliminary') why.unshift('Trades without a known end could take the profit away.');
-      card[k] = { n, rate, normal, similar: rows.reduce((a, r) => a + own(r), 0), low: p.lift.low, high: p.lift.high, label: shown, why, r: m.completed.expectancyR, open: m.unresolved, lost: m.unresolved ? m.lost?.expectancyR ?? null : null };
+      card[k] = { n, rate, normal, similar: rows.reduce((a, r) => a + own(r), 0), low: p.lift.low, high: p.lift.high, label: shown, why, r: m.completed.expectancyR, trades: m.completed.trades, open: m.unresolved, lost: m.unresolved ? m.lost?.expectancyR ?? null : null };
     }
     const [headline, text] = rows.length ? overall(card.up, card.down) : ['Nothing to compare yet', 'No find has a result and enough similar stocks.']; card.headline = capital(headline); card.text = text; card.label = RANK.find((l) => card.up.label === l || card.down.label === l); (cards[g.horizon] ||= []).push(card);
   }

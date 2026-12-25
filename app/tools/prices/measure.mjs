@@ -27,7 +27,8 @@ export function openStock(store, market, t) {
     days.set(d, bars);
   }
   const daily = market.sessions.map((day, k) => { const b = market.bar(t, k), f = splitFactor(own, day); return { day, ...(b && b.c > 0 && b.v > 0 ? { o: b.o * f, h: b.h * f, l: b.l * f, close: b.c * f } : { close: null }) }; });
-  const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE)?.o ?? null;
+  // regular hours only, like every entry: at 14:00 a half day is over, and its after-hours price is no price for that minute
+  const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE && b.m < closeMinute(day))?.o ?? null;
   return { t, days, daily, priceAt, listed: daily.some((d) => d.close > 0), scale: (day) => splitFactor(own, day) };
 }
 
