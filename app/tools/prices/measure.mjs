@@ -8,7 +8,7 @@
 import { closeMinute } from '../../core/calendar.mjs';
 import { sideBps } from '../../core/costs.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
-import { baseline, outcome, swingWindows } from '../../core/evaluation/movement.mjs';
+import { baseline, intradayWindows, outcome, swingWindows } from '../../core/evaluation/movement.mjs';
 import { entryBar, secondsAt } from '../../core/evaluation/time.mjs';
 import { referenceTrade } from '../../core/evaluation/trade.mjs';
 import { splitFactor } from './market.mjs';
@@ -54,6 +54,25 @@ export function result(stock, market, entry, { dollarVol, proceeds = null }) {
     const steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), ...later.map((d, k) => ({ ...d, k })).filter((d) => d.close > 0).map(({ k, ...d }) => ({ o: d.o / scale, h: d.h / scale, l: d.l / scale, c: d.close / scale, at: k + 1, day: d.day }))], price = first.bar.o;
     const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, gone = !stock.daily.slice(e + h).some((d) => d.close > 0), trade = (side) => ending({ side, price, steps, U: base.U, costs, last: later.at(-1).close > 0, at: { symbol: stock.t, session: entry.session, minute: entry.minute }, scale, stock, proceeds });
     out.horizons[h] = { due: true, regime: base.regime, outcome: complete ? outcome({ entry: price, steps, complete, base }) : { status: gone ? 'stopped-trading' : 'no-trade-on-a-held-day' }, trades: { long: trade('long'), short: trade('short') } };
+  }
+  return out;
+}
+
+// The same find held for minutes, or until the close of its own day: never overnight, and never mixed with
+// the holds of days. Its U comes from the same stock's past days: same time of day, same length, one day each.
+// due: false = the day had not enough time left; that is known from the clock alone, not from the price.
+const DAY = METHOD.tracks.intraday, firstAt = (b, m) => { let lo = 0, hi = b.length; while (lo < hi) { const k = (lo + hi) >> 1; if (b[k].m < m) lo = k + 1; else hi = k; } return lo; };
+export function dayResult(stock, market, entry, { dollarVol }) {
+  const scale = stock.scale(entry.session), close = closeMinute(entry.session), e = market.index.get(entry.session), out = {}, bars = (stock.days.get(entry.session) || []).filter((b) => b.m < close).map((b) => ({ ...b, o: b.o / scale, h: b.h / scale, l: b.l / scale, c: b.c / scale })), first = entryBar(bars, entry);
+  const missing = !stock.listed ? 'not-on-an-exchange' : !stock.daily[e]?.close ? 'not-traded-that-day' : !first ? 'no-price-after-entry' : first.late >= LATE ? 'no-price-within-5-minutes' : null;
+  for (const h of DAY.horizons) {
+    if (h !== 'close' && entry.minute + h > close) { out[h] = { due: false }; continue; }
+    if (missing) { out[h] = { due: true, outcome: { status: missing } }; continue; }
+    const stop = h === 'close' ? close : first.bar.m + h; if (stop > close) { out[h] = { due: true, outcome: { status: 'horizon-incomplete' } }; continue; }
+    const past = market.sessions.slice(0, e).map((day) => { const end = closeMinute(day), all = stock.days.get(day) || [], to = Math.min(end, h === 'close' ? end : entry.minute + DAY.bucket + h); return { day, close: end, bars: all.slice(firstAt(all, entry.minute), firstAt(all, to)) }; });
+    const base = baseline(intradayWindows(past.map((d) => ({ ...d, bars: d.bars.map((b) => ({ ...b, t: b.m })) })), h, entry, (m) => m), { track: 'intraday', before: entry.session }), price = first.bar.o, steps = bars.slice(first.i).filter((b) => b.m < stop).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: b.m - first.bar.m, day: entry.session }));
+    const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, trade = (side) => referenceTrade({ side, entry: price, steps, U: base.U, costs, at: { symbol: stock.t, session: entry.session, minute: entry.minute } });
+    out[h] = { due: true, regime: base.regime, outcome: outcome({ entry: price, steps, complete: true, base }), trades: { long: trade('long'), short: trade('short') } };
   }
   return out;
 }

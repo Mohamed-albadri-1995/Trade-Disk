@@ -79,6 +79,25 @@ A stock with no trade on one day of a hold, but trading later, is `no-trade-on-a
 
 Splits: a test buys $10,000 at the price as traded, multiplies or divides the number of shares on the split day, and sells at the price as traded. The calculated profit must be the same, for a 2-for-1 split, a 1-for-10 merge and no split, long and short.
 
+## Intraday
+
+The engine's own intraday rules (15, 30, 60 and 120 minutes, and until the close), fed with the stored minutes by `dayResult` in `measure.mjs`. Nothing in the method changed.
+
+- Same finds, same entry minute and same similar stocks as Swing. U comes from the same stock's past days: same time of day, same length.
+- Never held overnight. If the day has not enough time left at the entry minute, the find is left out by the clock alone and named as such.
+- Asked and corrected apart: adding intraday changes no swing answer (a test checks this).
+
+## The page
+
+`results.mjs report` also writes `report.html` in the private folder: one file that asks the network for nothing. `page.mjs demo <file>` makes the same page with an invented market. The real page is made from licensed prices and stays private, like the folder. The bucket does not copy it; it can be made again.
+
+1. Choose the holding time; intraday and swing stand apart.
+2. One card per screener: strong up and strong down, each with the finds, the similar stocks, the difference, its range, the result after costs and the label; then what was seen overall.
+3. Tap a percentage: every find behind it (strong up, strong down, normal, then those left out and why), or every find with its similar stocks counted.
+4. Tap a find: its similar stocks, and the facts they were matched on.
+
+"Strong" always means up or down; one direction is always named. `view.mjs` counts every percentage again from the stocks on the page and refuses to make it if they do not give the engine's number. What is said overall uses the engine's smallest advantage (5 points) and says "So far" until the label is Promising.
+
 ## Keeping the data
 
 `app/tools/prices/bucket.mjs` copies the private folder to a private S3 bucket in its own Railway project, not connected to Trade-Disk.

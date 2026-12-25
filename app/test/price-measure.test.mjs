@@ -59,7 +59,7 @@ test('measure: entry at half-day closes and after hours follows the evaluation r
 test('measure: the whole path ends in the engine, unchanged, and unfinished holds are left out by date', async () => {
   const { measure, rowsFor, shopping, summary } = await import('../tools/prices/results.mjs'), { evaluate } = await import('../core/evaluation/verdict.mjs');
   const x = (i) => `${S[i]},vo,F,${S[i].slice(5, 7)}${S[i].slice(8)}080000`, m = match(readFinds([x(N - 25), x(N - 12), x(N - 3)].join('\n')), market), done = new Map([...shopping(m)].map(([t, k]) => [t, measure(t, k, { store, market, eps: null })])), g = rowsFor(m, (t) => done.get(t), market);
-  assert.equal(g.length, 20); const vo = (h) => g.find((q) => q.screener === 'volume-surges' && q.horizon === h).rows; assert.deepEqual([1, 5, 10, 20].map((h) => vo(h).length), [3, 2, 2, 1]);
+  assert.equal(g.length, 20); { const d = rowsFor(m, (t) => done.get(t), market, 'intraday'); assert.equal(d.length, 25); assert.ok(d.every((q) => q.track === 'intraday')); assert.equal(evaluate([...g, ...d]).questions, 90); } const vo = (h) => g.find((q) => q.screener === 'volume-surges' && q.horizon === h).rows; assert.deepEqual([1, 5, 10, 20].map((h) => vo(h).length), [3, 2, 2, 1]);
   const s = summary(g, evaluate(g)).find((q) => q.screener === 'volume-surges' && q.horizon === 5); assert.equal(s.finds, 2); assert.equal(s.long.key, 'insufficient'); assert.ok(s.long.why.includes('few-finds')); assert.equal(s.exactMinute, 2); assert.equal(s.missing, 0); assert.equal(summary(g, evaluate(g)).find((q) => q.screener === 'trend-leaders').missing, null);
 });
 test('measure: a split during the hold changes neither the entry, the stop, the target nor the result', () => {
@@ -99,4 +99,11 @@ test('measure: a stock that left the exchange stays in the sum: known cash, an e
 });
 test('measure: one quiet day in a hold is not a disappearance', () => {
   const s = openStock(store, market, 'F'), i = N - 25; s.daily[i + 2] = { day: S[i + 2], close: null }; const h = result(s, market, at(S[i]), { dollarVol: 2e7 }).horizons[5]; assert.equal(h.outcome.status, 'no-trade-on-a-held-day'); assert.equal(h.trades.long.status, 'ok');
+});
+test('measure: the commands themselves, from stored prices to the page', async () => {
+  const { execFileSync } = await import('node:child_process'), { existsSync, readFileSync, statSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), go = (...a) => execFileSync(process.execPath, [new URL('../tools/prices/results.mjs', import.meta.url).pathname, dir, ...a], { encoding: 'utf8' });
+  const x = (i, t = 'F') => `${S[i]},vo,${t},${S[i].slice(5, 7)}${S[i].slice(8)}080000`; store.write('matched', match(readFinds([x(N - 25), x(N - 12), x(N - 3), x(N - 25, 'G')].join('\n')), market)); store.write('want', { days: S, lists: S.slice(N - 44) });
+  go('measure', '0/2'); go('measure', '1/2'); go('report'); const page = join(dir, 'report.html'); assert.equal(statSync(page).mode & 0o777, 0o600); const v = JSON.parse(gunzipSync(Buffer.from(readFileSync(page, 'utf8').match(/id="data">([^<]*)</)[1], 'base64')));
+  assert.equal(v.demo, false); assert.equal(Object.keys(v.cards).length, 9); const c = v.cards[5].find((q) => q.key === 'volume-surges'); assert.equal(c.name, 'Volume Surges'); assert.equal(c.compared, 2); assert.deepEqual(c.left.map((l) => [l.s, l.why]).sort(), [['F', 'unfinished'], ['G', 'no-price-within-5-minutes']]);
+  const m = v.cards[15].find((q) => q.key === 'volume-surges'); assert.deepEqual(m.left.map((l) => l.why).sort(), ['baseline-no-movement', 'baseline-no-movement', 'baseline-no-movement', 'no-price-within-5-minutes'], 'a price that never moves within a day has no ruler'); assert.ok(m.left.every((l) => l.e === 575)); assert.ok(existsSync(join(dir, 'report.json.gz'))); store.write('want', { days: S, lists: S.slice(N - 44), details: [['NEW', S[0]]] }); assert.throws(() => go('report'), /not collected yet/);
 });
