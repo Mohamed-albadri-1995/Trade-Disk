@@ -34,6 +34,7 @@ export const blockOf = (sessionIndex, span) => Math.floor(sessionIndex / span);
 // sessions overlap: 1 with no overlap, about two thirds for long holds.
 export const overlapShare = (span) => { let s = 1; for (let j = 1; j < span; j++) s += 2 * (1 - j / span) ** 2; return s / span; };
 // "At least 5 points" is about the number itself. A sum of fractions can miss it by a hair, and that must not decide.
+// The same for every other limit that is compared with a sum: 10 separate stretches of time, 70% of the pairs.
 export const reaches = (x, least) => x >= least - 1e-12;
 const evenly = (counts) => { const a = [...counts], t = a.reduce((x, y) => x + y, 0); return t ** 2 / a.reduce((x, y) => x + y * y, 0); };
 
@@ -44,7 +45,7 @@ export function clustered(rows, { level } = METHOD.stats, { span = 1 } = {}) {
   rows.forEach((r, i) => { const w = r.w ?? 1, k = r.id ?? i, e = events.get(k) || [0, 0]; e[0] += w * r.x; e[1] += w; events.set(k, e); W += w; A += w * r.x; add(T, r.block, w); add(F, r.find, w); if (r.control != null) add(C, r.control, w); });
   if (!rows.length) return { n: 0, mean: null, low: null, high: null, p: null, effective: 0, blocks: 0, finds: 0, controls: 0, worth: 0 };
   const mean = A / W, worth = Math.min(evenly(T.values()), evenly(F.values()), C.size ? evenly(C.values()) : Infinity), out = { n: events.size, mean, blocks: T.size, finds: F.size, controls: C.size, worth };
-  if (worth < 2) return { ...out, low: null, high: null, p: null, effective: worth };
+  if (!reaches(worth, 2)) return { ...out, low: null, high: null, p: null, effective: worth };
   // sums of the leftover (x − mean) per stretch, per stock, and per pair of stocks (to take out what two shared stocks count twice)
   const t = new Map(), s = new Map(), pair = new Map(), ts = new Map(), tp = new Map(), squares = (m) => { let a = 0; for (const v of m.values()) a += v * v; return a; };
   for (const r of rows) { const u = (r.w ?? 1) * (r.x - mean) / W, own = r.control != null && r.control !== r.find; add(t, r.block, u); for (const k of own ? [r.find, r.control] : [r.find]) { add(s, k, u); add(ts, `${r.block}|${k}`, u); } if (own) { const k = r.find < r.control ? `${r.find}|${r.control}` : `${r.control}|${r.find}`; add(pair, k, u); add(tp, `${r.block}|${k}`, u); } }

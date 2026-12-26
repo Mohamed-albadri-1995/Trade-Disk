@@ -13,7 +13,7 @@ import { RELEASE } from '../core/evaluation/release.mjs';
 import { trustedMethod } from '../core/evaluation/trusted.mjs';
 import { EVIDENCE, engine } from './evaluation-release.mjs';
 import { finalLook, freeze, intact } from '../core/evaluation/freeze.mjs';
-import { blockOf, clustered, falseDiscovery, overlapShare, random, spanOf, tQuantile, tTail } from '../core/evaluation/stats.mjs';
+import { blockOf, clustered, falseDiscovery, overlapShare, random, reaches, spanOf, tQuantile, tTail } from '../core/evaluation/stats.mjs';
 import * as VERDICT from '../core/evaluation/verdict.mjs';
 import { describe } from '../core/evaluation/report.mjs';
 import { SCREENERS } from '../core/screeners.mjs';
@@ -212,6 +212,7 @@ const pairOf = (n, i, x = {}, f = 1, own = 12) => ({ event: { ...u('E'), price: 
 test('controls: the report shows how many matched, how alike they are, repeats, and whether the tested feature still differs', () => {
   const all = (x, f, own) => matchReport(Array.from({ length: 10 }, (_, i) => pairOf(3 + (i % 3), i, x, f, own)), V), good = all(); assert.deepEqual([good.events, good.matched, good.averagePerEvent, good.balance, good.sameSector], [10, 10, 3.9, 'good', 1]); assert.deepEqual(good.perEvent, [0, 0, 0, 4, 3, 3]); near(good.mostUsed, 10 / 39); assert.equal(good.controlStocks, 30); assert.ok(good.worthControls < 12, 'one control used ten times is not ten controls'); assert.deepEqual(good.listAge, { oldest: 1, allowed: 1 });
   const state = (...a) => all(...a).features[0].state; assert.equal(good.features[0].above, 1); assert.deepEqual([state(), state({}, 12), state({}, null), state({}, 5, 1)], ['differs', 'matched-away', 'unknown', 'differs'], 'lower is a difference too');
+  const part = (n) => matchReport(Array.from({ length: 10 }, (_, i) => pairOf(3, i, {}, 1, i < n ? 12 : 0)), V).features[0].state; assert.deepEqual([7, 6, 4, 3].map(part), ['differs', 'matched-away', 'matched-away', 'differs'], '70% is at least 70%, whatever the last digit of the sum');
   assert.equal(all({ price: 40 }).balance, 'poor'); assert.equal(all({ sector: 'Energy' }).sameSector, 0); assert.ok(Math.abs(all({ price: 40 }).measures.price.gap) > 1);
 });
 test('controls: finds with fewer than 3 controls are counted, but never colour the diagnostics', () => {
@@ -228,6 +229,10 @@ test('controls: the diagnostics and the performance comparison use the very same
 test('statistics: Student’s t against printed tables, false-discovery against a worked case', () => {
   for (const [q, df, t] of [[0.975, 1, 12.706], [0.975, 9, 2.262], [0.975, 29, 2.045], [0.95, 10, 1.812], [0.995, 5, 4.032]]) near(tQuantile(q, df), t, 0.001); near(tTail(0, 7), 0.5, 1e-9);
   assert.deepEqual(falseDiscovery([0.01, 0.04, 0.03, null, 0.5]).map((x) => x && +x.toFixed(4)), [0.05, 0.0667, 0.0667, null, 0.625], 'the unanswered question was asked too');
+});
+test('statistics: ten stretches of time with equal votes are ten, whatever the last digit of the sum', () => {
+  const equal = (k) => clustered(Array.from({ length: k * 6 }, (_, i) => ({ x: i % 2, block: Math.floor(i / 6), find: `f${Math.floor(i / 6)}`, control: `c${i}`, w: 1 / 3, id: Math.floor(i / 3) }))).worth, worths = Array.from({ length: 60 }, (_, i) => equal(i + 2));
+  worths.forEach((x, i) => { near(x, i + 2, 1e-12); assert.ok(reaches(x, i + 2), `${i + 2}`); }); assert.ok(worths.some((x, i) => x < i + 2), 'a sum that misses its number by a hair does happen'); assert.ok(!reaches(9.999, 10));
 });
 const facts = (n, f) => Array.from({ length: n }, (_, i) => ({ x: 0, block: i % 40, find: `f${i % 80}`, id: i, ...f(i) }));
 test('statistics: same input, same answer; one busy day or one stock is not a hundred facts', () => {
@@ -361,6 +366,8 @@ test('boundary: only a full report can say good; one screener judged by hand nev
   for (const extra of [{}, { asked: 48 }, { asked: 1e9 }, { questions: 48, planned: 48 }]) for (const q of [a.all.lift.p, 0]) assert.deepEqual(decide(a, q, { method: M, ...extra }), { key: 'preliminary', why: ['outside-a-full-report'] });
   assert.deepEqual(Object.keys(VERDICT).sort(), ['assess', 'decide', 'evaluate'], 'a new way out of this file must be looked at'); assert.throws(() => judge(full('swing', { 5: rows }).filter((g) => g.screener === 's')), /incomplete/);
   const x = answer(rows, 'long'); assert.ok(Math.abs(x.q - 48 * a.all.lift.p) < 1e-15, 'the empty screeners still count: 48 questions, not 1'); assert.equal(answer(rows.map((r) => ({ ...r })), 'long').q, x.q);
+  // the direction is asked just as often: the less certain of the two counts, to this side only, and the other side cannot claim it
+  const { lift, lean } = a.all; assert.ok(lean.mean > 0 && lean.p > 0); assert.ok(Math.abs(x.both - 48 * Math.max(lift.p, lean.p / 2)) < 1e-12, `${x.both}`); assert.equal(answer(rows, 'short').both, 1);
 });
 /* ---------------------------------------------------------------- what cannot be handed in */
 const PUT = { frozenOn: '2027-03-01', finalCutoff: '2028-02-01', plan: PLAN };
@@ -395,7 +402,7 @@ test('unseen days: a missing feature, balance or trade there cannot hide behind 
 test('the method cannot be changed by accident', () => { assert.throws(() => { METHOD.minLift = 0; }); assert.throws(() => { METHOD.tracks.swing.minHistory = 1; }); assert.equal(METHOD.minLift, 0.05); });
 test('good needs every single condition: take any one away and it is not good', () => {
   const left = () => ({ symbol: 0.1, session: 0.1, control: 0.1 }), full = () => ({ completed: 400, days: 60, symbols: 80, blocks: 40, coverage: 0.99, controlCoverage: 0.95, lift: { mean: 0.12, low: 0.07, high: 0.17, worth: 30 }, lean: { mean: 0.09, low: 0.05, high: 0.13, withoutBest: left() }, hold: { mean: 0.02, low: 0.005, high: 0.035, n: 400, costed: true, borrow: { status: 'verified' } }, withoutBest: left(), match: { balance: 'good', features: [{ key: 'a', main: true, state: 'differs' }, { key: 'b', main: true, state: 'differs' }, { key: 'c', main: false, state: 'matched-away' }] } });
-  const ask = (change = () => {}, q = 0.001, m = M) => { const a = { side: 'long', track: 'swing', provenance: 'known', final: { state: 'reached' }, all: full(), development: full(), unseen: full() }; change(a); return decide(a, q, { method: m }); };
+  const ask = (change = () => {}, q = 0.001, m = M, both = q) => { const a = { side: 'long', track: 'swing', provenance: 'known', final: { state: 'reached' }, all: full(), development: full(), unseen: full() }; change(a); return decide(a, q, { both, method: m }); };
   assert.deepEqual(ask(), { key: 'preliminary', why: ['outside-a-full-report'] }, 'nothing else is missing: a full report would call this good');
   const five = 0.12121212121212122 - 0.07121212121212124; assert.ok(five < 0.05); assert.deepEqual(ask((a) => { for (const p of [a.all, a.unseen]) { p.lift.mean = five; p.lean.mean = five; } }).why, ['outside-a-full-report'], 'exactly 5 points is at least 5 points, whatever the last digit of the sum');
   const cases = { 'under 5 points': [(a) => { a.all.lift = { mean: 0.045, low: 0.01, high: 0.08, worth: 30 }; }, 'insufficient', 'too-uncertain'], 'range touches zero': [(a) => { a.all.lift.low = -0.01; }, 'insufficient', 'too-uncertain'],
@@ -408,5 +415,6 @@ test('good needs every single condition: take any one away and it is not good', 
     'poor controls': [(a) => { a.all.match.balance = 'poor'; }, 'insufficient', 'controls-not-alike'], 'feature gone': [(a) => { a.all.match.features[1].state = 'matched-away'; }, 'insufficient', 'feature-matched-away'], 'unseen feature unknown': [(a) => { a.unseen.match.features[1].state = 'unknown'; }, 'preliminary', 'feature-difference-not-shown-on-unseen-days'], 'balance unknown': [(a) => { a.all.match.balance = 'unknown'; }, 'preliminary', 'control-balance-not-shown'], 'unseen balance unknown': [(a) => { a.unseen.match.balance = 'unknown'; }, 'preliminary', 'control-balance-not-shown-on-unseen-days'], 'one main feature unknown': [(a) => { a.all.match.features[1].state = 'unknown'; }, 'preliminary', 'feature-difference-not-shown'], 'final look': [(a) => { a.final.state = 'final-look-not-reached'; }, 'preliminary', 'final-look-not-reached'], 'unseen holds left out': [(a) => { a.unseen.hold.n = 300; }, 'preliminary', 'holds-missing'], 'holds left out': [(a) => { a.all.hold.n = 300; }, 'preliminary', 'holds-missing'], 'repeats': [(a) => { a.all.lift.worth = 9; }, 'insufficient', 'too-much-repeated-evidence'],
     '99 finds': [(a) => { a.all.completed = 99; }, 'insufficient', 'few-finds'], '29 days': [(a) => { a.all.days = 29; }, 'insufficient', 'few-days'], '29 stocks': [(a) => { a.all.symbols = 29; }, 'insufficient', 'few-stocks'], '9 periods': [(a) => { a.all.blocks = 9; }, 'insufficient', 'few-separate-periods'], 'missing results': [(a) => { a.all.coverage = 0.89; }, 'insufficient', 'missing-outcomes'], 'few controls': [(a) => { a.all.controlCoverage = 0.79; }, 'insufficient', 'few-controls'] };
   for (const [name, [change, key, why]] of Object.entries(cases)) { const k = ask(change); assert.equal(k.key, key, name); assert.ok(k.why.includes(why), `${name}: ${k.why}`); }
-  assert.deepEqual(ask(undefined, 0.06), { key: 'insufficient', why: ['too-uncertain'] }, 'one lucky answer among many questions'); assert.deepEqual(ask(undefined, null).key, 'insufficient'); assert.deepEqual(ask(undefined, 0.001, { ...METHOD, calibration: { status: 'validated' } }).why, ['method-is-a-draft', 'method-not-frozen', 'outside-a-full-report']);
+  assert.deepEqual(ask(undefined, 0.06), { key: 'insufficient', why: ['too-uncertain'] }, 'one lucky answer among many questions'); assert.deepEqual(ask(undefined, null).key, 'insufficient');
+  for (const both of [0.06, null]) assert.deepEqual(ask(undefined, 0.001, M, both), { key: 'insufficient', why: ['direction-uncertain'] }, 'surely more strong moves, but the direction may be one lucky answer among many'); assert.equal(ask(undefined, 0.001, M, 0.05).key, 'preliminary'); assert.deepEqual(ask(undefined, 0.001, { ...METHOD, calibration: { status: 'validated' } }).why, ['method-is-a-draft', 'method-not-frozen', 'outside-a-full-report']);
 });

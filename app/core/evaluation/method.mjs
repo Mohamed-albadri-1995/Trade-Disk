@@ -7,7 +7,7 @@ import { deepFreeze } from './fixed.mjs';
 import { TESTS } from './tests.mjs';
 
 export const METHOD = deepFreeze({
-  version: 'evaluation-1-draft-6',
+  version: 'evaluation-1-draft-7',
   status: 'draft',                          // 'draft' or 'frozen'. While it is a draft, no answer can be Good
   frozenOn: null,                           // 'YYYY-MM-DD': only finds after this day count as unseen
   finalCutoff: null,                        // the last day that counts, fixed when freezing (freeze.mjs)

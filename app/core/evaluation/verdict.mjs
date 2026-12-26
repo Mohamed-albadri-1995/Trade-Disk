@@ -53,7 +53,7 @@ function part(rows, side, { method, span, tests, track, horizon }) {
     hold: { ...cl(held.map(({ t, r }) => ({ x: t.net, id: id(r), block: block(r), find: r.symbol }))), costed: held.length > 0 && held.every(({ t }) => t.costSource), borrow: side === 'long' ? null : { status: rows.length && refused.every((w) => !w) ? 'verified' : 'unverified', verified: refused.filter((w) => !w).length, finds: rows.length, why } },
   };
 }
-const gateOf = (p, { gate: g, controls: c }) => [p.completed < g.events && 'few-finds', p.days < g.days && 'few-days', p.symbols < g.symbols && 'few-stocks', p.blocks < g.blocks && 'few-separate-periods', !(p.lift.worth >= g.worth) && 'too-much-repeated-evidence', !(p.coverage >= g.coverage) && 'missing-outcomes', !(p.controlCoverage >= c.minCoverage) && 'few-controls', p.match.balance === 'poor' && 'controls-not-alike', p.match.features.some((f) => f.main && f.state === 'matched-away') && 'feature-matched-away'].filter(Boolean);
+const gateOf = (p, { gate: g, controls: c }) => [p.completed < g.events && 'few-finds', p.days < g.days && 'few-days', p.symbols < g.symbols && 'few-stocks', p.blocks < g.blocks && 'few-separate-periods', !reaches(p.lift.worth, g.worth) && 'too-much-repeated-evidence', !(p.coverage >= g.coverage) && 'missing-outcomes', !(p.controlCoverage >= c.minCoverage) && 'few-controls', p.match.balance === 'poor' && 'controls-not-alike', p.match.features.some((f) => f.main && f.state === 'matched-away') && 'feature-matched-away'].filter(Boolean);
 
 // asOf: the day the report is made, 'YYYY-MM-DD'. tests: what the screener tests (tests.mjs).
 export function assess(found, side, { track, horizon, tests, asOf = null, method = METHOD }) {
@@ -70,15 +70,17 @@ export function assess(found, side, { track, horizon, tests, asOf = null, method
 const alike = ({ match: m }) => ['good', 'fair'].includes(m.balance) && (m.sameSector == null || m.sameSector === 1), shown = ({ match: m }) => m.features.filter((f) => f.main).every((f) => f.state === 'differs');
 // Weighs one question. It never says Good itself: with nothing missing it says preliminary, and
 // `why` is empty. Not exported, so that only evaluate() below can turn that into Good.
-function weigh(a, q, method) {
-  const { all, unseen, development } = a, m = method.minLift, L = all.lift, N = all.lean, H = all.hold, short = gateOf(all, method), sure = q != null && q <= method.stats.falseDiscovery, say = (key, why) => ({ key, why: [].concat(why) });
+// q: how likely luck is behind the strong moves, both: behind the strong moves and the direction together,
+// each corrected for every question asked.
+function weigh(a, q, both, method) {
+  const { all, unseen, development } = a, m = method.minLift, L = all.lift, N = all.lean, H = all.hold, short = gateOf(all, method), safe = (x) => x != null && x <= method.stats.falseDiscovery, sure = safe(q), say = (key, why) => ({ key, why: [].concat(why) });
   if (short.length || L.low == null) return say('insufficient', short.length ? short : 'few-separate-periods');
   if (L.high < 0 && reaches(-L.mean, m) && sure) return say('unfavorable', 'fewer-strong-moves-than-similar-stocks');
   if (L.high < m) return say('none', 'no-material-advantage-over-similar-stocks');
   if (!(L.low > 0 && reaches(L.mean, m) && sure)) return say('insufficient', 'too-uncertain');
   // Wilder stocks have more strong moves up AND down, and that alone is no advantage: the space must lean to this side as well.
   if (N.high != null && N.high < m) return say('none', 'no-direction');
-  if (!(N.low > 0 && reaches(N.mean, m))) return say('insufficient', 'direction-uncertain');
+  if (!(N.low > 0 && reaches(N.mean, m) && safe(both))) return say('insufficient', 'direction-uncertain');
   if (H.high != null && H.high <= 0) return say('none', 'holding-loses');
   if (!(H.mean > 0)) return say('insufficient', 'holding-earns-nothing');
   const missing = [method.status !== 'frozen' && 'method-is-a-draft', !method.frozenOn && 'method-not-frozen', method.status === 'frozen' && !intact(method) && 'method-changed-after-freezing', a.final.state !== 'reached' && a.final.state, method.calibration.status !== 'validated' && 'U-not-validated-at-the-entry-minute', a.provenance !== 'known' && 'unknown-rules', a.side === 'short' && H.borrow?.status !== 'verified' && 'borrow-not-verified', !H.costed && 'costs-not-stated',
@@ -89,7 +91,13 @@ function weigh(a, q, method) {
 }
 // For looking at one question by hand. a: assess(...); q: its false-discovery rate. It can never be
 // Good, whatever it is given: one question on its own cannot show how many were asked.
-export function decide(a, q, { method = METHOD } = {}) { const k = weigh(a, q, method); return k.key === 'preliminary' ? { key: k.key, why: [...k.why, 'outside-a-full-report'] } : k; }
+export function decide(a, q, { both = q, method = METHOD } = {}) { const k = weigh(a, q, both, method); return k.key === 'preliminary' ? { key: k.key, why: [...k.why, 'outside-a-full-report'] } : k; }
+
+// Promising says two things at once: more strong moves to a side, AND more space on it. Luck needs only the weaker of the two
+// to be luck, so that one stands for both and is corrected for every question asked, like the strong moves are. Without this,
+// screeners that only pick wilder stocks looked promising by luck in 21 of 100 made-up reports. Half of the lean's p: each side
+// is asked on its own, and luck to the other side is that side's question.
+const weaker = ({ lift: L, lean: N }) => (L.p == null || N.p == null ? null : N.mean > 0 ? Math.max(L.p, N.p / 2) : 1);
 
 // the short table says what the check above found, not what the trades say about themselves
 const withBorrow = (borrow, r) => ({ ...r, firstTouch: { ...r.firstTouch, short: { ...r.firstTouch.short, borrow, label: borrow.status === 'verified' ? null : PRICE_ONLY } } });
@@ -108,10 +116,10 @@ export function evaluate(groups, ...more) {
   const own = (g) => `${g.screener}|${g.rules || null}|${g.track}`;
   checkPlan(groups, method);
   if (new Set(groups.flatMap((g) => g.rows.map((r) => r.account))).size > 1) throw new Error('two accounts must never be evaluated together');
-  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: testsOf(planOf(method, g.track).find((p) => p.screener === g.screener)) }) }))), qs = asked.map(() => null), of = {};
-  for (const track of new Set(groups.map((g) => g.track))) { const at = asked.flatMap((x, i) => (x.g.track === track ? [i] : [])); of[track] = at.length; falseDiscovery(at.map((i) => asked[i].a.all.lift.p)).forEach((q, k) => { qs[at[k]] = q; }); }
-  const judge = (a, q) => { const k = weigh(a, q, method); return k.key === 'preliminary' && !k.why.length ? { key: 'good', why: ['confirmed-on-unseen-days'] } : k; };
-  const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], evidence: a, ...judge(a, qs[i]), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));
+  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: testsOf(planOf(method, g.track).find((p) => p.screener === g.screener)) }) }))), qs = asked.map(() => null), both = asked.map(() => null), of = {};
+  for (const track of new Set(groups.map((g) => g.track))) { const at = asked.flatMap((x, i) => (x.g.track === track ? [i] : [])); of[track] = at.length; for (const [into, p] of [[qs, (all) => all.lift.p], [both, weaker]]) falseDiscovery(at.map((i) => p(asked[i].a.all))).forEach((q, k) => { into[at[k]] = q; }); }
+  const judge = (a, i) => { const k = weigh(a, qs[i], both[i], method); return k.key === 'preliminary' && !k.why.length ? { key: 'good', why: ['confirmed-on-unseen-days'] } : k; };
+  const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], both: both[i], evidence: a, ...judge(a, i), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));
   const verdicts = [...Map.groupBy(answers.filter((x) => x.horizon === method.tracks[x.track].primary), own).values()].map(([l, s]) => {
     const has = (k) => [l, s].filter((x) => x.key === k).map((x) => x.side), good = has('good'), pre = has('preliminary');
     const key = good.length ? `good-${good.length === 2 ? 'both' : good[0]}` : pre.length ? `preliminary-${pre.length === 2 ? 'both' : pre[0]}` : l.key === s.key ? l.key : has('insufficient').length ? 'insufficient' : 'none';
