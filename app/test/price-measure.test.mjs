@@ -42,8 +42,8 @@ test('measure: the outcome, U and costs are what a hand calculation gives', () =
   const i = N - 25, r = result(openStock(store, market, 'F'), market, at(S[i]), { dollarVol: 2e7 }).horizons[5], p = 20 * wave(i, 0), c = 20 * wave(i + 5, 0); near(r.outcome.closing.log, Math.log(c / p));
   const past = []; for (let j = i - 257; j + 5 < i; j++) past.push(Math.log(wave(j + 5, 0) / wave(j, 0))); const med = (a) => { const s = [...a].sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; }, m = med(past); assert.equal(past.length, 252); near(r.outcome.U, 1.4826 * med(past.map((x) => Math.abs(x - m))));
   near(r.holds.long.costPct, 0.3); assert.match(r.holds.long.costSource, /estimated/); assert.match(r.holds.short.label, /not verified/); near(r.holds.long.net, c / p - 1 - 0.003); near(r.holds.short.net, 1 - c / p - 0.003); assert.equal(r.holds.long.held.length, 6);
-  // the highest and the lowest point: the entry day from the entry minute on, then every later day whole
-  const later = [1, 2, 3, 4, 5].map((k) => 20 * wave(i + k, 0)), hi = Math.max(p * 1.001, ...later.map((x) => x * 1.01)), lo = Math.min(p * 0.999, ...later.map((x) => x * 0.99)), up = Math.log(hi / p), down = Math.log(p / lo), x = r.outcome.excursion; near(x.highU, up / r.outcome.U); near(x.lowU, -down / r.outcome.U); near(x.above, up / (up + down));
+  // the highest and the lowest point: the entry day from the entry minute on, then every later day whole. The day files say 1% higher and lower, but no minute shows it
+  const later = [1, 2, 3, 4, 5].map((k) => 20 * wave(i + k, 0)), hi = 1.001 * Math.max(p, ...later), lo = 0.999 * Math.min(p, ...later), up = Math.log(hi / p), down = Math.log(p / lo), x = r.outcome.excursion; near(x.highU, up / r.outcome.U); near(x.lowU, -down / r.outcome.U); near(x.above, up / (up + down));
 });
 test('measure: controls come from the same list, sector and scale, and never from the picks', () => {
   const d = S[N - 25], x = `${d.slice(5, 7)}${d.slice(8)}`, finds = readFinds([`${d},vo,F,${x}080000`, `${d},vo,F,${x}101500`, `${d},vo,G,${x}081500`].join('\n')); assert.equal(finds.length, 2); assert.equal(finds[0].seen, 2); assert.equal(finds[0].entry.minute, 575);
@@ -67,7 +67,7 @@ test('measure: the whole path ends in the engine, unchanged, and unfinished hold
 });
 test('measure: a split during the hold changes neither the entry, the highest and lowest point, nor the result', () => {
   const i = N - 32, r = result(openStock(store, market, 'F'), market, at(S[i]), { dollarVol: 2e7 }), h = r.horizons[5], p = close('F', i); near(r.entry.price, p); assert.ok(p > 35, 'the price seen that day, not half of it');
-  near(h.outcome.closing.ret, wave(i + 5, 0) / wave(i, 0) - 1); near(h.holds.long.gross, wave(i + 5, 0) / wave(i, 0) - 1); near(h.holds.long.price, 2 * close('F', i + 5)); const later = [1, 2, 3, 4, 5].map((k) => wave(i + k, 0) / wave(i, 0)); near(h.outcome.excursion.longMfe, Math.max(1.001, ...later.map((x) => x * 1.01)) - 1); near(h.outcome.excursion.longMae, Math.min(0.999, ...later.map((x) => x * 0.99)) - 1); assert.ok(h.outcome.excursion.longMae > -0.15, 'the split itself is no fall');
+  near(h.outcome.closing.ret, wave(i + 5, 0) / wave(i, 0) - 1); near(h.holds.long.gross, wave(i + 5, 0) / wave(i, 0) - 1); near(h.holds.long.price, 2 * close('F', i + 5)); const later = [1, 2, 3, 4, 5].map((k) => wave(i + k, 0) / wave(i, 0)); near(h.outcome.excursion.longMfe, 1.001 * Math.max(1, ...later) - 1); near(h.outcome.excursion.longMae, 0.999 * Math.min(1, ...later) - 1); assert.ok(h.outcome.excursion.longMae > -0.15, 'the split itself is no fall');
   const s = openStock(store, market, 'F'), d = S[i]; s.days.get(d).unshift({ t: 0, m: 500, o: 1, h: 1, l: 1, c: 1, v: 700 / 0.5 }); near(features(s, market, { day: d, min: 560 }).premarketVolume, 700);
 });
 test('measure: a missing price is never a loss, and is named and counted apart', async () => {
@@ -98,6 +98,15 @@ test('measure: a stock that left the exchange stays in the sum: known cash, or u
   near(m.atLastPrice.winRate, 0.5); near(m.atLastPrice.worst, z); near(m.atLastPrice.drawdown, -z); near(m.atLastPrice.average, (0.02 + z) / 2); const short = money([ok1, { day: 'b', t: u.holds.short }]); assert.equal(short.lost, null); assert.equal(short.unresolved, 1); assert.equal(money([{ day: 'b', t: u.holds.long }]).completed.holds, 0);
   assert.deepEqual(unresolvedIn([{ rows: [{ symbol: 'F', holds: {}, controls: [{ symbol: 'V', hold: u.holds.long }] }] }]), [{ symbol: 'V', lastDay: S[N - 11], find: 0, control: 1 }]);
 });
+test('measure: both files must show a price: no over-the-counter days, and no trade that nobody else saw', () => {
+  const i = N - 25, q = (k) => 20 * wave(k, 0), odd = (x) => ({ ...market, bar: (t, k) => (t === 'F' && k in x ? x[k] && { ...market.bar(t, k), ...x[k] } : market.bar(t, k)) }), hold = (m, h) => result(openStock(store, m, 'F'), m, at(S[i]), { dollarVol: 2e7 }).horizons[h];
+  const s = openStock(store, odd({ [i + 1]: { l: q(i + 1) * 0.5, h: q(i + 1) * 1.5 }, [i + 2]: { c: q(i + 2) * 1.2, h: q(i + 2) * 1.3 } }), 'F'); near(s.daily[i + 1].l, q(i + 1) * 0.999); near(s.daily[i + 1].h, q(i + 1) * 1.001); near(s.daily[i + 2].h, q(i + 2) * 1.2); near(s.daily[i + 2].l, q(i + 2) * 0.999);
+  const plain = hold(market, 1).outcome, same = hold(odd({ [i + 1]: { l: q(i + 1) * 0.5, h: q(i + 1) * 1.5 } }), 1).outcome; assert.deepEqual(same, plain, 'a price in the day file alone changes nothing');
+  // the closing auction is a real price, also on the entry day itself: it belongs to the way
+  near(hold(odd({ [i]: { c: q(i) * 1.2, h: q(i) * 1.2 } }), 1).outcome.excursion.longMfe, 0.2); near(hold(odd({ [i]: { c: q(i) * 0.7, l: q(i) * 0.7 } }), 1).outcome.excursion.longMae, -0.3);
+  // minutes on a day that is not in the day file are trades over the counter
+  const o = openStock(store, odd({ [i - 3]: null, [i]: null }), 'F'); assert.equal(o.priceAt(S[i - 3], 575), null); assert.equal(o.days.get(S[i - 3]).length, 0); near(o.priceAt(S[i - 2], 575), q(i - 2)); assert.equal(hold(odd({ [i]: null }), 5).outcome.status, 'not-traded-that-day');
+});
 test('measure: one quiet day in a hold is not a disappearance', () => {
   const s = openStock(store, market, 'F'), i = N - 25; s.daily[i + 2] = { day: S[i + 2], close: null }; const h = result(s, market, at(S[i]), { dollarVol: 2e7 }).horizons[5]; assert.equal(h.outcome.status, 'no-trade-on-a-held-day'); assert.equal(h.holds.long.status, 'ok', 'its end is known');
 });
@@ -110,7 +119,8 @@ test('measure: the commands themselves, from stored prices to the page', async (
 });
 test('measure: after the close there is no price for a minute, on a half day or in the last minutes', () => {
   const half = '2026-11-27', full = '2026-11-24', b = (d, m) => ({ t: secondsAt(d, m) * 1000, o: m, h: m, l: m, c: m, v: 1 }); store.write('parts/HD/000', { next: null, ...pack([b(full, 779), b(full, 840), b(full, 957), b(full, 961), b(half, 778), b(half, 781), b(half, 840)]) }); store.write('minutes/HD', { t: 'HD', parts: ['000'] });
-  const s = openStock(store, market, 'HD'); assert.equal(s.priceAt(full, 840), 840); assert.equal(s.priceAt(half, 840), null); assert.equal(s.priceAt(half, 778), 778); assert.equal(s.priceAt(half, 779), null); assert.equal(s.priceAt(full, 957), 957); assert.equal(s.priceAt(full, 958), null);
+  for (const d of [half, full]) { const x = store.read(`days/${d}`); store.write(`days/${d}`, { ...x, T: [...x.T, 'HD'], ...Object.fromEntries(['o', 'h', 'l', 'c', 'v'].map((k) => [k, [...x[k], 800]])) }); }
+  const s = openStock(store, openMarket(store, S), 'HD'); assert.equal(s.priceAt(full, 840), 840); assert.equal(s.priceAt(half, 840), null); assert.equal(s.priceAt(half, 778), 778); assert.equal(s.priceAt(half, 779), null); assert.equal(s.priceAt(full, 957), 957); assert.equal(s.priceAt(full, 958), null);
 });
 test('ruler: U is checked for every holding time, from the time before the first list and nothing after it', () => {
   const until = S[N - 60], s = openStock(store, market, 'F'), a = rulerOf(s, market, until), later = openStock(store, market, 'F'); assert.equal(a['swing|1|575'].moves, Math.ceil((N - 60 - 1 - 121) / 10)); assert.ok(a['swing|5|575'].up + a['swing|5|575'].down >= 0 && a['swing|20|575'].moves < a['swing|5|575'].moves && a['intraday|15|575'].noU > 0);

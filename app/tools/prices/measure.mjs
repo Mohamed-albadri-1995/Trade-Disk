@@ -5,6 +5,11 @@
 // A price at a minute = the open of the first bar that traded in that minute or in the four after it
 // (METHOD.validation.late). `late` says how many minutes it waited; 0 = traded in that very minute.
 // Nothing within five minutes → the price is missing and stays missing. Past days follow the same rule.
+//
+// The two kinds of files must agree. A day on which a stock is not in the day file it traded over the counter only: its
+// minutes that day are no exchange prices and are not used. And a day file now and then holds a trade that no minute shows
+// (a lowest price of $100 on a day whose every minute was above $120): a day's highest or lowest price counts only as far
+// as its minutes, or its official close, show it too.
 import { closeMinute } from '../../core/calendar.mjs';
 import { sideBps } from '../../core/costs.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
@@ -26,7 +31,11 @@ export function openStock(store, market, t) {
     for (; i < all.length && all[i].t < zero + 86400; i++) { const b = all[i]; if (b.o > 0 && b.v > 0) bars.push({ t: b.t, m: (b.t - zero) / 60, o: b.o * f, h: b.h * f, l: b.l * f, c: b.c * f, v: b.v / f }); }
     days.set(d, bars);
   }
-  const daily = market.sessions.map((day, k) => { const b = market.bar(t, k), f = splitFactor(own, day); return { day, ...(b && b.c > 0 && b.v > 0 ? { o: b.o * f, h: b.h * f, l: b.l * f, close: b.c * f } : { close: null }) }; });
+  const daily = market.sessions.map((day, k) => {
+    const b = market.bar(t, k), f = splitFactor(own, day); if (!(b && b.c > 0 && b.v > 0)) { days.set(day, []); return { day, close: null }; }
+    const close = b.c * f, seen = days.get(day).filter((x) => x.m >= OPEN && x.m < closeMinute(day)), known = seen.length > 0;
+    return { day, o: b.o * f, h: known ? Math.min(b.h * f, Math.max(close, ...seen.map((x) => x.h))) : b.h * f, l: known ? Math.max(b.l * f, Math.min(close, ...seen.map((x) => x.l))) : b.l * f, close };
+  });
   // regular hours only, like every entry: at 14:00 a half day is over, and its after-hours price is no price for that minute
   const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE && b.m < closeMinute(day))?.o ?? null;
   return { t, days, daily, priceAt, listed: daily.some((d) => d.close > 0), scale: (day) => splitFactor(own, day) };
@@ -53,7 +62,8 @@ export function result(stock, market, entry, { dollarVol, proceeds = null }) {
     if (e + h >= market.sessions.length) { out.horizons[h] = { due: false }; continue; }
     const base = baseline(swingWindows(stock.daily, h, entry, stock.priceAt), { track: 'swing', before: entry.session }), later = stock.daily.slice(e + 1, e + h + 1), complete = usable && later.every((d) => d.close > 0);
     if (!usable) { out.horizons[h] = { due: true, outcome: { status: missing } }; continue; }
-    const steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), ...later.map((d, k) => ({ ...d, k })).filter((d) => d.close > 0).map(({ k, ...d }) => ({ o: d.o / scale, h: d.h / scale, l: d.l / scale, c: d.close / scale, at: k + 1, day: d.day }))], price = first.bar.o;
+    // from the entry on: the minutes of the entry day and its official close, then every later day whole
+    const end = stock.daily[e].close / scale, steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), { o: end, h: end, l: end, c: end, at: 0, day: entry.session }, ...later.map((d, k) => ({ ...d, k })).filter((d) => d.close > 0).map(({ k, ...d }) => ({ o: d.o / scale, h: d.h / scale, l: d.l / scale, c: d.close / scale, at: k + 1, day: d.day }))], price = first.bar.o;
     const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, gone = !stock.daily.slice(e + h).some((d) => d.close > 0), hold = (side) => ending({ side, price, steps, costs, last: later.at(-1).close > 0, at: { symbol: stock.t, session: entry.session, minute: entry.minute }, scale, stock, proceeds });
     out.horizons[h] = { due: true, regime: base.regime, past: pastOf(base), outcome: complete ? outcome({ entry: price, steps, complete, base }) : { status: gone ? 'stopped-trading' : 'no-trade-on-a-held-day' }, holds: { long: hold('long'), short: hold('short') } };
   }

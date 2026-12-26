@@ -156,12 +156,17 @@ def similar(t,i,picked):
 HOURS=dict(swing=(1,5,10,20),intraday=(15,30,60,120,'close'))
 def cost(p,dv): return 2*min(300,max(next(b for m,b in((5e8,3),(1e8,6),(2e7,15),(5e6,35),(1e6,80),(0,200)) if dv>=m) if dv is not None else 35,50/p))/1e4
 def minutes(t):
-    """its minutes in regular hours, and where every day begins and ends among them"""
+    """its minutes in regular hours on days it traded on an exchange, where every day begins and ends among them, and every day's highest and lowest price as far as minutes or close show it"""
     p=[x for x in (rd(f'parts/{safe(t)}/{f}') for f in rd('minutes/'+safe(t))['parts']) if x['m']]; T=np.concatenate([x['t0']//60000+np.array(x['m'],np.int64) for x in p]) if p else np.zeros(0,np.int64); q=[np.concatenate([np.array(x[f],float) for x in p]) if p else np.zeros(0) for f in 'ohlcv']
-    k=np.searchsorted(MID,T,'right')-1; m=T-MID[np.maximum(k,0)]; on=(k>=0)&(m>=570)&(m<CL[np.maximum(k,0)])&(q[4]>0)&(q[0]>0) if len(T) else np.zeros(0,bool); T=T[on]; return T,[x[on] for x in q],np.searchsorted(T,MID),np.searchsorted(T,MID+1440)
+    k=np.searchsorted(MID,T,'right')-1; m=T-MID[np.maximum(k,0)]; on=(k>=0)&(m>=570)&(m<CL[np.maximum(k,0)])&(q[4]>0)&(q[0]>0) if len(T) else np.zeros(0,bool); c=col.get(t); on&=~np.isnan(PX[3,np.maximum(k,0),c]) if c is not None else False
+    T=T[on]; q=[x[on] for x in q]; a=np.searchsorted(T,MID); z=np.searchsorted(T,MID+1440); top=low=None
+    if c is not None:
+        top=PX[1,:,c].copy(); low=PX[2,:,c].copy()
+        for i in np.flatnonzero(z>a): top[i]=min(top[i],max(PX[3,i,c],q[1][a[i]:z[i]].max())); low[i]=max(low[i],min(PX[3,i,c],q[2][a[i]:z[i]].min()))
+    return T,q,z,top,low
 def past(t,B,i,m,h,intra,memo):
     """U from the moves of the same length that began at the same minute on earlier days"""
-    T,(O,H_,L_,C,_),_,_=B; key=(m,intra)
+    T,(O,H_,L_,C,_),*_=B; key=(m,intra)
     if key not in memo:
         at=np.searchsorted(T,MID+m); ok=at<len(T); s=T[np.minimum(at,max(0,len(T)-1))]-MID if len(T) else np.zeros(N); memo[key]=(at,ok&(s<CL)&((s<=m+5) if intra else (s<m+5)),s)
     at,ok,s=memo[key]
@@ -176,7 +181,7 @@ def look(t,B,i,m,h,intra,dv,memo,until):
     d=days[i]
     if intra and h!='close' and m+h>CL[i]: return ('day-too-short',)
     if not intra and i+h>=until: return ('unfinished',)
-    T,(O,H_,L_,C,_),_,ends=B; k=col.get(t)
+    T,(O,H_,L_,C,_),ends,top,low=B; k=col.get(t)
     if k is None or not listed[k]: return ('not-on-an-exchange',)
     if np.isnan(PX[3,i,k]): return ('not-traded-that-day',)
     a=int(np.searchsorted(T,MID[i]+m)); z=int(ends[i])
@@ -189,7 +194,8 @@ def look(t,B,i,m,h,intra,dv,memo,until):
         if end>CL[i]: return ('horizon-incomplete',)
         z=int(np.searchsorted(T,MID[i]+end)); hi,lo,fin=H_[a:z].max(),L_[a:z].min(),C[z-1]
     else:
-        q=PX[1:4,i+1:i+h+1,k]*FAC[i+1:i+h+1,k]/FAC[i,k]; on=~np.isnan(q[2]); whole=bool(on.all()); known=bool(on[-1]); hi,lo=max(H_[a:z].max(),q[0][on].max(initial=0)),min(L_[a:z].min(),q[1][on].min(initial=1e99)); fin=q[2][on][-1] if on.any() else C[z-1]
+        q=np.array([top[i+1:i+h+1],low[i+1:i+h+1],PX[3,i+1:i+h+1,k]])*FAC[i+1:i+h+1,k]/FAC[i,k]; on=~np.isnan(q[2]); whole=bool(on.all()); known=bool(on[-1]); fin=PX[3,i,k]      # the entry day ends with its official close
+        hi,lo=max(H_[a:z].max(),fin,q[0][on].max(initial=0)),min(L_[a:z].min(),fin,q[1][on].min(initial=1e99)); fin=q[2][on][-1] if on.any() else fin
     c=cost(p,dv); g=float(fin)/p-1; up=('ok',g-c) if known else ('open',-1-c); dn=('ok',-g-c) if known else ('open',None)
     if not whole: return ('no-trade-on-a-held-day' if (~np.isnan(PX[3,i+h:,k])).any() else 'stopped-trading',None,None,n,None,None,up,dn)
     if not U: return (why,None,None,n,None,None,up,dn)
