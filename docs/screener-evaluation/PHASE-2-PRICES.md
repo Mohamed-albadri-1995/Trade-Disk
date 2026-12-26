@@ -8,7 +8,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 - Prices are licensed for individual use. They are kept in a private folder outside every git checkout (the code refuses anything else) and are never committed.
 - The Polygon key is read from a file only its owner can open, sent in a header, and removed from every message.
 - Free plan only: at most five requests a minute. If the plan refuses something, the work stops and says so.
-- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 7. The owner approved number 4 and a stricter rule for Promising (draft 6) on 26 December 2026, before any result; the extra protection against luck in draft 7 still waits for the owner's yes (see *Number 4* below). It stays a draft, so nothing can be called Good.
+- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 7. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026, before any result (see *Number 4* below). It stays a draft, so nothing can be called Good.
 
 ## What is collected
 
@@ -96,7 +96,7 @@ Strong moves alone cannot name a side: a screener that only finds wilder stocks 
 
 **Held to the end** has no stop and no target: bought at the entry, sold at the end of the holding time, after costs. It counts every find with a known entry and end, also those without similar stocks. The old test trade with a stop and a target is still described in the tables and decides nothing.
 
-**The same protection against luck for number 4** (draft 7, found while testing; not yet confirmed by the owner). For a screener that only finds wilder stocks, number 3 is surely true, so the direction is the real question, and it is asked 40 times. Its own range is not enough then. Now the less certain of the two findings must also survive the correction for every question asked. The same made-up reports with both rules (40 questions each, about 800 finds a screener; `tools/evaluation-null-check.mjs`):
+**The same protection against luck for number 4** (draft 7, found while testing; confirmed by the owner). For a screener that only finds wilder stocks, number 3 is surely true, so the direction is the real question, and it is asked 40 times. Its own range is not enough then. Now the less certain of the two findings must also survive the correction for every question asked. The same made-up reports with both rules (40 questions each, about 800 finds a screener; `tools/evaluation-null-check.mjs`):
 
 | Reports with a false Promising | Draft 6 | Draft 7 |
 |---|---:|---:|
