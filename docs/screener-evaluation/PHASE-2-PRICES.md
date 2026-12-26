@@ -8,7 +8,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 - Prices are licensed for individual use. They are kept in a private folder outside every git checkout (the code refuses anything else) and are never committed.
 - The Polygon key is read from a file only its owner can open, sent in a header, and removed from every message.
 - Free plan only: at most five requests a minute. If the plan refuses something, the work stops and says so.
-- The evaluation method, U and its limits are unchanged (`app/core/evaluation`, draft 5). The method stays a draft, so nothing can be called Good.
+- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 7. The owner approved number 4 and a stricter rule for Promising (draft 6) on 26 December 2026, before any result; the extra protection against luck in draft 7 still waits for the owner's yes (see *Number 4* below). It stays a draft, so nothing can be called Good.
 
 ## What is collected
 
@@ -32,10 +32,10 @@ These fill in what the method leaves open. They may not change after results are
 3. **Price, dollars traded, volatility:** close on the list day; average over 20 sessions; standard deviation of daily returns over 20 sessions. At least 15 traded days, or unknown.
 4. **Sector:** first two digits of the official SIC code. Unknown is never guessed, so funds and preferred shares have no controls.
 5. **Company size:** shares known on that date × price.
-6. **After the entry day** the reference trade uses daily bars, as the engine describes; a day that touches both levels counts as the stop.
+6. **After the entry day** whole days are used. The entry day itself counts from the entry minute on, and ends with its official close.
 7. **Costs:** the tool's own estimate by price and dollars traded (`app/core/costs.mjs`), both ways. It is an estimate, not a quote.
-8. **Holds that cannot have ended by 23 December** are left out by date alone. A stock that stopped trading during its hold counts as missing.
-9. **No early look:** the report step refuses to run until everything planned is collected.
+8. **Holds that cannot have ended by 23 December** are left out by date alone. A stock that stopped trading during its hold has no result; what it gave is told apart (below).
+9. **No early look:** the report step refuses to run until everything planned is collected. One exception, on 26 December: the calculation was tried on the four screeners whose prices were complete. It printed only how many numbers differ between the two calculators; no result was read, and the files are deleted afterwards.
 
 ## Known before the first result
 
@@ -50,7 +50,7 @@ These fill in what the method leaves open. They may not change after results are
 ## Protections added after review, still before any result
 
 - **Disappeared companies** stay in every dated list they were on, as finds and as possible controls. If one stops trading during a hold, that hold is counted as `stopped-trading`, for finds and controls apart. It has no result, so the report must say that these holds could hide large losses or takeovers.
-- **Splits** take effect on their own date. The entry, stop and target are the prices seen on the entry day; a later split converts only the later bars. Premarket volume is in the shares of that day. Matching uses the price as traded on the list day.
+- **Splits** take effect on their own date. The entry is the price seen on the entry day; a later split converts only the later bars. Premarket volume is in the shares of that day. Matching uses the price as traded on the list day.
 - **Exact and late prices** are counted apart for finds and controls. The finds and controls that traded in the very entry minute are also shown on their own, as a description and not as another question.
 - **Missing** is told per screener and by reason (`not-on-an-exchange`, `no-price-within-5-minutes`, `not-traded-that-day`, `no-price-after-entry`, `stopped-trading`). It never becomes a trade, a loss or a zero. A result speaks only for the finds that have prices, not for the over-the-counter ones.
 
@@ -63,21 +63,56 @@ These fill in what the method leaves open. They may not change after results are
 | No demonstrated advantage | the engine says `none` or `unfavorable` |
 | Promising | the engine says `preliminary`; it is not proof |
 
-Beside each label: win rate, average return after costs, expectancy in R, worst trade and drawdown, for finds and controls; confidence range, sample size, missing prices by reason.
+Beside each label: what the finds gave when held to the end, after costs, how many finds that counts, how many have no known end, and the reasons in words.
 
 ## Companies that left the exchange, and splits (second review, still before any result)
 
-A trade in a stock that left the exchange stays in the performance figures:
+A find in a stock that left the exchange stays in the figures:
 
-1. The stop or target was met before it left: that trade counts as it was.
-2. The cash per share is known from a named source: the trade ends at that cash. Cash without a source is refused.
-3. Otherwise it is **unresolved**. The report shows every performance figure three times (win rate, average return, expectancy, worst trade, drawdown): without these trades, with them at the last traded price, and with them as a total loss, and lists each stock so its proceeds can be looked up. A short has no worst case, so its figure stays empty.
+1. The cash per share is known from a named source: the hold ends at that cash. Cash without a source is refused.
+2. Otherwise it is **unresolved**. The report gives every figure three times (win rate, average, worst, drawdown): without these holds, with them at the last traded price, and with them as a total loss, and lists each stock so its proceeds can be looked up. A short has no worst case, so its figure stays empty.
 
-`Promising` is not given if counting the unresolved trades as total losses takes the profit away. The engine's own comparison with controls uses completed holds only; its rules are unchanged, so the number of unresolved holds stands beside it.
+`Promising` is not given if counting the unresolved holds as total losses takes the profit away. The engine's own comparison with controls uses completed holds only; its rules are unchanged, so the number of unresolved holds stands beside it.
 
 A stock with no trade on one day of a hold, but trading later, is `no-trade-on-a-held-day`, not a disappearance. Cash dividends are not included.
 
 Splits: a test buys $10,000 at the price as traded, multiplies or divides the number of shares on the split day, and sells at the price as traded. The calculated profit must be the same, for a 2-for-1 split, a 1-for-10 merge and no split, long and short.
+
+## Number 4 and what Promising needs (approved 26 December 2026, before any result)
+
+Strong moves alone cannot name a side: a screener that only finds wilder stocks has more strong moves up **and** more strong moves down. The owner also did not want a stop or a target built into a screener test. So draft 6 and 7 changed three things. U and its limits did not change.
+
+**Number 4, the space above the entry.** For every find, over the whole hold: how far the highest point is above the entry, and how far the lowest point is below it (both as logarithms).
+
+`space above = highest ÷ (highest + lowest)`
+
+50% means both sides are equal. A wilder stock goes further both ways, so its share stays the same. It is compared with the same number of the similar stocks, with the same kind of range as number 3. A side wins only if the range leaves out zero and the difference is at least 5 points.
+
+**Promising needs all of this, on the same side:**
+
+1. more strong moves than similar stocks (number 3), surely and by at least 5 points;
+2. more space on that side than similar stocks (number 4), surely and by at least 5 points;
+3. above zero after costs when simply held to the end.
+
+**Held to the end** has no stop and no target: bought at the entry, sold at the end of the holding time, after costs. It counts every find with a known entry and end, also those without similar stocks. The old test trade with a stop and a target is still described in the tables and decides nothing.
+
+**The same protection against luck for number 4** (draft 7, found while testing; not yet confirmed by the owner). For a screener that only finds wilder stocks, number 3 is surely true, so the direction is the real question, and it is asked 40 times. Its own range is not enough then. Now the less certain of the two findings must also survive the correction for every question asked. The same made-up reports with both rules (40 questions each, about 800 finds a screener; `tools/evaluation-null-check.mjs`):
+
+| Reports with a false Promising | Draft 6 | Draft 7 |
+|---|---:|---:|
+| All five screeners only find wilder stocks, no direction | 21 of 100 | 3 of 100 |
+| No difference at all | 0 of 130 | 0 of 130 |
+
+| A real advantage in strong moves, held 5 days: called Promising | Draft 6 | Draft 7 |
+|---|---:|---:|
+| 3.9 points | 1.5% | 0% |
+| 8.5 points | 42.5% | 18.5% |
+| 17.3 points | 99% | 96% |
+| 24.3 points | 99.5% | 99.5% |
+
+So a real advantage of middle size needs more finds before it is called Promising. Until then the page says "So far", and that it could still be luck.
+
+"At least 5 points", "10 separate stretches" and "70% of the pairs" are compared exactly: the last digit of a long sum no longer decides.
 
 ## Intraday
 
@@ -108,14 +143,42 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 
 **Splits and intraday U.** Both prices of an intraday move are of the same day, so a split multiplies both and cancels out. `recheck.py` therefore needs no adjustment there. Tried on the invented market: 195 intraday U with a split inside their past, no change from adjusting.
 
+## Do the two kinds of price files agree? (26 December 2026, before any result)
+
+The day files and the minute files of all 1,986 stocks stored so far were compared, without looking at any find.
+
+- On 583,268 stock-days the highest price is the same to 0.01% on 99.5%, the lowest on 99.3%. No minute goes more than 0.05% outside its day.
+- **A day file now and then holds a trade that no minute shows**, for example a lowest price of $100 on a day whose every minute was above $120. A day's highest and lowest price therefore count only as far as its minutes, or its official close, show them too.
+- **On a day a stock is not in the day file it traded over the counter only.** Its minutes that day are no exchange prices and are not used, neither for the entry nor for U.
+- The official close comes from the closing auction and can differ from the last minute. It is a real price: it ends the entry day, and it is the end of every swing hold. An intraday hold until the close ends at the last minute's price, for the find and for its past alike.
+
+## Is it calculated correctly?
+
+Three separate checks cover the whole way, from the raw files to the screen.
+
+1. **`recheck.py`** works out every number again from the raw price files. It shares no code with the tool: other language, other formulas, for example for the ranges. It covers when a find could be bought, the similar stocks and their facts, U, the moves, highest and lowest points, what the screeners look for (volume, trend, month high, pullback, earnings from the SEC filings), all percentages and ranges, holding to the end, the correction for many questions, the labels with their reasons, and the check of U.
+2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page.
+3. **Planted mistakes** show that the checks can fail: 28 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, luck counted for one question only, …) and 8 in the drawing. All 36 were found.
+
+| Compared | Things | Different |
+|---|---:|---:|
+| Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,510 | 0 |
+| 40 invented markets of every character: labels, reasons, headlines | 26,772 | 0 |
+| **Real prices**, the four screeners whose prices were complete (1,206 finds, 1,693 stocks), results not looked at | 395,348 | 0 |
+| The screen, on the same real prices | 47,930 | 0 |
+| The screen, on the demo | 145,956 | 0 |
+
+For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why real records are compared next.
+
 ## The page
 
 `results.mjs report` also writes `report.html` in the private folder: one file that asks the network for nothing. `page.mjs demo <file>` makes the same page with an invented market. The real page is made from licensed prices and stays private, like the folder. The bucket does not copy it; it can be made again.
 
 1. Choose the holding time; intraday and swing stand apart.
-2. One card per screener: strong up and strong down, each with the finds, the similar stocks, the difference, its range, the result after costs and the label; then what was seen overall.
+2. One card per screener: strong up and strong down (numbers 1 to 3: the finds, the similar stocks, the difference and its range), the space above the entry (number 4, two triangles), then what was seen overall, and for buying and short selling apart what holding to the end gave after costs, the label and the reasons.
 3. Tap a percentage: every find behind it (strong up, strong down, normal, then those left out and why), or every find with its similar stocks counted.
-4. Tap a find: its similar stocks, and the facts they were matched on.
+4. Tap a triangle: how far every find went above and below its entry, and the calculation.
+5. Tap a find: its similar stocks, and the facts they were matched on.
 
 "Strong" always means up or down; one direction is always named. `view.mjs` counts every percentage again from the stocks on the page and refuses to make it if they do not give the engine's number. What is said overall uses the engine's smallest advantage (5 points) and says "So far" until the label is Promising.
 
