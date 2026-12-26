@@ -33,6 +33,8 @@ export const blockOf = (sessionIndex, span) => Math.floor(sessionIndex / span);
 // The share of the true variance that stretches of `span` sessions catch when holds of `span`
 // sessions overlap: 1 with no overlap, about two thirds for long holds.
 export const overlapShare = (span) => { let s = 1; for (let j = 1; j < span; j++) s += 2 * (1 - j / span) ** 2; return s / span; };
+// "At least 5 points" is about the number itself. A sum of fractions can miss it by a hair, and that must not decide.
+export const reaches = (x, least) => x >= least - 1e-12;
 const evenly = (counts) => { const a = [...counts], t = a.reduce((x, y) => x + y, 0); return t ** 2 / a.reduce((x, y) => x + y * y, 0); };
 
 // rows: [{ x, block, find, control?, id?, w? }] → the average of x, its range, and what it is worth.

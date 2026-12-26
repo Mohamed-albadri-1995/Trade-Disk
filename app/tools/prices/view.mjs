@@ -4,6 +4,7 @@
 // stocks on the page do not give the engine's number.
 import { METHOD } from '../../core/evaluation/method.mjs';
 import { TESTS } from '../../core/evaluation/tests.mjs';
+import { reaches } from '../../core/evaluation/stats.mjs';
 import { assess } from '../../core/evaluation/verdict.mjs';
 import { moneyOf, summary } from './results.mjs';
 
@@ -24,13 +25,13 @@ function whyOf(key, a) {
 }
 // Which side of the entry has more space than for similar stocks: 1 up, -1 down, 0 neither clearly, null too few to say.
 // The engine's own rule for it: at least 5 points, and surely so.
-export const sideOf = ({ low, high, mean }) => (low == null ? null : low > 0 && mean >= METHOD.minLift ? 1 : high < 0 && mean <= -METHOD.minLift ? -1 : 0);
+export const sideOf = ({ low, high, mean }) => (low == null ? null : low > 0 && reaches(mean, METHOD.minLift) ? 1 : high < 0 && reaches(-mean, METHOD.minLift) ? -1 : 0);
 // what was seen, in words; the labels beside it say how much it is worth. The direction comes from the space around the
 // entry: wilder stocks have more strong moves both ways, so strong moves alone never name a side
 const UNSURE = ['Insufficient data', 'Not testable with current coverage'];
 export function overall(up, down, side) {
   if (side == null) return ['Too early to say', 'Its finds come from too few separate time periods, so nobody can say yet how much of this is luck.'];
-  const more = (s) => s.rate - s.normal >= METHOD.minLift, U = more(up), D = more(down), sure = (s) => s.label === 'Promising', so = (...l) => (l.some((s) => UNSURE.includes(s.label)) ? 'So far: ' : ''), worth = (s, what) => (sure(s) ? `A chance for ${what}, worth watching.` : `This is not yet a reliable chance for ${what}.`);
+  const more = (s) => reaches(s.rate - s.normal, METHOD.minLift), U = more(up), D = more(down), sure = (s) => s.label === 'Promising', so = (...l) => (l.some((s) => UNSURE.includes(s.label)) ? 'So far: ' : ''), worth = (s, what) => (sure(s) ? `A chance for ${what}, worth watching.` : `This is not yet a reliable chance for ${what}.`);
   if (side > 0) return U ? [`${so(up)}more strong moves up, and the up side wins`, `Its stocks go further above the entry than below it, more than similar stocks do.${D ? ' It also has more strong falls.' : ''} ${worth(up, 'buying')}`] : [`${so(up)}the up side wins, but without more strong moves up`, 'Its stocks go a little further up than down. But they do not make clearly more strong moves up than similar stocks.'];
   if (side < 0) return D ? [`${so(down)}more strong moves down, and the down side wins`, `Its stocks go further below the entry than above it, more than similar stocks do.${U ? ' It also has more strong rises.' : ''} ${worth(down, 'short selling')}${sure(down) ? ' Only if the shares can be borrowed.' : ''}`] : [`${so(down)}the down side wins, but without more strong moves down`, 'Its stocks go a little further down than up. But they do not make clearly more strong moves down than similar stocks.'];
   if (U && D) return [`${so(up, down)}big moves both ways, but no side wins`, 'It finds wilder stocks: more strong moves up and more strong falls. You would need another signal to choose between buying and short selling.'];

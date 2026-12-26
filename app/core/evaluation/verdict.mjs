@@ -12,7 +12,7 @@ import { checkTests, matchReport, sameSnapshot } from './controls.mjs';
 import { finalLook, intact } from './freeze.mjs';
 import { average } from './movement.mjs';
 import { describe } from './report.mjs';
-import { blockOf, clustered, falseDiscovery, spanOf } from './stats.mjs';
+import { blockOf, clustered, falseDiscovery, reaches, spanOf } from './stats.mjs';
 import { PRICE_ONLY } from './trade.mjs';
 import { SIDES, checkPlan, planOf, testsOf } from './plan.mjs';
 import { clock, sameEntry } from './time.mjs';
@@ -73,17 +73,17 @@ const alike = ({ match: m }) => ['good', 'fair'].includes(m.balance) && (m.sameS
 function weigh(a, q, method) {
   const { all, unseen, development } = a, m = method.minLift, L = all.lift, N = all.lean, H = all.hold, short = gateOf(all, method), sure = q != null && q <= method.stats.falseDiscovery, say = (key, why) => ({ key, why: [].concat(why) });
   if (short.length || L.low == null) return say('insufficient', short.length ? short : 'few-separate-periods');
-  if (L.high < 0 && L.mean <= -m && sure) return say('unfavorable', 'fewer-strong-moves-than-similar-stocks');
+  if (L.high < 0 && reaches(-L.mean, m) && sure) return say('unfavorable', 'fewer-strong-moves-than-similar-stocks');
   if (L.high < m) return say('none', 'no-material-advantage-over-similar-stocks');
-  if (!(L.low > 0 && L.mean >= m && sure)) return say('insufficient', 'too-uncertain');
+  if (!(L.low > 0 && reaches(L.mean, m) && sure)) return say('insufficient', 'too-uncertain');
   // Wilder stocks have more strong moves up AND down, and that alone is no advantage: the space must lean to this side as well.
   if (N.high != null && N.high < m) return say('none', 'no-direction');
-  if (!(N.low > 0 && N.mean >= m)) return say('insufficient', 'direction-uncertain');
+  if (!(N.low > 0 && reaches(N.mean, m))) return say('insufficient', 'direction-uncertain');
   if (H.high != null && H.high <= 0) return say('none', 'holding-loses');
   if (!(H.mean > 0)) return say('insufficient', 'holding-earns-nothing');
   const missing = [method.status !== 'frozen' && 'method-is-a-draft', !method.frozenOn && 'method-not-frozen', method.status === 'frozen' && !intact(method) && 'method-changed-after-freezing', a.final.state !== 'reached' && a.final.state, method.calibration.status !== 'validated' && 'U-not-validated-at-the-entry-minute', a.provenance !== 'known' && 'unknown-rules', a.side === 'short' && H.borrow?.status !== 'verified' && 'borrow-not-verified', !H.costed && 'costs-not-stated',
     // each of these must hold for all finds AND for the unseen ones alone: what is missing there must not hide behind the rest
-    ![all, unseen].every((p) => p.hold.n >= method.gate.coverage * p.completed) && 'holds-missing', !shown(all) && 'feature-difference-not-shown', !shown(unseen) && 'feature-difference-not-shown-on-unseen-days', !alike(all) && 'control-balance-not-shown', !alike(unseen) && 'control-balance-not-shown-on-unseen-days', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && unseen.lift.mean >= m) && 'not-confirmed-on-unseen-days', !(unseen.lean.low > 0 && unseen.lean.mean >= m) && 'direction-not-confirmed-on-unseen-days', !(development.hold.mean > 0) && 'holding-not-positive', !(unseen.hold.low > 0) && 'holding-not-confirmed-on-unseen-days',
+    ![all, unseen].every((p) => p.hold.n >= method.gate.coverage * p.completed) && 'holds-missing', !shown(all) && 'feature-difference-not-shown', !shown(unseen) && 'feature-difference-not-shown-on-unseen-days', !alike(all) && 'control-balance-not-shown', !alike(unseen) && 'control-balance-not-shown-on-unseen-days', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && reaches(unseen.lift.mean, m)) && 'not-confirmed-on-unseen-days', !(unseen.lean.low > 0 && reaches(unseen.lean.mean, m)) && 'direction-not-confirmed-on-unseen-days', !(development.hold.mean > 0) && 'holding-not-positive', !(unseen.hold.low > 0) && 'holding-not-confirmed-on-unseen-days',
     ![all.withoutBest, N.withoutBest].every((b) => b.symbol > 0 && b.session > 0 && b.control > 0) && 'owed-to-one-stock-day-or-control'].filter(Boolean);
   return say('preliminary', missing);
 }

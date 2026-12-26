@@ -56,6 +56,8 @@ test('page: what is said overall names the direction, and never promises more th
 });
 test('page: the side that wins is the engine’s own rule: at least 5 points, and surely so', () => {
   const is = (low, mean, high) => sideOf({ low, mean, high }); assert.deepEqual([is(0.01, 0.05, 0.09), is(0.01, 0.049, 0.09), is(0, 0.08, 0.16), is(-0.09, -0.05, -0.01), is(-0.09, -0.049, -0.01), is(-0.16, -0.08, 0), is(-0.02, 0.01, 0.04), is(null, 0.2, null)], [1, 0, 0, -1, 0, 0, 0, null]);
+  // exactly 5 points, as the computer adds them up: the last digit must not decide
+  const up = (rate, normal) => overall({ rate, normal, label: 'Insufficient data' }, { rate: 0.1, normal: 0.1, label: 'Insufficient data' }, 0)[0], a = [0.12121212121212122, 0.07121212121212124], b = [0.1360759493670886, 0.08607594936708844]; assert.ok(a[0] - a[1] < 0.05 && b[0] - b[1] > 0.05); assert.equal(up(...a), up(...b)); assert.equal(is(0.01, a[0] - a[1], 0.09), 1); assert.equal(is(-0.09, a[1] - a[0], -0.01), -1);
 });
 test('page: one file, everything inside, nothing asked from the network, and the example says it is one', async () => {
   const v = await demoView(), html = pageOf(v), data = html.match(/id="data">([^<]*)</)[1]; assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(data, 'base64'))), JSON.parse(JSON.stringify(v))); assert.equal(v.demo, true); assert.ok(Object.values(v.cards).flat().every((c) => /^Demo [A-E]$/.test(c.name))); assert.doesNotMatch(readFileSync(new URL('../tools/prices/page.html', import.meta.url), 'utf8'), /https?:|fetch\(|src=|@import/);
