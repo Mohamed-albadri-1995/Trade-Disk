@@ -11,6 +11,7 @@
 // different days. A row dated otherwise is stale and left out; a list older than maxAge sessions is
 // not used. Today's list would leave out companies that have since disappeared, so it is refused.
 import { METHOD } from './method.mjs';
+import { reaches } from './stats.mjs';
 import { isSession, nextSession } from './time.mjs';
 
 const KNOWN = [...Object.keys(METHOD.controls.calipers), 'sector'];
@@ -84,7 +85,7 @@ export function matchReport(pairs, tests, { method = METHOD } = {}) {
   // a tested feature: how often is the find above its own controls? 0.5 = no different. Needs no units.
   const feature = (f) => {
     const of = (o) => o.features?.[f.key], beats = some.map((p) => { const x = of(p.event), ys = p.controls.map(of).filter(Number.isFinite); return Number.isFinite(x) && ys.length ? avg(ys.map((y) => (x > y ? 1 : x === y ? 0.5 : 0))) : null; }).filter((x) => x != null), known = beats.length / (some.length || 1), above = avg(beats);
-    return { key: f.key, name: f.name, main: !!f.main, known, above, state: above == null || known < minCoverage ? 'unknown' : Math.abs(above - 0.5) >= contrast ? 'differs' : 'matched-away' };
+    return { key: f.key, name: f.name, main: !!f.main, known, above, state: above == null || known < minCoverage ? 'unknown' : reaches(Math.abs(above - 0.5), contrast) ? 'differs' : 'matched-away' };
   };
   const measures = Object.fromEntries(Object.keys(calipers).map((k) => [k, { ...gap(k), matched: !drop.includes(k) }])), gaps = Object.values(measures).filter((x) => x.matched && x.gap != null).map((x) => Math.abs(x.gap)), told = method.controls.required.filter((k) => !drop.includes(k)).every((k) => measures[k].known >= minCoverage), worst = gaps.length ? Math.max(...gaps) : null;
   return { events: pairs.length, perEvent: counts, matched: some.length, averagePerEvent: some.length ? total / some.length : null, controlStocks: used.size, mostUsed: total ? Math.max(...uses) / total : null, worthControls: total ? total ** 2 / uses.reduce((a, b) => a + b * b, 0) : 0,

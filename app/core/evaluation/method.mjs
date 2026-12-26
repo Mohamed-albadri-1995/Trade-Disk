@@ -7,7 +7,7 @@ import { deepFreeze } from './fixed.mjs';
 import { TESTS } from './tests.mjs';
 
 export const METHOD = deepFreeze({
-  version: 'evaluation-1-draft-5',
+  version: 'evaluation-1-draft-7',
   status: 'draft',                          // 'draft' or 'frozen'. While it is a draft, no answer can be Good
   frozenOn: null,                           // 'YYYY-MM-DD': only finds after this day count as unseen
   finalCutoff: null,                        // the last day that counts, fixed when freezing (freeze.mjs)
@@ -28,13 +28,13 @@ export const METHOD = deepFreeze({
   },
   regime: { high: 1.5, low: 0.67, minRecent: 15 },
   bands: { meaningful: 1, strong: 1.5, exceptional: 2 },      // in U; they describe size, never proof
-  trade: { primary: [1.5, 1], sensitivity: [[1, 1], [1.5, 1], [2, 1]] },   // [target, stop] in U
+  trade: { primary: [1.5, 1], sensitivity: [[1, 1], [1.5, 1], [2, 1]] },   // [target, stop] in U: described, never part of an answer
   controls: { maxAge: 1,                    // sessions: the market list must be from the session just before
     wanted: 5, fewest: 3, minCoverage: 0.8, sameSector: true, calipers: { price: Math.log(1.6), dollarVol: Math.log(2.5), volatility: Math.log(1.4), marketCap: Math.log(4) }, required: ['price', 'dollarVol', 'volatility'],
     balance: { good: 0.1, worst: 0.25 },    // average gap between finds and controls, in standard deviations
     contrast: 0.2 },                        // the find must beat its controls on the tested feature in 70% of pairs (or 30%), not 50%
   borrow: { positionUsd: 10000 },           // a short needs proof that this many dollars of shares could be borrowed
-  minLift: 0.05,                            // 5 percentage points over the matched controls
+  minLift: 0.05,                            // 5 percentage points over the matched controls: in strong moves, and in the space on that side of the entry
   // blocks = separate stretches of time; worth = the same for time, stocks and controls once uneven use is discounted
   gate: { events: 100, days: 30, symbols: 30, coverage: 0.9, blocks: 10, worth: 10 },   // allows a PRELIMINARY report only
   stats: { level: 0.95, falseDiscovery: 0.05 },

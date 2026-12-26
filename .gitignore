@@ -8,3 +8,6 @@ reports/
 .claude/skills/
 skills-lock.json
 node_modules/
+
+# Python leaves these behind
+__pycache__/
