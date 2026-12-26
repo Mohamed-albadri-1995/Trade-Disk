@@ -1,6 +1,8 @@
-// Screener Evaluation — the reference trade: one fixed yardstick, the same for every screener.
-// Target 1.5 U, stop 1 U, else sold at the end of the period. It is not advice and not your
-// strategy. Results are in R: 1 R = what the trade risks between entry and stop.
+// Screener Evaluation — what a find gave after costs, in two ways.
+// heldTrade: in at the entry, out at the end of the holding time. No stop and no target. The answers read only this one:
+// a screener is judged by what its stocks did, not by one way of trading them.
+// referenceTrade: target 1.5 U, stop 1 U, else sold at the end of the period. A description beside the answers, never part
+// of one, not advice and not your strategy. Results are in R: 1 R = what the trade risks between entry and stop.
 //   a bar that opens past a level is filled at that open, better or worse
 //   a bar that touches both levels has an unknown order: the stop counts first, and the case is
 //   marked, with the kinder answer beside it
@@ -17,6 +19,13 @@ export function statedCosts(side, costs) {
   if (!costs || !Number.isFinite(costs.roundTripPct) || costs.roundTripPct < 0 || !costs.source) throw new Error(`the ${side} trade needs a stated cost and its source`);
   if (side === 'short' && !Array.isArray(costs.borrow?.records)) throw new Error('the short trade needs its borrow records, even if there are none');
   return costs;
+}
+
+// A short must be borrowed on every day held, so its fee and its proof cover the whole hold.
+export function heldTrade({ side, entry, steps, costs, at = null, method = METHOD }) {
+  const cost = statedCosts(side, costs), price = steps?.at(-1)?.c; if (!(entry > 0) || !(price > 0)) return { status: 'no-trade' };
+  const held = [...new Set(steps.map((s) => s.day))], borrow = side === 'short' ? checkBorrow({ at, price: entry, held, records: cost.borrow.records }, method) : null, paid = (cost.roundTripPct + (borrow?.feePct || 0)) / 100, gross = (side === 'short' ? -1 : 1) * (price - entry) / entry;
+  return { status: 'ok', side, entry, held, exit: 'time', price, gross, net: gross - paid, costPct: 100 * paid, costSource: cost.source, borrow, label: borrow?.status === 'unverified' ? PRICE_ONLY : null };
 }
 
 // steps: as in movement.mjs, plus `day` = the session of each step; at: { symbol, session, minute }. Both are needed for a short.

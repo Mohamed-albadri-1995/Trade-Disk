@@ -10,7 +10,7 @@ import { sideBps } from '../../core/costs.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
 import { baseline, intradayWindows, outcome, swingWindows } from '../../core/evaluation/movement.mjs';
 import { entryBar, secondsAt } from '../../core/evaluation/time.mjs';
-import { referenceTrade } from '../../core/evaluation/trade.mjs';
+import { heldTrade } from '../../core/evaluation/trade.mjs';
 import { splitFactor } from './market.mjs';
 import { safe, unpack } from './store.mjs';
 
@@ -32,21 +32,20 @@ export function openStock(store, market, t) {
   return { t, days, daily, priceAt, listed: daily.some((d) => d.close > 0), scale: (day) => splitFactor(own, day) };
 }
 
-// What a holder got when a stock left the exchange during the hold. Only what is known counts:
-//   the trade had already met its stop or target     → that trade, as it was
-//   the cash per share is known, with its source     → sold for that cash
-//   anything else → unresolved: never dropped. `atLast` is the last traded price, `worst` a total loss
-function ending({ side, price, steps, U, costs, at, last, scale, stock, proceeds }) {
-  const t = referenceTrade({ side, entry: price, steps, U, costs, at }); if (t.status !== 'ok' || t.exit !== 'time' || last) return t;
-  const cash = proceeds && proceeds.cash >= 0 && proceeds.source && proceeds.day ? proceeds.cash * stock.scale(proceeds.day) / scale : null, d = side === 'short' ? -1 : 1, risk = Math.abs(price - t.stop) / price, sold = (p) => { const net = d * (p - price) / price - t.costPct / 100; return { net, r: net / risk }; };
-  if (cash != null) return { ...t, exit: 'proceeds', gross: d * (cash - price) / price, ...sold(cash), kinderR: sold(cash).r, proceedsSource: proceeds.source };
-  return { status: 'unresolved', side, entry: price, lastDay: steps.at(-1).day, costPct: t.costPct, atLast: { net: t.net, r: t.r }, worst: d > 0 ? sold(0) : null };        // a short has no worst case: its loss has no limit
+// What holding to the end gave, after costs. No stop and no target. When the last day of the hold has no price, only what is known counts:
+//   the cash per share is known, with its source → the hold ends at that cash
+//   anything else → unresolved: never dropped. `atLast` ends it at the last traded price, `worst` at a total loss
+function ending({ side, price, steps, costs, at, last, scale, stock, proceeds }) {
+  const t = heldTrade({ side, entry: price, steps, costs, at }); if (t.status !== 'ok' || last) return t;
+  const cash = proceeds && proceeds.cash >= 0 && proceeds.source && proceeds.day ? proceeds.cash * stock.scale(proceeds.day) / scale : null, d = side === 'short' ? -1 : 1, gross = (p) => d * (p - price) / price, net = (p) => gross(p) - t.costPct / 100;
+  if (cash != null) return { ...t, exit: 'proceeds', price: cash, gross: gross(cash), net: net(cash), proceedsSource: proceeds.source };
+  return { status: 'unresolved', side, entry: price, lastDay: steps.at(-1).day, costPct: t.costPct, atLast: t.net, worst: d > 0 ? net(0) : null };        // a short has no worst case: its loss has no limit
 }
 
 // how many past moves are behind U; short = enough to be used (minHistory), but under nine tenths of what is wanted
 const pastOf = (base) => ({ n: base.n, short: base.status === 'short-history' });
 export function result(stock, market, entry, { dollarVol, proceeds = null }) {
-  // on the scale of the entry day: entry, stop and target are the prices seen that day, and a later split changes the later bars, never the entry
+  // on the scale of the entry day: the entry is the price seen that day, and a later split changes the later bars, never the entry
   const scale = stock.scale(entry.session), seenAs = (b) => ({ ...b, o: b.o / scale, h: b.h / scale, l: b.l / scale, c: b.c / scale }), e = market.index.get(entry.session), bars = (stock.days.get(entry.session) || []).filter((b) => b.m < closeMinute(entry.session)).map(seenAs), first = entryBar(bars, entry), out = { entry: null, horizons: {} };
   const usable = first && first.late < LATE; if (usable) out.entry = { price: first.bar.o, late: first.late };
   const missing = !stock.listed ? 'not-on-an-exchange' : !stock.daily[e]?.close ? 'not-traded-that-day' : !first ? 'no-price-after-entry' : 'no-price-within-5-minutes';
@@ -55,8 +54,8 @@ export function result(stock, market, entry, { dollarVol, proceeds = null }) {
     const base = baseline(swingWindows(stock.daily, h, entry, stock.priceAt), { track: 'swing', before: entry.session }), later = stock.daily.slice(e + 1, e + h + 1), complete = usable && later.every((d) => d.close > 0);
     if (!usable) { out.horizons[h] = { due: true, outcome: { status: missing } }; continue; }
     const steps = [...bars.slice(first.i).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: 0, day: entry.session })), ...later.map((d, k) => ({ ...d, k })).filter((d) => d.close > 0).map(({ k, ...d }) => ({ o: d.o / scale, h: d.h / scale, l: d.l / scale, c: d.close / scale, at: k + 1, day: d.day }))], price = first.bar.o;
-    const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, gone = !stock.daily.slice(e + h).some((d) => d.close > 0), trade = (side) => ending({ side, price, steps, U: base.U, costs, last: later.at(-1).close > 0, at: { symbol: stock.t, session: entry.session, minute: entry.minute }, scale, stock, proceeds });
-    out.horizons[h] = { due: true, regime: base.regime, past: pastOf(base), outcome: complete ? outcome({ entry: price, steps, complete, base }) : { status: gone ? 'stopped-trading' : 'no-trade-on-a-held-day' }, trades: { long: trade('long'), short: trade('short') } };
+    const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, gone = !stock.daily.slice(e + h).some((d) => d.close > 0), hold = (side) => ending({ side, price, steps, costs, last: later.at(-1).close > 0, at: { symbol: stock.t, session: entry.session, minute: entry.minute }, scale, stock, proceeds });
+    out.horizons[h] = { due: true, regime: base.regime, past: pastOf(base), outcome: complete ? outcome({ entry: price, steps, complete, base }) : { status: gone ? 'stopped-trading' : 'no-trade-on-a-held-day' }, holds: { long: hold('long'), short: hold('short') } };
   }
   return out;
 }
@@ -74,8 +73,8 @@ export function dayResult(stock, market, entry, { dollarVol }) {
     const stop = h === 'close' ? close : first.bar.m + h; if (stop > close) { out[h] = { due: true, outcome: { status: 'horizon-incomplete' } }; continue; }
     const past = market.sessions.slice(0, e).map((day) => { const end = closeMinute(day), all = stock.days.get(day) || [], to = Math.min(end, h === 'close' ? end : entry.minute + DAY.bucket + h); return { day, close: end, bars: all.slice(firstAt(all, entry.minute), firstAt(all, to)) }; });
     const base = baseline(intradayWindows(past.map((d) => ({ ...d, bars: d.bars.map((b) => ({ ...b, t: b.m })) })), h, entry, (m) => m), { track: 'intraday', before: entry.session }), price = first.bar.o, steps = bars.slice(first.i).filter((b) => b.m < stop).map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, at: b.m - first.bar.m, day: entry.session }));
-    const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, trade = (side) => referenceTrade({ side, entry: price, steps, U: base.U, costs, at: { symbol: stock.t, session: entry.session, minute: entry.minute } });
-    out[h] = { due: true, regime: base.regime, past: pastOf(base), outcome: outcome({ entry: price, steps, complete: true, base }), trades: { long: trade('long'), short: trade('short') } };
+    const costs = { roundTripPct: 2 * sideBps({ price, dollarVol }) / 100, source: COSTS, borrow: { records: [] } }, hold = (side) => heldTrade({ side, entry: price, steps, costs, at: { symbol: stock.t, session: entry.session, minute: entry.minute } });
+    out[h] = { due: true, regime: base.regime, past: pastOf(base), outcome: outcome({ entry: price, steps, complete: true, base }), holds: { long: hold('long'), short: hold('short') } };
   }
   return out;
 }

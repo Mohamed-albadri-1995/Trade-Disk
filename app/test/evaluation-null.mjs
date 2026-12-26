@@ -9,7 +9,7 @@ import { METHOD } from '../core/evaluation/method.mjs';
 import { matchControls } from '../core/evaluation/controls.mjs';
 import { TESTS } from '../core/evaluation/tests.mjs';
 import { outcome, spread } from '../core/evaluation/movement.mjs';
-import { referenceTrade } from '../core/evaluation/trade.mjs';
+import { heldTrade, referenceTrade } from '../core/evaluation/trade.mjs';
 import { random } from '../core/evaluation/stats.mjs';
 import { nextSession } from '../core/evaluation/time.mjs';
 
@@ -27,7 +27,7 @@ export function nullMarket({ seed, stocks = 240, sectors = 6, sessions = 110, sc
   const mood = chosen.map(() => Float64Array.from({ length: T }, () => theme * normal()));
   const alone = info.map(() => Float64Array.from({ length: T }, () => theme * normal()));      // controls move just as much, each on its own
   const memo = new Map(), result = (i, d, h, s = null) => { const key = `${i}|${d}|${h}|${s}`; let v = memo.get(key); if (v) return v; let x = 0; const steps = Array.from({ length: h + 1 }, (_, k) => { const o = 100 * Math.exp(x); x += R[i][d + k] + (s == null ? alone[i][d + k] : lift + mood[s][d + k]) * info[i].volatility; const c = 100 * Math.exp(x); return { o, c, h: Math.max(o, c), l: Math.min(o, c), at: k, day: date(d + k) }; }), base = { U: U.get(h)[i], status: 'ok', returns: [] };
-    v = { outcome: outcome({ entry: 100, steps, complete: true, base }), trades: Object.fromEntries(['long', 'short'].map((side) => [side, referenceTrade({ side, entry: 100, steps, U: base.U, costs, at: { symbol: info[i].symbol, session: date(d), minute: ENTRY } })])) }; memo.set(key, v); return v; };
+    const both = (f) => Object.fromEntries(['long', 'short'].map((side) => [side, f({ side, entry: 100, steps, U: base.U, costs, at: { symbol: info[i].symbol, session: date(d), minute: ENTRY } })])); v = { outcome: outcome({ entry: 100, steps, complete: true, base }), holds: both(heldTrade), trades: both(referenceTrade) }; memo.set(key, v); return v; };
   const surge = (found) => (found ? 10 + 10 * r() : 0.5 + r());
   const groups = []; let matched = 0, asked = 0;
   chosen.forEach((by, s) => { const tests = TESTS[NAMES[s]], has = (v) => Object.fromEntries(tests.features.map((f) => [f.key, v])), rows = by.flatMap((found, k) => { const d = PAST + k, session = date(d), asOf = date(d - 1), snapshot = { id: `list ${asOf}`, asOf, stocks: info.map((x) => ({ ...x, asOf })) }, picked = new Set(found.map((i) => info[i].symbol)); return found.map((i) => { const m = matchControls({ symbol: info[i].symbol, session }, snapshot, { picked, tests }); asked++; if (m.status === 'ok') matched++; return { i, d, k, session, snapshot: m.snapshot, features: has(surge(true)), c: m.controls.map((c) => ({ ...c, i: +c.symbol.slice(1), features: has(surge(false)) })) }; }); });
