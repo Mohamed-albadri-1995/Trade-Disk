@@ -6,26 +6,32 @@
 import { pathToFileURL } from 'node:url';
 import { clock, isSession, nextSession } from '../../core/evaluation/time.mjs';
 import { Restricted, client, readKey } from './client.mjs';
-import { openStore, pack, safe } from './store.mjs';
+import { again, kept, openStore, pack, safe } from './store.mjs';
 
 export const sessionsBetween = (from, to) => { const out = []; for (let d = isSession(from) ? from : nextSession(from); d <= to; d = nextSession(d)) out.push(d); return out; };
 // the last session that is certainly finished: the free plan is end-of-day, and late corrections arrive overnight
 export const lastFinished = (now = Date.now()) => { const today = clock(now / 1000).day; return sessionsBetween(new Date(Date.parse(today) - 12 * 864e5).toISOString().slice(0, 10), today).filter((d) => d < today).at(-1); };
 const PAGE = 50000;
 
+const beside = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 // want: { days: [session], lists: [session], splits: { from, to }, details: [[ticker, date]], minutes: [[ticker, from, to]] }
+// file: where it goes, if there is already a file about that name for another time
 export function jobs(want, store, last) {
-  const out = [];
+  const out = [], facts = kept(store, 'details'), bars = kept(store, 'minutes');
   for (const d of want.lists || []) if (d <= last && !store.has(`lists/${d}`)) out.push({ kind: 'list', d });
   for (const d of want.days || []) if (d <= last && !store.has(`days/${d}`)) out.push({ kind: 'day', d });
   if (want.splits && !store.has(`splits/${want.splits.to}`)) out.push({ kind: 'splits', ...want.splits });
-  for (const [t, d] of want.details || []) if (!store.has(`details/${safe(t)}`)) out.push({ kind: 'details', t, d });
-  for (const [t, from, to] of want.minutes || []) if (!store.has(`minutes/${safe(t)}`)) out.push({ kind: 'minutes', t, from, to: to < last ? to : last });
+  for (const [t, d] of want.details || []) { const l = facts(t); if (!l.some((x) => x.d === d)) out.push({ kind: 'details', t, d, ...(l.length ? { file: again(t, d) } : {}) }); }
+  for (const [t, from, end] of want.minutes || []) {
+    const l = bars(t), to = end < last ? end : last; if (!l.length) { out.push({ kind: 'minutes', t, from, to }); continue; }
+    const a = l.reduce((x, y) => (y.from < x ? y.from : x), l[0].from), z = l.reduce((x, y) => (y.to > x ? y.to : x), l[0].to);
+    if (from < a) out.push({ kind: 'minutes', t, from, to: beside(a, -1), file: again(t, from) }); if (to > z) out.push({ kind: 'minutes', t, from: beside(z, 1), to, file: again(t, beside(z, 1)) });
+  }
   return out;
 }
 
 export async function run(job, api, store) {
-  const { t, d } = job, enc = encodeURIComponent;
+  const { t, d } = job, enc = encodeURIComponent, file = job.file || (t && safe(t));
   if (job.kind === 'day') {
     const j = await api.get(`/v2/aggs/grouped/locale/us/market/stocks/${d}?adjusted=false&include_otc=false`), r = j?.results || [];
     if (r.length < 5000) throw new Error(`${d}: only ${r.length} stocks in the whole market, something is wrong`);
@@ -39,18 +45,18 @@ export async function run(job, api, store) {
   if (job.kind === 'splits') return store.write(`splits/${job.to}`, (await api.all(`/v3/reference/splits?execution_date.gte=${job.from}&execution_date.lte=${job.to}&limit=1000&sort=execution_date`)).map((x) => [x.ticker, x.execution_date, x.split_from, x.split_to]));
   if (job.kind === 'details') {
     const r = (await api.get(`/v3/reference/tickers/${enc(t)}?date=${d}`))?.results;
-    return store.write(`details/${safe(t)}`, r ? { t, d, type: r.type || null, sic: r.sic_code || null, shares: r.weighted_shares_outstanding || r.share_class_shares_outstanding || null, cik: r.cik || null, figi: r.composite_figi || null } : { t, d, missing: true });
+    return store.write(`details/${file}`, r ? { t, d, type: r.type || null, sic: r.sic_code || null, shares: r.weighted_shares_outstanding || r.share_class_shares_outstanding || null, cik: r.cik || null, figi: r.composite_figi || null } : { t, d, missing: true });
   }
   // minutes: pages of up to 50,000, each saved at once, joined only when the last one is there
-  const parts = store.list(`parts/${safe(t)}`), rows = []; let from = job.from;
-  for (const p of parts) { const x = store.read(`parts/${safe(t)}/${p}`); if (x.next) from = x.next; else return finish(); }
+  const parts = store.list(`parts/${file}`), rows = []; let from = job.from;
+  for (const p of parts) { const x = store.read(`parts/${file}/${p}`); if (x.next) from = x.next; else return finish(); }
   for (let n = parts.length; ; n++) {
     const j = await api.get(`/v2/aggs/ticker/${enc(t)}/range/1/minute/${from}/${job.to}?adjusted=false&sort=asc&limit=${PAGE}`), r = j?.results || [], more = r.length >= PAGE || !!j?.next_url;
     for (let i = 1; i < r.length; i++) if (!(r[i].t > r[i - 1].t)) throw new Error(`${t}: bars out of order`);
     if (more && !r.length) throw new Error(`${t}: an empty page that says there is more`);
-    const next = more ? r.at(-1).t + 60000 : null; store.write(`parts/${safe(t)}/${String(n).padStart(3, '0')}`, { next, ...pack(r) }); if (!next) return finish(); from = next;
+    const next = more ? r.at(-1).t + 60000 : null; store.write(`parts/${file}/${String(n).padStart(3, '0')}`, { next, ...pack(r) }); if (!next) return finish(); from = next;
   }
-  function finish() { for (const p of store.list(`parts/${safe(t)}`)) rows.push(p); store.write(`minutes/${safe(t)}`, { t, from: job.from, to: job.to, parts: rows }); }
+  function finish() { for (const p of store.list(`parts/${file}`)) rows.push(p); store.write(`minutes/${file}`, { t, from: job.from, to: job.to, parts: rows, ...(job.file ? { file } : {}) }); }
 }
 
 export async function collect({ store, api, minutes, now = Date.now, log = console.log }) {

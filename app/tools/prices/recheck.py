@@ -4,7 +4,8 @@
 # lowest points, the finds left out, every percentage and range, the space above the entry, holding to the end after
 # costs, what the screeners look for (volume, trend, pullback, earnings), the check of U, and the words on the cards
 # (labels, reasons, which side wins). Not covered: the borrowing of shorts, because there are no records of it.
-import base64,gzip,json,math,multiprocessing,os,re,sys,datetime as dt
+# Who changed its name, paid something out or was bought it takes from events.json, like the tool; what follows from that it works out itself.
+import base64,bisect,gzip,json,math,multiprocessing,os,re,sys,datetime as dt
 from collections import Counter,defaultdict
 from zoneinfo import ZoneInfo
 import numpy as np
@@ -103,70 +104,116 @@ band=lambda x,U:(lambda z:1 if z>=1.5 else -1 if z<=-1.5 else 0)(math.log(1+x)/U
 # ---- the raw files
 D,FINDS,CPU=(sys.argv+[None]*4)[1:4]; NY=ZoneInfo('America/New_York'); rd=lambda n:json.load(gzip.open(f'{D}/{n}.json.gz')); safe=lambda t:re.sub('[^A-Z0-9]',lambda m:'_%x'%ord(m[0]),t)
 HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24'}; cl=lambda d:780 if d in HALF else 960
-def load():
-    """every day file as tables: [day, stock]; a stock that did not trade is empty"""
-    global days,I,N,CL,MID,names,col,PX,FAC,splits,listed,want
-    want=rd('want'); days=want['days']; I={d:i for i,d in enumerate(days)}; N=len(days); CL=np.array([cl(d) for d in days]); MID=np.array([int(dt.datetime.fromisoformat(d).replace(tzinfo=NY).timestamp())//60 for d in days])
-    raw=[rd('days/'+d) for d in days]; names=sorted({t for x in raw for t in x['T']}); col={t:k for k,t in enumerate(names)}; PX=np.full((5,N,len(names)),np.nan)
+def load(more=()):
+    """every day file as tables: [day, share]; a share that did not trade is empty. A share is followed through its names, day by day"""
+    global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,PAID,END,RECORDS,NUMBER,listed,want
+    want=rd('want'); days=want['days']; I={d:i for i,d in enumerate(days)}; N=len(days); CL=np.array([cl(d) for d in days]); MID=np.array([int(dt.datetime.fromisoformat(d).replace(tzinfo=NY).timestamp())//60 for d in days]); at=lambda d:bisect.bisect_left(days,d)
+    raw=[rd('days/'+d) for d in days]; names=sorted({t for x in raw for t in x['T']}|set(more)); col={t:k for k,t in enumerate(names)}; Q=np.full((5,N,len(names)),np.nan)
     for i,x in enumerate(raw):
-        k=np.array([col[t] for t in x['T']],int); q=np.array([x[f] for f in 'ohlcv'],float); on=(q[3]>0)&(q[4]>0); PX[:,i,k[on]]=q[:,on]
-    splits=defaultdict(set); f=sorted(os.listdir(D+'/splits'))[-1]
-    for t,d,a,b in rd('splits/'+f[:-8]): splits[t].add((d,a,b))
-    FAC=np.ones((N,len(names)))
-    for t,l in splits.items():
-        if t in col:
-            for i,d in enumerate(days): FAC[i,col[t]]=fac(t,d)
-    listed=(~np.isnan(PX[3])).any(0)
-def fac(t,d):
-    x=1
-    for s,a,b in splits.get(t,()):
-        if s>d: x*=a/b
-    return x
+        k=np.array([col[t] for t in x['T']],int); q=np.array([x[f] for f in 'ohlcv'],float); on=(q[3]>0)&(q[4]>0); Q[:,i,k[on]]=q[:,on]
+    # who has which name on which day: NAME[day, share] = the name, HAS[name] = [(since, share)]. At first every name is a share of its own; on the day of a change the names move
+    ev=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'events.json'))); n=len(names); change=defaultdict(list); NAME=np.full((N,n+len(ev['shells'])+len(ev['reused'])),-1); NAME[:,:n]=np.arange(n); HAS=[[(0,k)] for k in range(n)]; new=n
+    for kind in('names','shells','reused'):
+        for x in ev[kind]:
+            a,b=x[0],x[0] if kind=='reused' else x[2]
+            if 0<at(x[1])<N and (a in col or b in col): change[at(x[1])].append((kind,col[a],col[b]))
+    for k in sorted(change):
+        eve=NAME[k-1].copy()
+        for _,a,b in change[k]: NAME[k:,eve==b]=-1       # whoever had the name has it no longer
+        for kind,a,b in change[k]:
+            if kind=='reused': NAME[k:,new]=b; HAS[b].append((k,new)); new+=1; continue
+            NAME[k:,eve==a]=b       # its holders hold it under the new name, those of a shell too
+            if kind=='names': HAS[b].append((k,[x for x in HAS[a] if x[0]<k][-1][1]))
+            else: NAME[k:,new]=b; HAS[b].append((k,new)); new+=1      # but the company starts without the shell's past
+    PX=np.where(NAME>=0,Q[:,np.arange(N)[:,None],NAME],np.nan); listed=(~np.isnan(PX[3])).any(0)
+    # splits: CNT brings a price of that day to today's count of shares
+    CNT=np.ones(NAME.shape); no={(t,d) for t,d,_ in ev['notSplits']}; f=sorted(os.listdir(D+'/splits'))[-1]; told=set()
+    for t,d,a,b in rd('splits/'+f[:-8])+[x[:4] for x in ev['splits']]:
+        if t not in col or (t,d) in no or at(d)==0: continue
+        k=at(d); on=np.flatnonzero(NAME[min(k,N-1)]==col[t])
+        if not len(on): on=np.flatnonzero(NAME[k-1]==col[t])      # on the very day of a new name it may stand under the old one
+        told|={(s,d,a/b) for s in on}      # the same line twice is one split, two different lines are two
+    for s,d,r in told: CNT[:at(d),s]*=r
+    # payouts: what every holder got that morning; PAID in the price of today's count of shares
+    KEEP=np.ones(NAME.shape); PAID=defaultdict(list); END={}
+    for p in ev['payouts']:
+        if p['t'] not in col or not 0<at(p['day'])<N: continue
+        c=col[p['t']]; k=at(p['day']); eve=[x for x in Q[3,max(0,k-9):k,c] if x==x][-1]; got=p['cash']+sum(q*Q[0,k,col[r]] for r,q in p['shares'])
+        for s in np.flatnonzero(NAME[k-1]==c): KEEP[:k,s]*=1-got/eve; PAID[s].append((k,got*CNT[k-1,s]))
+    FAC=CNT*KEEP
+    for e in ev['ends']:
+        if e['t'] in col and at(e['last'])<N:
+            for s in np.flatnonzero(NAME[at(e['last'])]==col[e['t']]): END[s]=(at(e['last']),e['cash'],e['shares'],at(e['from']) if e.get('from') else N)
+    RECORDS=defaultdict(list); NUMBER={}
+    for f in os.listdir(D+'/details'):
+        x=rd('details/'+f[:-8])
+        if x.get('missing') or not x.get('d') or x['t'] not in col: continue
+        k=I[x['d']]; s=who(x['t'],k)
+        if NAME[k,s]==col[x['t']]: RECORDS[s].append((k,x))
+def who(t,i): return [s for k,s in HAS[col[t]] if k<=i][-1]      # the share that has this name on day i, or had it last
+def called(s,i): return names[NAME[i,s]]
+def record(s,i): return max((x for x in RECORDS.get(s,()) if x[0]<=i),key=lambda x:x[0],default=None)      # the newest one known on day i
+def inhand(s,i,j): return sum(v for k,v in PAID.get(s,()) if i<k<=j)/CNT[i,s]      # what one share of day i had brought by day j
+def became(s,j):
+    """what one share of a company that was bought is worth on day j, or None"""
+    if s not in END or j<=END[s][0]: return None
+    _,v,l,k=END[s]
+    for t,q in l:
+        if max(j,k)>=N: return None
+        r=who(t,k); x=PX[3,j,r]*CNT[j,r]/CNT[k,r]+inhand(r,k,j) if j>=k else PX[0,k,r]      # not to be sold yet: its first price
+        if x!=x: return None
+        v+=q*x
+    return v
 FACTS={}
 def table(i):
-    """the facts of every stock on day i, from that day and the 20 before it"""
+    """the facts of every share on day i, from that day and the 20 before it"""
     if i in FACTS: return FACTS[i]
     c=PX[3,i-20:i+1]*FAC[i-20:i+1]; money=PX[3,i-19:i+1]*PX[4,i-19:i+1]; n=(~np.isnan(money)).sum(0); r=np.log(c[1:]/c[:-1]); k=(~np.isnan(r)).sum(0)
     with np.errstate(all='ignore'):
         dv=np.where(n>=15,np.nansum(money,0)/n,np.nan); mean=np.nansum(r,0)/k; vol=np.where(k>=15,np.sqrt(np.nansum((r-mean)**2,0)/(k-1)),np.nan)
-    cap=np.full(len(names),np.nan); ind=np.full(len(names),'',object); d=days[i]
-    for t,x in COMPANY.items():
-        if t in col and x['d']<=d:
-            j=col[t]; ind[j]=(x.get('sic') or '')[:2]
-            if x.get('shares'): cap[j]=x['shares']/fac(t,x['d'])*FAC[i,j]*PX[3,i,j]
+    cap=np.full(len(listed),np.nan); ind=np.full(len(listed),'',object)
+    for s in RECORDS:
+        x=record(s,i)
+        if x:
+            ind[s]=(x[1].get('sic') or '')[:2]
+            if x[1].get('shares'): cap[s]=x[1]['shares']/CNT[x[0],s]*CNT[i,s]*PX[3,i,s]
     FACTS[i]=dict(price=PX[3,i],dollarVol=dv,volatility=np.where(vol>0,vol,np.nan),marketCap=cap,sector=ind); return FACTS[i]
-def facts(t,i):
-    if t not in col or np.isnan(PX[3,i,col[t]]): return None
-    x=table(i); j=col[t]; return {k:(None if v[j]!=v[j] or v[j]=='' else v[j] if k=='sector' else float(v[j])) for k,v in x.items()}
+def facts(s,i):
+    if np.isnan(PX[3,i,s]): return None
+    x=table(i); return {k:(None if v[s]!=v[s] or v[s]=='' else v[s] if k=='sector' else float(v[s])) for k,v in x.items()}
 LISTS={}
-def similar(t,i,picked):
-    """(how many of its own industry fit, those chosen), and those chosen of other industries"""
-    if i not in LISTS: LISTS[i]={x[0] for x in rd('lists/'+days[i])['stocks']}
-    me=facts(t,i)
-    if t not in LISTS[i] or not me or not all(me[k] for k in('price','dollarVol','volatility')): return (0,[]),[]
-    x=table(i); on=np.zeros(len(names),bool); on[[col[u] for u in LISTS[i] if u in col and u not in picked and u!=t]]=True; on&=~np.isnan(PX[3,i]); far=np.zeros(len(names)); used=np.zeros(len(names)); unknown=np.zeros(len(names))
+def similar(s,i,picked):
+    """(how many of its own industry fit, those chosen), and those chosen of other industries. Day i has the list, day i+1 the entry"""
+    if i not in LISTS: l=rd('lists/'+days[i])['stocks']; LISTS[i]={u for u in (who(x[0],i) for x in l if x[0] in col) if NAME[i+1,u]>=0 and who(called(u,i+1),i+1)==u}
+    me=facts(s,i)
+    if s not in LISTS[i] or not me or not all(me[k] for k in('price','dollarVol','volatility')): return (0,[]),[]
+    x=table(i); on=np.zeros(len(listed),bool); on[[u for u in LISTS[i] if u not in picked and u!=s]]=True; on&=~np.isnan(PX[3,i]); far=np.zeros(len(on)); used=np.zeros(len(on)); unknown=np.zeros(len(on))
     for k,l in LIMIT.items():
         if not me[k]: continue
         gone=np.isnan(x[k]); q=np.abs(np.log(np.where(gone,me[k],x[k])/me[k]))/math.log(l); on&=q<=1
         if k!='marketCap': on&=~gone
         far+=np.where(gone,0,q*q); used+=~gone; unknown+=gone
     def pick(ok):
-        k=np.flatnonzero(on&ok); k=k[np.lexsort((k,np.sqrt(far[k]/used[k]),unknown[k]))]; return len(k),[names[j] for j in k[:5]] if len(k)>=3 else []      # stocks stand in alphabetical order
+        k=np.flatnonzero(on&ok); k=k[np.lexsort((NAME[i+1,k],np.sqrt(far[k]/used[k]),unknown[k]))]; return len(k),[int(j) for j in k[:5]] if len(k)>=3 else []      # names are numbered in alphabetical order
     known=x['sector']!=''; return pick(known&(x['sector']==me['sector'])) if me['sector'] else (0,[]),pick(known&(x['sector']!=(me['sector'] or '')))[1]
 
 # ---- one stock: what it did after every moment it is needed for
 HOURS=dict(swing=(1,5,10,20),intraday=(15,30,60,120,'close'))
 def cost(p,dv): return 2*min(300,max(next(b for m,b in((5e8,3),(1e8,6),(2e7,15),(5e6,35),(1e6,80),(0,200)) if dv>=m) if dv is not None else 35,50/p))/1e4
-def minutes(t):
-    """its minutes in regular hours on days it traded on an exchange, where every day begins and ends among them, and every day's highest and lowest price as far as minutes or close show it"""
-    p=[x for x in (rd(f'parts/{safe(t)}/{f}') for f in rd('minutes/'+safe(t))['parts']) if x['m']]; T=np.concatenate([x['t0']//60000+np.array(x['m'],np.int64) for x in p]) if p else np.zeros(0,np.int64); q=[np.concatenate([np.array(x[f],float) for x in p]) if p else np.zeros(0) for f in 'ohlcv']
-    k=np.searchsorted(MID,T,'right')-1; m=T-MID[np.maximum(k,0)]; on=(k>=0)&(m<CL[np.maximum(k,0)])&(q[4]>0)&(q[0]>0) if len(T) else np.zeros(0,bool); c=col.get(t); on&=~np.isnan(PX[3,np.maximum(k,0),c]) if c is not None else False
-    early=on&(m<570)&(m>=0); on&=m>=570; early=(T[early],q[4][early]); T=T[on]; q=[x[on] for x in q]; a=np.searchsorted(T,MID); z=np.searchsorted(T,MID+1440); top=low=None
-    if c is not None:
-        top=PX[1,:,c].copy(); low=PX[2,:,c].copy()
-        for i in np.flatnonzero(z>a): top[i]=min(top[i],max(PX[3,i,c],q[1][a[i]:z[i]].max())); low[i]=max(low[i],min(PX[3,i,c],q[2][a[i]:z[i]].min()))
+def minutes(s):
+    """its minutes, under every name it had, in regular hours on days it traded on an exchange, where every day begins and ends among them, and every day's highest and lowest price as far as minutes or close show it"""
+    p=[]
+    for c in {c for c in NAME[:,s] if c>=0}:
+        for f in FILES.get(safe(names[c]),()):
+            x=rd('minutes/'+f)
+            for y in (rd(f"parts/{x.get('file') or f}/{g}") for g in x['parts']):
+                if y['m']: T=y['t0']//60000+np.array(y['m'],np.int64); own=NAME[np.maximum(np.searchsorted(MID,T,'right')-1,0),s]==c; p.append((T[own],*(np.array(y[g],float)[own] for g in 'ohlcv')))
+    T,*q=[np.concatenate(x) for x in zip(*p)] if p else [np.zeros(0,np.int64)]+[np.zeros(0)]*5; k=np.argsort(T,kind='stable'); T=T[k]; q=[x[k] for x in q]
+    k=np.searchsorted(MID,T,'right')-1; m=T-MID[np.maximum(k,0)]; on=(k>=0)&(m<CL[np.maximum(k,0)])&(q[4]>0)&(q[0]>0)&~np.isnan(PX[3,np.maximum(k,0),s]) if len(T) else np.zeros(0,bool)
+    early=on&(m<570)&(m>=0); on&=m>=570; early=(T[early],q[4][early]); T=T[on]; q=[x[on] for x in q]; a=np.searchsorted(T,MID); z=np.searchsorted(T,MID+1440); top=PX[1,:,s].copy(); low=PX[2,:,s].copy()
+    for i in np.flatnonzero(z>a): top[i]=min(top[i],max(PX[3,i,s],q[1][a[i]:z[i]].max())); low[i]=max(low[i],min(PX[3,i,s],q[2][a[i]:z[i]].min()))
     return T,q,z,top,low,early
-def past(t,B,i,m,h,intra,memo):
+def past(k,B,i,m,h,intra,memo):
     """U from the moves of the same length that began at the same minute on earlier days"""
     T,(O,H_,L_,C,_),*_=B; key=(m,intra)
     if key not in memo:
@@ -175,30 +222,33 @@ def past(t,B,i,m,h,intra,memo):
     if intra:   # both prices are of the same day, so a split cancels out
         j=np.arange(i); end=CL[:i] if h=='close' else s[:i]+h; use=ok[:i]&(end<=CL[:i])&(True if h=='close' else m+h<=CL[:i]); j=j[use]; last=np.searchsorted(T,MID[j]+end[use])-1; r=np.log(C[last]/O[at[j]])[-120:]; least=60
     else:
-        j=np.arange(max(0,i-252-h),max(0,i-h)); j=j[ok[j]]; k=col.get(t); e=PX[3,j+h,k]*FAC[j+h,k] if k is not None else np.full(len(j),np.nan); use=~np.isnan(e); j=j[use]; r=np.log(e[use]/(O[at[j]]*FAC[j,k])) if k is not None else np.zeros(0); least=120
+        j=np.arange(max(0,i-252-h),max(0,i-h)); j=j[ok[j]]; e=PX[3,j+h,k]*FAC[j+h,k]; use=~np.isnan(e); j=j[use]; r=np.log(e[use]/(O[at[j]]*FAC[j,k])); least=120
     if len(r)<least: return None,len(r),'baseline-insufficient'
     u=1.4826*float(np.median(np.abs(r-np.median(r)))); return (u,len(r),'ok') if u>0 else (None,len(r),'baseline-no-movement')
-def look(t,B,i,m,h,intra,dv,memo,until):
+def look(k,B,i,m,h,intra,dv,memo,until):
     """(status, move, U, past moves, highest, lowest, bought, sold short); the last two: ('ok', result) or ('open', as a total loss)"""
     d=days[i]
     if intra and h!='close' and m+h>CL[i]: return ('day-too-short',)
     if not intra and i+h>=until: return ('unfinished',)
-    T,(O,H_,L_,C,_),ends,top,low,_=B; k=col.get(t)
-    if k is None or not listed[k]: return ('not-on-an-exchange',)
+    T,(O,H_,L_,C,_),ends,top,low,_=B
+    if not listed[k]: return ('not-on-an-exchange',)
     if np.isnan(PX[3,i,k]): return ('not-traded-that-day',)
     a=int(np.searchsorted(T,MID[i]+m)); z=int(ends[i])
     if a>=z: return ('no-price-after-entry',)
     s=int(T[a]-MID[i])
     if s-m>=5: return ('no-price-within-5-minutes',)
-    p=float(O[a]); U,n,why=past(t,B,i,m,h,intra,memo); whole=known=True
+    p=float(O[a]); U,n,why=past(k,B,i,m,h,intra,memo); whole=known=True
     if intra:
         end=int(CL[i]) if h=='close' else s+h
         if end>CL[i]: return ('horizon-incomplete',)
         z=int(np.searchsorted(T,MID[i]+end)); hi,lo,fin=H_[a:z].max(),L_[a:z].min(),C[z-1]
     else:
-        q=np.array([top[i+1:i+h+1],low[i+1:i+h+1],PX[3,i+1:i+h+1,k]])*FAC[i+1:i+h+1,k]/FAC[i,k]; on=~np.isnan(q[2]); whole=bool(on.all()); known=bool(on[-1]); fin=PX[3,i,k]      # the entry day ends with its official close
+        q=np.array([top[i+1:i+h+1],low[i+1:i+h+1],PX[3,i+1:i+h+1,k]])*CNT[i+1:i+h+1,k]/CNT[i,k]+np.array([inhand(k,i,j) for j in range(i+1,i+h+1)]); on=~np.isnan(q[2]); whole=bool(on.all()); known=bool(on[-1]); fin=PX[3,i,k]      # the entry day ends with its official close
         hi,lo=max(H_[a:z].max(),fin,q[0][on].max(initial=0)),min(L_[a:z].min(),fin,q[1][on].min(initial=1e99)); fin=q[2][on][-1] if on.any() else fin
-    c=cost(p,dv); g=float(fin)/p-1; up=('ok',g-c) if known else ('open',-1-c); dn=('ok',-g-c) if known else ('open',None)
+    c=cost(p,dv); g=float(fin)/p-1; up=('ok',g-c); dn=('ok',-g-c)
+    if not known:      # no price at the end of the hold: what a share became, if that is known, or else everything but what was already in hand is lost
+        v=became(k,i+h); up=('open',inhand(k,i,i+h)/p-1-c); dn=('open',None)
+        if v is not None: q=(v*CNT[END[k][0],k]/CNT[i,k]+inhand(k,i,END[k][0]))/p-1; up=('ok',q-c); dn=('ok',-q-c)
     if not whole: return ('no-trade-on-a-held-day' if (~np.isnan(PX[3,i+h:,k])).any() else 'stopped-trading',None,None,n,None,None,up,dn)
     if not U: return (why,None,None,n,None,None,up,dn)
     return ('ok',g,U,n,max(0,math.log(hi/p))/U,max(0,-math.log(lo/p))/U,up,dn)
@@ -212,20 +262,20 @@ def smooth(x,n):
     return y
 def every(*pairs):      # each pair: (is this, at least | above, this)
     return None if any(a is None or b is None for a,_,b in pairs) else int(all(a>=b if w=='at least' else a>b for a,w,b in pairs))
-def signals(t,B,day,m,eps):
-    T,(_,H_,L_,C,V),ends,top,_,(ET,EV)=B; j=col.get(t); i=next((k for k in range(N) if days[k]>=day),N); here=i<N and days[i]==day; live=here and m>=570; k=i if live else i-1
-    if j is None or k<130: return {}
-    begin=np.searchsorted(T,MID); f=FAC[:,j]; until=int(MID[k]+m) if live else 1<<40      # a bar of 10:04 has ended at 10:05
+def signals(j,B,day,m,eps):
+    T,(_,H_,L_,C,V),ends,top,_,(ET,EV)=B; i=next((k for k in range(N) if days[k]>=day),N); here=i<N and days[i]==day; live=here and m>=570; k=i if live else i-1
+    if k<130: return {}
+    begin=np.searchsorted(T,MID); f=FAC[:,j]; n=CNT[:,j]; until=int(MID[k]+m) if live else 1<<40      # a bar of 10:04 has ended at 10:05
     def part(d,stop=1<<40): a,z=int(begin[d]),int(ends[d]); return a,min(z,int(np.searchsorted(T,stop))) if stop<1<<40 else z
     a,z=part(k,until)
     if z<=a: return {}
-    price=C[z-1]*f[k]; vol=V[a:z].sum()/f[k]; whole=[];same=[]
+    price=C[z-1]*f[k]; vol=V[a:z].sum()/n[k]; whole=[];same=[]
     for d in range(k-10,k):
-        x,y=part(d); whole.append(V[x:y].sum()/f[d]); x,y=part(d,int(MID[d]+m) if live else 1<<40); same.append(V[x:max(x,y)].sum()/f[d])
+        x,y=part(d); whole.append(V[x:y].sum()/n[d]); x,y=part(d,int(MID[d]+m) if live else 1<<40); same.append(V[x:max(x,y)].sum()/n[d])
     def average(first):      # price paid on average since session `first`, every minute at the middle of its highest, lowest and last price
         p=v=0
         for d in range(first,k+1):
-            x,y=(a,z) if d==k else part(d); w=V[x:y]/f[d]; p+=float((w*(H_[x:y]+L_[x:y]+C[x:y])/3).sum()*f[d]); v+=float(w.sum())
+            x,y=(a,z) if d==k else part(d); w=V[x:y]/n[d]; p+=float((w*(H_[x:y]+L_[x:y]+C[x:y])/3).sum()*f[d]); v+=float(w.sum())
         return p/v if v>0 else None
     closes=[]; d=k      # whole sessions back until there are 400 minutes
     while d>=0 and len(closes)<400: x,y=(a,z) if d==k else part(d); closes=list(C[x:y]*f[d])+closes; d-=1
@@ -249,8 +299,9 @@ def grown(filed,day):
         now=max(S,key=lambda k:k[1]); then=next((k for k in S if gap(k[1],str(date(now[1])-dt.timedelta(365)))<=20),None)
         return None if then is None or S[then]==0 or gap(day,now[1])>=500 else 100*(S[now]-S[then])/abs(S[then])
     q,y=up(Q),up(Y); return None if q is None or y is None else int(q>=25 and y>=25)
+def seen_(l,number): d={}; [d.__setitem__((day,m),d.get((day,m)) or number(i)) for day,m,i in sorted(l)]; return [(*k,c) for k,c in d.items()]
 def work(job):
-    t,moments,ordinary,seen,cik=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=rd('eps/'+cik) if cik and os.path.exists(f'{D}/eps/{cik}.json.gz') else None; sig={x:signals(t,B,*x,eps) for x in seen}
+    t,moments,ordinary,seen=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=lambda c:rd('eps/'+c) if c and os.path.exists(f'{D}/eps/{c}.json.gz') else None; sig={(d,m):signals(t,B,d,m,eps(c)) for d,m,c in seen}
     for i,m in moments:
         x=facts(t,i-1); dv=x['dollarVol'] if x else None
         for track,l in HOURS.items():
@@ -274,31 +325,40 @@ def work(job):
 
 # ---- the finds, and when each could be bought: the first sighting of a stock by a screener on a day
 CODE=dict(ma='ma-stack-breakout',gr='growth-pullback',pr='premarket-movers',vo='volume-surges',tr='trend-leaders')
-SEEN={}      # (screener, stock, entry day) -> the day and minute of the first sighting
-def finds_():
-    seen={}; rows=[]
+SEEN={}      # (screener, share, entry day) -> the day and minute of the first sighting
+def sightings():
+    rows=[]
     for l in open(FINDS).read().strip().split('\n'):
         d,c,t,x=l.split(','); t=re.sub(r'/P([A-Z]?)$',r'p\1',t); t=re.sub(r'/(WS|W)$','.WS',t); t=re.sub(r'/U$','.U',t).replace('/','.'); rows.append((x,d,CODE[c],t))
-    for x,d,s,t in sorted(rows):
+    return sorted(rows)
+def finds_(rows):
+    seen={}      # a stock is who has, on the entry day, the name that the seen one goes by then: a shell's old name means the company
+    for x,d,s,t in rows:
         m=int(x[4:6])*60+int(x[6:8]); day=f'2026-{x[:2]}-{x[2:4]}'; i=next((k for k in range(N) if days[k]>=day),N)
         if i<N and days[i]==day and m>=570: e=(i,max(575,m+1)) if m+1<CL[i] else (i+1,575)
         else: e=(i,575)
-        seen.setdefault((s,t,e[0]),e[1]); SEEN.setdefault((s,t,e[0]),(day,m))
-    return [(s,t,i,m) for (s,t,i),m in seen.items() if i<N]
+        if e[0]>=N: continue
+        t=who(called(who(t,e[0]),e[0]),e[0]); seen.setdefault((s,t,e[0]),e[1]); SEEN.setdefault((s,t,e[0]),(day,m))
+    return [(s,t,i,m) for (s,t,i),m in seen.items()]
 
 def main():
-    global COMPANY
-    load(); page=json.loads(gzip.decompress(base64.b64decode(re.search(r'id="data">([^<]*)<',open(D+'/report.html').read()).group(1)))); told={(r['screener'],r['horizon']):r for r in rd('report')['rows']}
-    COMPANY={x['t']:x for x in (rd('details/'+f[:-8]) for f in os.listdir(D+'/details')) if not x.get('missing') and x.get('d')}
-    finds=finds_(); pick=defaultdict(set)
+    global FILES
+    told_=sightings(); load({t for *_,t in told_}); FILES=defaultdict(list); page=json.loads(gzip.decompress(base64.b64decode(re.search(r'id="data">([^<]*)<',open(D+'/report.html').read()).group(1)))); told={(r['screener'],r['horizon']):r for r in rd('report')['rows']}
+    for f in sorted(os.listdir(D+'/minutes')): FILES[f[:-8].split('_20')[0]].append(f[:-8])      # a second file about a name, for another time, has the day behind the name
+    finds=finds_(told_); pick=defaultdict(set)
     for s,t,i,m in finds: pick[s,i].add(t)
-    fit={(s,t,i):similar(t,i-1,pick[s,i]) for s,t,i,m in finds}; own={k:v[0][1] for k,v in fit.items()}; others={k:[] if v[0][1] else v[1] for k,v in fit.items()}; need=defaultdict(set); when=defaultdict(set); SIG={}; number={x[0]:(x+[None]*4)[3] for x in rd('lists/'+max(want['lists']))['stocks']}
+    fit={(s,t,i):similar(t,i-1,pick[s,i]) for s,t,i,m in finds}; own={k:v[0][1] for k,v in fit.items()}; others={k:[] if v[0][1] else v[1] for k,v in fit.items()}; need=defaultdict(set); when=defaultdict(set); SIG={}; ask={(u,i) for s,t,i,m in finds if s=='growth-pullback' for u in [t]+own[s,t,i]+others[s,t,i]}
+    def number(u,i):      # the company's number: from its record, or else from the list of the day before the entry
+        if (u,i) not in ask: return None
+        if i-1 not in NUMBER: NUMBER[i-1]={x[0]:(x+[None]*4)[3] for x in rd('lists/'+days[i-1])['stocks']}
+        x=record(u,i-1); return (x[1].get('cik') if x else None) or (NUMBER[i-1].get(called(u,i-1)) if NAME[i-1,u]>=0 else None)
     for s,t,i,m in finds:
-        for u in [t]+own[s,t,i]+others[s,t,i]: need[u].add((i,m)); when[u].add(SEEN[s,t,i])
-    ask={u for s,t,i,m in finds if s=='growth-pullback' for u in [t]+own[s,t,i]+others[s,t,i]}; cik=lambda t:((COMPANY.get(t) or {}).get('cik') or number.get(t)) if t in ask else None
-    names_=sorted(need); step=max(1,len(names_)/600); sample={names_[int(k*step)] for k in range(min(600,len(names_)))}; MOVE={}; tally=defaultdict(Counter); held=Counter()
+        for u in [t]+own[s,t,i]+others[s,t,i]: need[u].add((i,m)); when[u].add((*SEEN[s,t,i],i))
+    once={}      # the check of U asks each share once, in the order of the names
+    for i,u in sorted((i,u) for u in need for i,_ in need[u]): once.setdefault(called(u,i),u)
+    all_=list(dict.fromkeys(once[t] for t in sorted(once))); step=max(1,len(all_)/600); sample={all_[int(k*step)] for k in range(min(600,len(all_)))}; MOVE={}; tally=defaultdict(Counter); held=Counter()
     with multiprocessing.get_context('fork').Pool(int(CPU or 4)) as pool:
-        for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),t in sample,sorted(when[t]),cik(t)) for t in sorted(names_,key=lambda t:-len(need[t]))],4):
+        for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),t in sample,seen_(when[t],lambda i:number(t,i))) for t in sorted(need,key=lambda t:-len(need[t]))],4):
             for k,v in sig.items(): SIG[(t,*k)]=v
             for k,v in out.items(): MOVE[(t,*k)]=v
             for k,v in c.items(): tally[k]+=v; held[k]+=1
@@ -312,22 +372,22 @@ def main():
         R={(r['s'],r['d']):r for r in card['rows']}; L={(r['s'],r['d']):r for r in card.get('left',[])}; P=[]; every=[]; pairs=[]
         for s,t,i,m in finds:
             if s!=q or not chosen.get((s,t,i)) and 'left' not in card: continue
-            a=MOVE[t,i,m,h]; key=(t,days[i]); due=a[0] not in('unfinished','day-too-short'); good=[(u,x) for u,x in ((u,MOVE[u,i,m,h]) for u in chosen[s,t,i]) if x[0]=='ok'] if due else []
+            a=MOVE[t,i,m,h]; key=(called(t,i),days[i]); due=a[0] not in('unfinished','day-too-short'); good=[(u,x) for u,x in ((u,MOVE[u,i,m,h]) for u in chosen[s,t,i]) if x[0]=='ok'] if due else []
             if due: every.append((t,i,a))
             if a[0]!='ok' or len(good)<3:
                 if 'left' in card:
                     eq('left out: reason|'+tag,L.get(key,{}).get('why'),a[0] if a[0]!='ok' else 'few-similar')
-                    if a[0]=='ok': eq('left out: similar stocks of its own and of other industries|'+tag,(L[key]['same'],L[key]['others']),(fit[s,t,i][0][0],len(others[s,t,i])))
+                    if a[0]=='ok' and key in L: eq('left out: similar stocks of its own and of other industries|'+tag,(L[key]['same'],L[key]['others']),(fit[s,t,i][0][0],len(others[s,t,i])))
                 continue
             r=R.get(key)
-            if not r: bad.append(('row missing|'+tag+t,0,0)); continue
-            eq('entry minute|'+tag,r['e'],m); C={x['s']:x for x in r['c']}; eq('similar stocks chosen|'+tag,sorted(C),sorted(u for u,_ in good)); full=120 if intra else 252
-            if 'same' in r: eq('other industries: how many of its own|'+tag+t,r['same'],fit[s,t,i][0][0])
-            for u,x,y in [(t,a,r)]+[(u,x,C.get(u)) for u,x in good]:
+            if not r: bad.append(('row missing|'+tag+key[0],0,0)); continue
+            eq('entry minute|'+tag,r['e'],m); C={x['s']:x for x in r['c']}; eq('similar stocks chosen|'+tag,sorted(C),sorted(called(u,i) for u,_ in good)); full=120 if intra else 252
+            if 'same' in r: eq('other industries: how many of its own|'+tag+key[0],r['same'],fit[s,t,i][0][0])
+            for u,x,y in [(t,a,r)]+[(u,x,C.get(called(u,i))) for u,x in good]:
                 if not y: continue
-                w='' if u==t else 'similar stocks: '; eq(w+'move|'+tag+t+u,y['m'],x[1],digits=5); eq(w+'U|'+tag+t+u,y['u'],x[2],digits=5); eq(w+'move ÷ U|'+tag+t+u,y['z'],math.log(1+x[1])/x[2],digits=6); eq(w+'strong or not|'+tag+t+u,y['b'],band(x[1],x[2])); eq(w+'past moves behind U|'+tag+t+u,(y['n'],y.get('q',0)),(x[3],int(x[3]<full*.9)))
-                eq(w+'highest point|'+tag+t+u,y['hi'],x[4],digits=5); eq(w+'lowest point|'+tag+t+u,y['lo'],x[5],digits=5)
-                f=facts(u,i-1); g=page['facts'].get(u+'|'+days[i-1])
+                f=facts(u,i-1); w='' if u==t else 'similar stocks: '; t_,u=key[0],called(u,i); eq(w+'move|'+tag+t_+u,y['m'],x[1],digits=5); eq(w+'U|'+tag+t_+u,y['u'],x[2],digits=5); eq(w+'move ÷ U|'+tag+t_+u,y['z'],math.log(1+x[1])/x[2],digits=6); eq(w+'strong or not|'+tag+t_+u,y['b'],band(x[1],x[2])); eq(w+'past moves behind U|'+tag+t_+u,(y['n'],y.get('q',0)),(x[3],int(x[3]<full*.9)))
+                eq(w+'highest point|'+tag+t_+u,y['hi'],x[4],digits=5); eq(w+'lowest point|'+tag+t_+u,y['lo'],x[5],digits=5)
+                g=page['facts'].get(u+'|'+days[i-1])
                 if g is None: bad.append(('fact missing|'+u+days[i-1]+tag,0,0)); continue
                 for k,nm in enumerate(('price','dollarVol','volatility','marketCap')): eq('fact: '+nm+'|'+u,g[k],f[nm],digits=(6,4,4,4)[k])
                 eq('fact: industry|'+u,g[4],f['sector'])

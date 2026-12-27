@@ -75,7 +75,7 @@ export function matchControls({ symbol, session }, snapshot, { picked, tests, me
 export function matchReport(pairs, tests, { method = METHOD } = {}) {
   const { calipers, wanted, fewest, sameSector, balance, contrast, minCoverage, maxAge } = method.controls, { features, drop } = checkTests(tests), some = pairs.filter((p) => p.controls.length >= fewest), counts = Array.from({ length: wanted + 1 }, () => 0), used = new Map();
   for (const p of pairs) counts[Math.min(wanted, p.controls.length)]++;
-  for (const p of some) for (const c of p.controls) used.set(c.symbol, (used.get(c.symbol) || 0) + 1);
+  for (const p of some) for (const c of p.controls) { const who = c.stock ?? c.symbol; used.set(who, (used.get(who) || 0) + 1); }
   const uses = [...used.values()], total = uses.reduce((a, b) => a + b, 0), avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null), sector = some.filter((p) => p.event.sector), ages = some.map((p) => p.event.age).filter(Number.isFinite);
   const gap = (k) => {
     const log = (o) => (o?.[k] > 0 ? Math.log(o[k]) : NaN), d = some.map((p) => { const x = log(p.event), ys = p.controls.map((c) => log(c.measures)).filter(Number.isFinite); return Number.isFinite(x) && ys.length ? [x, avg(ys)] : null; }).filter(Boolean), known = d.length / (some.length || 1); if (d.length < 2) return { known, gap: null };

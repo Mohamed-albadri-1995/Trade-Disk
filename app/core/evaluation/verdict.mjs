@@ -18,10 +18,11 @@ import { SIDES, checkPlan, planOf, testsOf } from './plan.mjs';
 import { clock, sameEntry } from './time.mjs';
 import { trustedMethod } from './trusted.mjs';
 
-const share = (l, f) => (l.length ? l.filter(f).length / l.length : null), ok = (o) => o?.status === 'ok';
-// row: { account, rules, symbol, session, sessionIndex, entry: { session, minute }, snapshot: { id, asOf },
+const share = (l, f) => (l.length ? l.filter(f).length / l.length : null), ok = (o) => o?.status === 'ok', who = (x) => x.stock ?? x.symbol;
+// row: { account, rules, symbol, stock?, session, sessionIndex, entry: { session, minute }, snapshot: { id, asOf },
 //        measures, features: { key: number }, outcome,
-//        controls: [{ symbol, measures, features, snapshot, entry, outcome }], holds: { long, short }, trades: { long, short } }
+//        controls: [{ symbol, stock?, measures, features, snapshot, entry, outcome }], holds: { long, short }, trades: { long, short } }
+// stock = who it is under any name: a company that changed its name is one stock, never two. Without it, the symbol says who it is
 // holds = held to the end (trade.mjs), what the answers read; trades = the reference trades, only described.
 // For a short, EVERY find must be proven, not a share of them: one without a result or without a trade
 // counts as unproven. The stock that was halted or could not be borrowed is just the one that matters.
@@ -35,7 +36,7 @@ function part(rows, side, { method, span, tests, track, horizon }) {
   const band = side === 'long' ? 'up' : 'down', hit = (o) => (o.closing.band === band ? 1 : 0), above = (o) => o.excursion.above, onSide = (o) => (side === 'long' ? above(o) : 1 - above(o)), done = rows.filter((r) => ok(r.outcome)), block = (r) => blockOf(r.sessionIndex, span), id = (r) => `${r.symbol}|${r.session}`;
   const usable = done.map((r) => ({ r, c: (r.controls || []).filter((c) => ok(c.outcome)) })), matched = usable.filter((x) => x.c.length >= method.controls.fewest);
   // a find against each of its controls, in the same way for both comparisons: strong moves, and the space on this side of the entry
-  const against = (f) => matched.flatMap(({ r, c }) => c.map((k) => ({ x: f(r.outcome) - f(k.outcome), w: 1 / c.length, id: id(r), block: block(r), find: r.symbol, control: k.symbol, session: r.session }))), pairs = against(hit), leans = against(onSide);
+  const against = (f) => matched.flatMap(({ r, c }) => c.map((k) => ({ x: f(r.outcome) - f(k.outcome), w: 1 / c.length, id: id(r), block: block(r), find: who(r), control: who(k), session: r.session }))), pairs = against(hit), leans = against(onSide);
   const finds = (f) => (matched.length ? average(matched.map(({ r }) => f(r.outcome))) : null), controls = (f) => (matched.length ? average(matched.map(({ c }) => average(c.map((k) => f(k.outcome))))) : null);
   // every find whose end is known, also one without similar stocks or without a U: neither is needed to know what it gave
   const held = rows.map((r) => ({ t: r.holds?.[side], r })).filter(({ t }) => ok(t));
@@ -44,13 +45,13 @@ function part(rows, side, { method, span, tests, track, horizon }) {
   const without = (l, k) => { let A = 0, W = 0; const g = new Map(); for (const p of l) { const e = g.get(p[k]) || [0, 0]; e[0] += p.x * p.w; e[1] += p.w; g.set(p[k], e); A += p.x * p.w; W += p.w; } let low = null; for (const [a, w] of g.values()) if (W - w > 1e-9) { const m = (A - a) / (W - w); if (low == null || m < low) low = m; } return low; }, best = (l) => ({ symbol: without(l, 'find'), session: without(l, 'session'), control: without(l, 'control') });
   const cl = (l) => clustered(l, method.stats, { span });
   return {
-    events: rows.length, completed: done.length, coverage: share(rows, (r) => ok(r.outcome)), days: new Set(done.map((r) => r.session)).size, symbols: new Set(done.map((r) => r.symbol)).size, blocks: new Set(done.map(block)).size, unknownRules: rows.filter((r) => !r.rules).length,
+    events: rows.length, completed: done.length, coverage: share(rows, (r) => ok(r.outcome)), days: new Set(done.map((r) => r.session)).size, symbols: new Set(done.map(who)).size, blocks: new Set(done.map(block)).size, unknownRules: rows.filter((r) => !r.rules).length,
     controlCoverage: done.length ? matched.length / done.length : null, match: matchReport(usable.map(({ r, c }) => ({ event: { ...r.measures, features: r.features, age: r.listAge }, controls: c })), tests, { method }),
-    rate: cl(done.map((r) => ({ x: hit(r.outcome), id: id(r), block: block(r), find: r.symbol }))), matchedRate: finds(hit), controlRate: controls(hit),
+    rate: cl(done.map((r) => ({ x: hit(r.outcome), id: id(r), block: block(r), find: who(r) }))), matchedRate: finds(hit), controlRate: controls(hit),
     lift: cl(pairs), withoutBest: best(pairs),
     // above, controlAbove: the space above the entry, whichever side is asked; the difference itself is counted towards this side
     lean: { ...cl(leans), above: finds(above), controlAbove: controls(above), withoutBest: best(leans) },
-    hold: { ...cl(held.map(({ t, r }) => ({ x: t.net, id: id(r), block: block(r), find: r.symbol }))), costed: held.length > 0 && held.every(({ t }) => t.costSource), borrow: side === 'long' ? null : { status: rows.length && refused.every((w) => !w) ? 'verified' : 'unverified', verified: refused.filter((w) => !w).length, finds: rows.length, why } },
+    hold: { ...cl(held.map(({ t, r }) => ({ x: t.net, id: id(r), block: block(r), find: who(r) }))), costed: held.length > 0 && held.every(({ t }) => t.costSource), borrow: side === 'long' ? null : { status: rows.length && refused.every((w) => !w) ? 'verified' : 'unverified', verified: refused.filter((w) => !w).length, finds: rows.length, why } },
   };
 }
 const gateOf = (p, { gate: g, controls: c }) => [p.completed < g.events && 'few-finds', p.days < g.days && 'few-days', p.symbols < g.symbols && 'few-stocks', p.blocks < g.blocks && 'few-separate-periods', !reaches(p.lift.worth, g.worth) && 'too-much-repeated-evidence', !(p.coverage >= g.coverage) && 'missing-outcomes', !(p.controlCoverage >= c.minCoverage) && 'few-controls', p.match.balance === 'poor' && 'controls-not-alike', p.match.features.some((f) => f.main && f.state === 'matched-away') && 'feature-matched-away'].filter(Boolean);

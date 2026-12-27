@@ -10,19 +10,27 @@ import { METHOD } from '../../core/evaluation/method.mjs';
 import { TESTS } from '../../core/evaluation/tests.mjs';
 import { readFinds } from './finds.mjs';
 import { openMarket } from './market.mjs';
+import { reach } from './measure.mjs';
 import { openStore } from './store.mjs';
 
 const ORDER = ['growth-pullback', 'premarket-movers', 'volume-surges', 'trend-leaders', 'ma-stack-breakout'], KEYS = METHOD.controls.required;
 const listDay = (m, session) => { const i = m.index.get(session); if (!(i > 0)) throw new Error(`no market day before ${session}`); return m.sessions[i - 1]; };
 
+// A stock is called by the name it had on the entry day, like in the market lists: a screener may show an old name a little longer.
+// Seen under both names, it is one find: the first sighting counts
+export function named(finds, market) {
+  const out = new Map(); for (const f of [...finds].sort((a, b) => a.discovered - b.discovered)) { const i = market.index.get(f.entry.session), symbol = (i == null ? null : market.share(f.symbol, i).name(i)) ?? f.symbol, k = [f.screener, f.rules, symbol, f.entry.session].join('|'), x = out.get(k); if (x) x.seen += f.seen; else out.set(k, { ...f, symbol }); }
+  return [...out.values()];
+}
+
 export function wantDetails(finds, market) {
   const first = new Map(), by = Map.groupBy(finds, (f) => listDay(market, f.entry.session)), days = [...by.keys()].sort();
   for (const d of days) {
-    const s = market.snapshot(d).stocks.filter((x) => x.asOf === d && KEYS.every((k) => x[k] > 0)).map((x) => ({ x, v: KEYS.map((k) => Math.log(x[k])) })), at = new Map(s.map((q) => [q.x.symbol, q])), own = [...new Set(by.get(d).map((f) => f.symbol))], lim = KEYS.map((k) => METHOD.controls.calipers[k]);
-    for (const t of own) if (!first.has(t)) first.set(t, d);
-    const f = own.map((t) => at.get(t)?.v).filter(Boolean); for (const q of s) if (!first.has(q.x.symbol) && f.some((v) => v.every((x, i) => Math.abs(x - q.v[i]) <= lim[i]))) first.set(q.x.symbol, d);
+    const s = market.snapshot(d).stocks.filter((x) => x.asOf === d && KEYS.every((k) => x[k] > 0)).map((x) => ({ x, v: KEYS.map((k) => Math.log(x[k])) })), at = new Map(s.map((q) => [q.x.symbol, q])), own = [...new Set(by.get(d).map((f) => f.symbol))], lim = KEYS.map((k) => METHOD.controls.calipers[k]), i = market.index.get(d), add = (t) => { const s = market.share(t, i + 1); if (first.has(s.id)) return; const k = market.company(s, d); first.set(s.id, k ? [k.t, k.d] : [s.name(i) ?? t, d]); };
+    for (const t of own) add(t);
+    const f = own.map((t) => at.get(t)?.v).filter(Boolean); for (const q of s) if (f.some((v) => v.every((x, i) => Math.abs(x - q.v[i]) <= lim[i]))) add(q.x.symbol);
   }
-  return [...first];           // [ticker, the first list day it matters]: facts from after that day are never used
+  return [...first.values()];           // [ticker on that list, the first list day it matters], or the older record that is already there: facts from after that day are never used
 }
 
 // A supplementary look, never part of the main comparison: for a find with too few similar stocks of its own industry,
@@ -38,20 +46,21 @@ export function match(finds, market) {
 }
 
 export function wantMinutes(matched, market) {
-  const { lookback, horizons } = METHOD.tracks.swing, back = lookback + Math.max(...horizons) + 1, fwd = Math.max(...horizons), out = new Map(), last = market.sessions.length - 1;
+  const out = new Map(), n = market.sessions.length;
   for (const f of [...matched].sort((a, b) => ORDER.indexOf(a.screener) - ORDER.indexOf(b.screener))) {
-    const i = market.index.get(f.entry.session); if (i == null) continue; const lo = Math.max(0, i - back), hi = Math.min(last, i + fwd);
-    for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol), ...(f.other?.controls || []).map((c) => c.symbol)]) { const e = out.get(t); if (e) { e[0] = Math.min(e[0], lo); e[1] = Math.max(e[1], hi); } else out.set(t, [lo, hi]); }
+    const i = market.index.get(f.entry.session); if (i == null) continue; const [lo, hi] = reach(i, n);
+    // under every name the share had in that time
+    for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol), ...(f.other?.controls || []).map((c) => c.symbol)]) for (const [name, from, to] of market.share(t, i).parts) { const a = Math.max(lo, from), z = Math.min(hi, to), e = out.get(name); if (a > z) continue; if (e) { e[0] = Math.min(e[0], a); e[1] = Math.max(e[1], z); } else out.set(name, [a, z]); }
   }
   return [...out].map(([t, [a, b]]) => [t, market.sessions[a], market.sessions[b]]);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const [folder, file, step] = process.argv.slice(2), store = openStore(folder), want = store.read('want'), market = openMarket(store, want.days), last = want.days.at(-1);
-  const all = readFinds(readFileSync(file, 'utf8')), finds = all.filter((f) => f.entry.session <= last); console.log(`${finds.length} finds, ${all.length - finds.length} not yet enterable`);
+  const all = readFinds(readFileSync(file, 'utf8')), known = all.filter((f) => f.entry.session <= last), finds = named(known, market); console.log(`${finds.length} finds, ${all.length - known.length} not yet enterable, ${known.length - finds.length} seen under two names`);
   if (step === 'details') { want.details = wantDetails(finds, market); console.log(`${want.details.length} stocks need company facts`); store.write('want', want); }
   else if (step === 'minutes') {
-    const missing = want.details.filter(([t]) => !market.details(t)).length; if (missing) throw new Error(`${missing} company facts are not collected yet`);
+    const missing = want.details.filter(([t, d]) => !market.details(t).some((k) => k.d === d)).length; if (missing) throw new Error(`${missing} company facts are not collected yet`);
     const m = match(finds, market); want.minutes = wantMinutes(m, market); store.write('matched', m); store.write('want', want);
     for (const [s, l] of Map.groupBy(m, (f) => f.screener)) { const why = {}; for (const f of l) if (f.match.status !== 'ok') { const w = f.match.why.replace(/\d+/g, 'N'); why[w] = (why[w] || 0) + 1; } console.log(s, l.length, 'finds,', l.filter((f) => f.match.status === 'ok').length, 'with controls,', l.filter((f) => f.other?.status === 'ok').length, 'more with controls of other industries only,', JSON.stringify(why)); }
     const n = want.minutes.reduce((a, [, x, y]) => a + market.index.get(y) - market.index.get(x) + 1, 0); console.log(`${want.minutes.length} stocks, ${n} stock-days of minutes`);
