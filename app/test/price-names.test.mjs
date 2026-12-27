@@ -8,7 +8,7 @@ import { jobs, sessionsBetween } from '../tools/prices/collect.mjs';
 import { readFinds } from '../tools/prices/finds.mjs';
 import { EVENTS, openMarket, splitFactor, splitsOf } from '../tools/prices/market.mjs';
 import { features, openStock, result } from '../tools/prices/measure.mjs';
-import { match, named, wantDetails, wantMinutes } from '../tools/prices/plan.mjs';
+import { match, named, wantDetails, wantMinutes, wantPayouts } from '../tools/prices/plan.mjs';
 import { again, openStore, pack } from '../tools/prices/store.mjs';
 
 // A made-up market in which names and shares change. `level` is what one share of the first day is worth all the way;
@@ -29,7 +29,7 @@ const raw = {
 };
 const store = openStore(dir), T = Object.keys(raw), SPLITS = [['OLD', S[NEW], 2, 1], ['PC', S[DOUBLE], 1, 2], ['BUY', S[DOUBLE], 1, 2], ['PS', S[PAY], 1000, 1250]], sic = (t) => (['SH', 'CO'].includes(t) ? '6770' : '7372');
 S.forEach((day, i) => { const l = T.filter((t) => raw[t](i) != null), c = l.map((t) => raw[t](i)); store.write(`days/${day}`, { d: day, T: l, o: c, h: c.map((x) => x * 1.01), l: c.map((x) => x * 0.99), c, v: l.map(() => 1e6) }); if (i > N - 60) store.write(`lists/${day}`, { d: day, stocks: l.map((t) => [t, 'CS']) }); });
-store.write('splits/x', SPLITS);
+store.write('splits/x', SPLITS); store.write('payouts/x', []);
 const bars = (t) => S.flatMap((day, i) => (raw[t](i) == null ? [] : [570, 571, 575, 576, 600].map((m) => { const c = raw[t](i); return { t: secondsAt(day, m) * 1000, o: c, h: c * 1.001, l: c * 0.999, c, v: 1000 }; })));
 for (const t of T) { store.write(`parts/${t}/000`, { next: null, ...pack(bars(t)) }); store.write(`minutes/${t}`, { t, from: S[0], to: S.at(-1), parts: ['000'] }); }
 // one record of the company behind each name, from its first day on the lists (NOW's own came three days after the change of name; LATE has none)
@@ -83,6 +83,26 @@ test('payouts: in the past a payout is no movement, and the share count stays', 
 test('payouts: a part that was split off is counted at its first price, and what Polygon calls a split there is none', () => {
   const i = PAY - 3, p = raw.PS(i), got = 0.5 * kid(PAY); assert.equal(market.share('PS', i).splits.length, 0); near(spread('PS', i, 5).gross, (raw.PS(i + 5) + got) / p - 1); near(market.measures('PS', S[PAY]).marketCap, 1e6 * raw.PS(PAY)); const wrong = openMarket(store, S, { ...facts, notSplits: [], payouts: facts.payouts.filter((x) => x.t !== 'PS') }); near(go('PS', i, wrong).horizons[5].holds.long.gross, 1.25 * raw.PS(i + 5) / p - 1);
 });
+test('payouts: the list of cash payouts counts from 5% of the price on, once, in dollars, and only if the opening price shows it', () => {
+  // A and B fall by a tenth on that morning; the box is the same market with these payouts in its lists
+  const box = openStore(mkdtempSync(join(dir, 'paid-'))), k = N - 25, fall = { A: 0.9, B: 0.94, OLD: 0.8, NOW: 0.8 }, m = {}; S.forEach((day, i) => { const x = store.read(`days/${day}`), f = (t) => (t in fall && (t === 'OLD' || t === 'NOW' ? i >= NEW : i >= k) ? fall[t] : 1); box.write(`days/${day}`, { ...x, ...Object.fromEntries(['o', 'h', 'l', 'c'].map((c) => [c, x[c].map((p, j) => p * f(x.T[j]))])) }); }); box.write('splits/x', SPLITS);
+  const p = (t, i) => m.now.bar(t, i).c, with_ = (lists, events = facts) => { for (const [n, l] of Object.entries(lists)) box.write(`payouts/${n}`, l); m.now = openMarket(box, S, events); return m.now; }, A = before(k, 1), B = before(k, 2), got = (t, i = k - 1) => m.now.share(t, i).got(S[i], S[N - 1]);
+  assert.throws(() => openMarket(box, S, facts), /lists of payouts are missing/);
+  // two lines of one day add up (4% and 6%), the same line twice is one, 4% alone is an ordinary dividend, crowns are no dollars, and C never fell
+  with_({ a: [['A', S[k], 0.04 * A, 'USD', 'CD', 4], ['A', S[k], 0.06 * A, 'USD', 'SC', 0], ['A', S[k], 0.06 * A, 'USD', 'SC', 0], ['B', S[k], 0.04 * B, 'USD', 'CD', 4], ['D', S[k], 0.3 * before(k, 4), 'NOK', 'CD', 1]], b: [['A', S[k], 0.06 * A, 'USD', 'SC', 0], ['C', S[k], 0.3 * before(k, 3), 'USD', 'SC', 0], ['NOBODY', S[k], 5, 'USD', 'SC', 0]] });
+  near(got('A'), 0.1 * A); near(m.now.share('A', k).keep(S[k - 1]), 0.9); near(m.now.share('A', k).keep(S[k]), 1); for (const t of ['B', 'C', 'D']) assert.equal(got(t), 0, t); assert.deepEqual(m.now.doubtful.map((x) => [x[0], x[1]]), [['C', S[k]]], 'a large one that the price does not show is told');
+  // the same payout in the facts: once, and as the facts say
+  with_({}, { ...facts, payouts: [...facts.payouts, { t: 'A', day: S[k], cash: 2.5, shares: [], source: 'news' }] }); near(got('A'), 2.5);
+  // on the day of a new name (and of a split) nobody can say per which share: it needs a fact. Without the split it counts, under the old name or the new one
+  const pays = (t) => ({ a: [[t, S[NEW], 0.2 * p('OLD', NEW - 1), 'USD', 'SC', 0]], b: [] }); for (const t of ['OLD', 'NOW']) { with_(pays(t)); assert.equal(got('NOW', NEW), 0); assert.equal(got('OLD', NEW - 1), 0); assert.deepEqual(m.now.doubtful.map((x) => x[0]), [t]); }
+  box.write('splits/x', []); const half = (t) => S.slice(NEW).forEach((day) => { const x = store.read(`days/${day}`), j = x.T.indexOf('NOW'); for (const c of ['o', 'h', 'l', 'c']) x[c][j] *= t; box.write(`days/${day}`, x); }); half(0.4); for (const t of ['OLD', 'NOW']) { with_(pays(t)); near(got('OLD', NEW - 1), 0.2 * p('OLD', NEW - 1)); assert.equal(m.now.doubtful.length, 0); assert.equal(m.now.share('NOW', NEW), m.now.share('OLD', NEW - 1)); }
+  // a name that went to another share that very morning
+  with_({ a: [['RE', S[RE], 3, 'USD', 'SC', 0]], b: [] }); assert.equal(got('RE', RE), 0);
+});
+test('payouts: the lists follow each other without a gap, one for each month', () => {
+  const l = wantPayouts(S); assert.deepEqual(l[0], [S[1], '2025-09-30']); assert.deepEqual(l[1], ['2025-10-01', '2025-10-31']); assert.deepEqual(l.at(-1), ['2026-12-01', '2026-12-23']); assert.equal(l.length, 16); for (let i = 1; i < l.length; i++) assert.equal(new Date(Date.parse(l[i][0]) - 864e5).toISOString().slice(0, 10), l[i - 1][1]);
+  const box = openStore(mkdtempSync(join(dir, 'lists-'))); assert.deepEqual(jobs({ payouts: l }, box, '2025-10-31'), [{ kind: 'payouts', from: S[1], to: '2025-09-30' }, { kind: 'payouts', from: '2025-10-01', to: '2025-10-31' }]); box.write('payouts/2025-09-30', []); assert.equal(jobs({ payouts: l }, box, S.at(-1)).length, 15);
+});
 test('ends: bought for cash, for shares, or for shares that trade later; strong or not stays unknown', () => {
   const i = LAST - 2, of = (t, h) => go(t, i).horizons[h], j = i + 5; assert.equal(of('E1', 1).outcome.status, 'ok'); for (const t of ['E1', 'E2', 'E3', 'E4']) assert.equal(of(t, 5).outcome.status, 'stopped-trading'); near(of('E1', 5).holds.long.gross, 25 / raw.E1(i) - 1); assert.equal(of('E1', 5).holds.long.exit, 'proceeds'); assert.equal(of('E1', 5).holds.long.proceedsSource, 'terms'); near(of('E1', 5).holds.short.gross, 1 - 25 / raw.E1(i));
   // five in cash and 0.8 BUY, held from the first day after the end: BUY paid 1.5 on the way
@@ -108,7 +128,7 @@ test('collecting: what is needed of another time goes into a second file, and bo
   const box = openStore(mkdtempSync(join(dir, 'more-'))), one = (t, from, to, part, file) => { box.write(`parts/${file || t}/000`, { next: null, ...pack(part) }); box.write(`minutes/${file || t}`, { t, from, to, parts: ['000'], ...(file ? { file } : {}) }); }, b = bars('A'), cutAt = S[N - 200], k = b.findIndex((x) => x.t >= secondsAt(cutAt, 0) * 1000);
   one('A', cutAt, S[N - 20], b.slice(k).filter((x) => x.t < secondsAt(S[N - 19], 0) * 1000)); const want = { minutes: [['A', S[10], S[N - 1]], ['B', S[10], S[N - 1]]], details: [['A', S[N - 50]], ['B', S[N - 50]]] }; box.write('details/A', { t: 'A', d: S[N - 40], sic: '7372', shares: 1e6 });
   const l = jobs(want, box, S[N - 1]); assert.deepEqual(l, [{ kind: 'details', t: 'A', d: S[N - 50], file: again('A', S[N - 50]) }, { kind: 'details', t: 'B', d: S[N - 50] }, { kind: 'minutes', t: 'A', from: S[10], to: new Date(Date.parse(cutAt) - 864e5).toISOString().slice(0, 10), file: again('A', S[10]) }, { kind: 'minutes', t: 'A', from: l[3].from, to: S[N - 1], file: again('A', l[3].from) }, { kind: 'minutes', t: 'B', from: S[10], to: S[N - 1] }]); assert.ok(l[3].from > S[N - 20] && l[3].from <= S[N - 19]); assert.match(l[2].file, /^[A-Z0-9_a-f]{1,40}$/, 'a name the storage service accepts');
-  S.forEach((day) => box.write(`days/${day}`, store.read(`days/${day}`))); box.write('splits/x', []); assert.throws(() => openStock(box, openMarket(box, S, {}), 'A', N - 30), /collected from/);
+  S.forEach((day) => box.write(`days/${day}`, store.read(`days/${day}`))); box.write('splits/x', []); box.write('payouts/x', []); assert.throws(() => openStock(box, openMarket(box, S, {}), 'A', N - 30), /collected from/);
   one('A', l[2].from, l[2].to, b.filter((x) => x.t >= secondsAt(S[10], 0) * 1000 && x.t < secondsAt(cutAt, 0) * 1000), l[2].file); one('A', l[3].from, l[3].to, b.filter((x) => x.t >= secondsAt(S[N - 19], 0) * 1000), l[3].file); box.write(`details/${l[0].file}`, { t: 'A', d: S[N - 50], sic: '7372', shares: 1e6 }); assert.deepEqual(jobs(want, box, S[N - 1]).map((x) => x.t), ['B', 'B']);
   const m = openMarket(box, S, {}), s = openStock(box, m, 'A', N - 21); assert.deepEqual(s.days.get(S[N - 201]), openStock(store, market, 'A').days.get(S[N - 201])); assert.equal(s.days.get(S[N - 1]).length, 5); assert.equal(m.company(m.share('A', N - 45), S[N - 45]).d, S[N - 50]); assert.equal(m.company(m.share('A', N - 45), S[N - 30]).d, S[N - 40]);
 });

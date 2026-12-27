@@ -215,6 +215,7 @@
   {"t": "INDV", "day": "2026-11-03", "cash": 8.13, "shares": [], "source": "https://finviz.com/news/392996/indivior-pharmaceuticals-inc-declares-special-cash-dividend"},
   {"t": "SITC", "day": "2026-11-06", "cash": 3.0, "shares": [], "source": "https://finviz.com/news/403419/"},
   {"t": "RLYB", "day": "2026-11-23", "cash": 13.9, "shares": [], "source": "https://www.sec.gov/Archives/edgar/data/1739410/000119312526478423/d128039d8k.htm"},
+  {"t": "BWLP", "day": "2026-12-04", "cash": 1.3, "shares": [], "source": "https://www.sec.gov/Archives/edgar/data/0001649313/000121390026123350/ea031313001ex99-4.htm"},
   {"t": "FULC", "day": "2026-12-15", "cash": 3.6082, "shares": [], "source": "https://www.sec.gov/Archives/edgar/data/0001680581/000119312526494639/d196750d8k.htm"},
   {"t": "HAFN", "day": "2026-12-18", "cash": 0, "shares": [["TRMD", 0.03802281368821293]], "source": "https://www.sec.gov/Archives/edgar/data/0001815779/000114036126048276/ef20087829_ex99-1.htm"},
   {"t": "BOLD", "day": "2026-12-21", "cash": 2.25, "shares": [], "source": "https://finviz.com/news/435088/boundless-bio-provides-update-on-the-post-reverse-stock-split-trading-date"}

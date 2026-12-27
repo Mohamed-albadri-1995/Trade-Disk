@@ -4,7 +4,7 @@
 # lowest points, the finds left out, every percentage and range, the space above the entry, holding to the end after
 # costs, what the screeners look for (volume, trend, pullback, earnings), the check of U, and the words on the cards
 # (labels, reasons, which side wins). Not covered: the borrowing of shorts, because there are no records of it.
-# Who changed its name, paid something out or was bought it takes from events.json, like the tool; what follows from that it works out itself.
+# Who changed its name, gave out shares or was bought it takes from events.json, like the tool; what follows from that, and from the list of cash payouts, it works out itself.
 import base64,bisect,gzip,json,math,multiprocessing,os,re,sys,datetime as dt
 from collections import Counter,defaultdict
 from zoneinfo import ZoneInfo
@@ -140,6 +140,16 @@ def load(more=()):
         if p['t'] not in col or not 0<at(p['day'])<N: continue
         c=col[p['t']]; k=at(p['day']); eve=[x for x in Q[3,max(0,k-9):k,c] if x==x][-1]; got=p['cash']+sum(q*Q[0,k,col[r]] for r,q in p['shares'])
         for s in np.flatnonzero(NAME[k-1]==c): KEEP[:k,s]*=1-got/eve; PAID[s].append((k,got*CNT[k-1,s]))
+    # the list of cash payouts: in dollars, from 5% of the last price on for all of one day together, and only if the opening price shows it. What events.json tells is not counted again
+    told=defaultdict(float); known={(s,k) for s,l in PAID.items() for k,_ in l}
+    for x in {tuple(x) for f in os.listdir(D+'/payouts') for x in rd('payouts/'+f[:-8])}:
+        if x[3]=='USD' and x[0] in col and 0<at(x[1])<N: told[x[0],at(x[1])]+=x[2]
+    for (t,k),cash in told.items():
+        s,now,c=who(t,k-1),who(t,k),col[t]; eve=Q[3,max(0,k-9):k,c]
+        if np.isnan(eve).all(): s=now; c=NAME[k-1,s]; eve=Q[3,max(0,k-9):k,c] if c>=0 else eve      # it may stand under the new name already
+        eve=eve[~np.isnan(eve)]
+        if not len(eve) or cash<.05*eve[-1] or (s,k) in known or (now,k) in known: continue
+        if s==now and cash<eve[-1] and abs((PX[0,k,s]+cash)/eve[-1]-1)<=.15: KEEP[:k,s]*=1-cash/eve[-1]; PAID[s].append((k,cash*CNT[k-1,s])); known.add((s,k))
     FAC=CNT*KEEP
     for e in ev['ends']:
         if e['t'] in col and at(e['last'])<N:

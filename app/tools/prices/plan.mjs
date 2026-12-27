@@ -1,4 +1,5 @@
-// Price research — decides what to collect: node tools/prices/plan.mjs <folder> <finds.csv> details|minutes
+// Price research — decides what to collect: node tools/prices/plan.mjs <folder> <finds.csv> payouts|details|minutes
+//   payouts  the lists of cash paid to holders, one for each month
 //   details  company facts for every stock that could be a control of any find
 //   minutes  picks the controls with the evaluation's own rule, then asks for the minutes of finds and controls;
 //            finds without enough of them also get stocks of other industries, for a separate check
@@ -8,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { matchControls } from '../../core/evaluation/controls.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
 import { TESTS } from '../../core/evaluation/tests.mjs';
+import { beside } from './collect.mjs';
 import { readFinds } from './finds.mjs';
 import { openMarket } from './market.mjs';
 import { reach } from './measure.mjs';
@@ -22,6 +24,9 @@ export function named(finds, market) {
   const out = new Map(); for (const f of [...finds].sort((a, b) => a.discovered - b.discovered)) { const i = market.index.get(f.entry.session), symbol = (i == null ? null : market.share(f.symbol, i).name(i)) ?? f.symbol, k = [f.screener, f.rules, symbol, f.entry.session].join('|'), x = out.get(k); if (x) x.seen += f.seen; else out.set(k, { ...f, symbol }); }
   return [...out.values()];
 }
+
+// from the second session on, without a gap: a payout of the first one is before everything
+export function wantPayouts(days) { let from = days[1]; return [...Map.groupBy(days.slice(1), (d) => d.slice(0, 7)).values()].map((l) => { const one = [from, l.at(-1)]; from = beside(one[1], 1); return one; }); }
 
 export function wantDetails(finds, market) {
   const first = new Map(), by = Map.groupBy(finds, (f) => listDay(market, f.entry.session)), days = [...by.keys()].sort();
@@ -56,13 +61,15 @@ export function wantMinutes(matched, market) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const [folder, file, step] = process.argv.slice(2), store = openStore(folder), want = store.read('want'), market = openMarket(store, want.days), last = want.days.at(-1);
-  const all = readFinds(readFileSync(file, 'utf8')), known = all.filter((f) => f.entry.session <= last), finds = named(known, market); console.log(`${finds.length} finds, ${all.length - known.length} not yet enterable, ${known.length - finds.length} seen under two names`);
-  if (step === 'details') { want.details = wantDetails(finds, market); console.log(`${want.details.length} stocks need company facts`); store.write('want', want); }
+  const [folder, file, step] = process.argv.slice(2), store = openStore(folder), want = store.read('want'), last = want.days.at(-1);
+  if (step !== 'payouts' && !(want.payouts?.length && want.payouts.every(([, to]) => store.has(`payouts/${to}`)))) throw new Error('the lists of payouts are not collected yet');
+  const market = step === 'payouts' ? null : openMarket(store, want.days), all = readFinds(readFileSync(file, 'utf8')), known = all.filter((f) => f.entry.session <= last), finds = market ? named(known, market) : known; if (market) console.log(`${finds.length} finds, ${all.length - known.length} not yet enterable, ${known.length - finds.length} seen under two names`);
+  if (step === 'payouts') { want.payouts = wantPayouts(want.days); console.log(`${want.payouts.length} lists of payouts`); store.write('want', want); }
+  else if (step === 'details') { want.details = wantDetails(finds, market); console.log(`${want.details.length} stocks need company facts`); store.write('want', want); }
   else if (step === 'minutes') {
     const missing = want.details.filter(([t, d]) => !market.details(t).some((k) => k.d === d)).length; if (missing) throw new Error(`${missing} company facts are not collected yet`);
     const m = match(finds, market); want.minutes = wantMinutes(m, market); store.write('matched', m); store.write('want', want);
     for (const [s, l] of Map.groupBy(m, (f) => f.screener)) { const why = {}; for (const f of l) if (f.match.status !== 'ok') { const w = f.match.why.replace(/\d+/g, 'N'); why[w] = (why[w] || 0) + 1; } console.log(s, l.length, 'finds,', l.filter((f) => f.match.status === 'ok').length, 'with controls,', l.filter((f) => f.other?.status === 'ok').length, 'more with controls of other industries only,', JSON.stringify(why)); }
     const n = want.minutes.reduce((a, [, x, y]) => a + market.index.get(y) - market.index.get(x) + 1, 0); console.log(`${want.minutes.length} stocks, ${n} stock-days of minutes`);
-  } else throw new Error('details or minutes?');
+  } else throw new Error('payouts, details or minutes?');
 }

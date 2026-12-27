@@ -13,14 +13,15 @@ export const sessionsBetween = (from, to) => { const out = []; for (let d = isSe
 export const lastFinished = (now = Date.now()) => { const today = clock(now / 1000).day; return sessionsBetween(new Date(Date.parse(today) - 12 * 864e5).toISOString().slice(0, 10), today).filter((d) => d < today).at(-1); };
 const PAGE = 50000;
 
-const beside = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-// want: { days: [session], lists: [session], splits: { from, to }, details: [[ticker, date]], minutes: [[ticker, from, to]] }
+export const beside = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+// want: { days: [session], lists: [session], splits: { from, to }, payouts: [[from, to]], details: [[ticker, date]], minutes: [[ticker, from, to]] }
 // file: where it goes, if there is already a file about that name for another time
 export function jobs(want, store, last) {
   const out = [], facts = kept(store, 'details'), bars = kept(store, 'minutes');
   for (const d of want.lists || []) if (d <= last && !store.has(`lists/${d}`)) out.push({ kind: 'list', d });
   for (const d of want.days || []) if (d <= last && !store.has(`days/${d}`)) out.push({ kind: 'day', d });
   if (want.splits && !store.has(`splits/${want.splits.to}`)) out.push({ kind: 'splits', ...want.splits });
+  for (const [from, to] of want.payouts || []) if (to <= last && !store.has(`payouts/${to}`)) out.push({ kind: 'payouts', from, to });
   for (const [t, d] of want.details || []) { const l = facts(t); if (!l.some((x) => x.d === d)) out.push({ kind: 'details', t, d, ...(l.length ? { file: again(t, d) } : {}) }); }
   for (const [t, from, end] of want.minutes || []) {
     const l = bars(t), to = end < last ? end : last; if (!l.length) { out.push({ kind: 'minutes', t, from, to }); continue; }
@@ -43,6 +44,10 @@ export async function run(job, api, store) {
     return store.write(`lists/${d}`, { d, stocks: r.map((x) => [x.ticker, x.type || null, x.primary_exchange || null, x.cik || null, x.composite_figi || null]) });
   }
   if (job.kind === 'splits') return store.write(`splits/${job.to}`, (await api.all(`/v3/reference/splits?execution_date.gte=${job.from}&execution_date.lte=${job.to}&limit=1000&sort=execution_date`)).map((x) => [x.ticker, x.execution_date, x.split_from, x.split_to]));
+  if (job.kind === 'payouts') {      // cash per share, five cents or more: whether that was much only the price beside it can tell
+    const r = await api.all(`/v3/reference/dividends?ex_dividend_date.gte=${job.from}&ex_dividend_date.lte=${job.to}&cash_amount.gte=0.05&limit=1000&sort=ex_dividend_date`); if (!r.length) throw new Error(`${job.from} to ${job.to}: nobody paid anything, something is wrong`);
+    return store.write(`payouts/${job.to}`, r.map((x) => [x.ticker, x.ex_dividend_date, x.cash_amount, x.currency || null, x.dividend_type || null, x.frequency ?? null]));
+  }
   if (job.kind === 'details') {
     const r = (await api.get(`/v3/reference/tickers/${enc(t)}?date=${d}`))?.results;
     return store.write(`details/${file}`, r ? { t, d, type: r.type || null, sic: r.sic_code || null, shares: r.weighted_shares_outstanding || r.share_class_shares_outstanding || null, cik: r.cik || null, figi: r.composite_figi || null } : { t, d, missing: true });

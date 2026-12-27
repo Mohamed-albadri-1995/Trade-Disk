@@ -17,11 +17,12 @@ Written on 24 December 2026, before any result was calculated. Development and p
 | The whole market, every day: price and volume | 15 Sep 2025 to 23 Dec 2026 |
 | Dated stock list for the session before every find, disappeared companies included | 23 Oct to 22 Dec 2026 |
 | Splits | same range |
+| Cash paid to holders, five cents a share or more | same range |
 | Sector code and shares outstanding, as known on the first list day the stock matters | every possible control |
 | One-minute price and volume, premarket and after hours included | every find and every control, under every name it had: 273 sessions before its first find to 20 after its last |
 | Past earnings with their filing dates (SEC) | Growth Pullback finds and controls |
 
-Everything is stored as traded; splits are applied when reading.
+Everything is stored as traded; splits and large payouts are applied when reading.
 
 ## Fixed choices
 
@@ -87,14 +88,15 @@ Price files know tickers, not companies. In these 15 months many companies chang
 | `names` a new ticker | 149 | The same share goes on: its past, its splits and its volume. It is called by its name on the entry day, and counts as one stock in the statistics. |
 | `shells` a cash shell became a company | 8 | Who held the shell holds the company. The quiet past of the shell is not the company's: no U until it has its own. |
 | `reused` a ticker went to another share | 10 | The new share has no past before that day. |
-| `payouts` 5% of the price or more, in cash or in shares of a part that was split off | 28 | The holder has the share **and** what it received, at its first price that morning; it is not put back into the stock. In the past of U it is no movement. |
+| `payouts` 5% of the price or more, in cash or in shares of a part that was split off | 29 | The holder has the share **and** what it received, at its first price that morning; it is not put back into the stock. In the past of U it is no movement. |
 | `notSplits`, `splits` | 12 | Polygon notes some split-offs as odd splits (1,000 for 1,061) and misses one real split. |
 | `ends` bought by another company | 19 | The hold ends at what one share became: the cash, and the buyer's shares at their price on the last day of the hold. |
 
-- **How each line was checked.** A change of name needs a price that goes on, and one of these: the company's own record at the SEC names the former name (C), the exchange list gives the same company number or share code (L), TradingView's averages contain the old prices (F), a published list of ticker changes (S), or the company's own news (N). A payout must explain the fall that morning: 27 of 28 do within 5.5% of the price; the last is a very small company that no screener picked. A takeover must be close to the last price: all are within 4.2%.
+- **How each line was checked.** A change of name needs a price that goes on, and one of these: the company's own record at the SEC names the former name (C), the exchange list gives the same company number or share code (L), TradingView's averages contain the old prices (F), a published list of ticker changes (S), or the company's own news (N). A payout must explain the fall that morning: 28 of 29 do within 5.5% of the price; the last is a very small company that no screener picked. A takeover must be close to the last price: all are within 4.2%.
 - **The code refuses a line that does not fit the prices**: an old ticker that still trades, a new one without a price, a payout above the price, a price after the end, or anything without a source.
 - **What stays unresolved** is named in the report. Known now: trust units that no longer trade (ARI), stocks suspended or halted at the end (MGN, CNEY), a takeover with a part that depends on later results (SSTI), and small companies that left the exchange without known terms.
-- Ordinary dividends, and share dividends that Polygon keeps as small splits, stay as they are.
+- **Cash payouts are read from Polygon's own list too**, because lines written by hand would miss some. A payout counts when it is in dollars, when all of that day together is at least 5% of the last price, and when the opening price shows it (the last price less the payout, within 15%). The same line twice, or one that stands in `events.json` already, counts once. A large payout that is not clear, for example on the day of a split, is not counted but named in the report (`doubtful`).
+- Smaller payouts are ordinary dividends. They are not counted, for finds and similar stocks alike. Share dividends that Polygon keeps as small splits stay as they are.
 - `plan.mjs` asks for the minutes of every name. A file is written once; what is needed of another time goes into a second file beside it.
 
 ## Number 4 and what Promising needs (approved 26 December 2026, before any result)
@@ -177,15 +179,18 @@ The day files and the minute files of all 1,986 stocks stored so far were compar
 
 - Every close of the last 200 days, worked back out of its averages: the same to 0.1% for 3,463 shares, splits and new names included.
 - The highest and the lowest price of a year: the same to 0.1% for 3,437 shares.
-- 27 shares have a stretch of closes that differs. Every one has a known cause:
+- 27 shares have a stretch of closes that differs. For 26 the cause is known:
 
 | Cause | Shares |
 |---|---|
 | Traded over the counter for a time. TradingView counts those days, here they are no exchange prices | BKYI, CDT, CRIS, GCTK, NXXT, PSQH, SCKT, SITC, STEM |
 | TradingView applied a split twice after a change of name (checked against the prices as traded) | SLTE, MTRI, XGPU |
 | It takes a split-off out of the past in its own way. With our way the difference is 0.5% to 2.8% | ANAB, HON, LILA, LILAK, MOD, MSGK, REZI |
-| Share dividends or rights, 0.8% to 2.1% | FER, PHG, SKYD, SUN, SUNC, TXCP |
+| Share dividends of 1% to 4%, which it does not take out of the past | FER, PHG |
+| Warrants given to the holders, worth 2.1% of the price: below our limit of 5%, so not counted here | SKYD |
+| It has no price for 5 November. Without that day all averages are the same | SUN, SUNC |
 | Its own prices are off | POM, SCLX |
+| Not explained: its 50-day average is 0.4% off, the others less | TXCP |
 
 New companies often have an older highest or lowest price at TradingView, from another market or from before the listing.
 

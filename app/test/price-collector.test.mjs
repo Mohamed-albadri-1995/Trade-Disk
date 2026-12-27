@@ -48,6 +48,10 @@ test('prices: half a market is refused, a stock nobody knows is recorded as miss
   const d = folder(), s = openStore(d); s.write('want', { days: ['2026-12-22'], details: [['GONE', '2026-10-23']] }); const f = fake((u) => (u.includes('grouped') ? reply(200, { results: [{ T: 'A' }] }) : reply(404, {})));
   const r = await collect({ store: s, api: f.api, minutes: 5, now: f.now, log() {} }); assert.equal(r.bad.length, 1); assert.equal(s.has('days/2026-12-22'), false); assert.equal(s.read('details/GONE').missing, true); rmSync(d, { recursive: true });
 });
+test('prices: cash payouts are asked list by list, from five cents on, and a time in which nobody paid is refused', async () => {
+  const d = folder(), s = openStore(d), row = { ticker: 'A', ex_dividend_date: '2026-11-05', cash_amount: 1.5, currency: 'USD', dividend_type: 'SC', frequency: 0, pay_date: '2026-11-20' }; s.write('want', { payouts: [['2026-11-01', '2026-11-30'], ['2026-12-01', '2026-12-22']] }); const f = fake((u) => reply(200, { results: u.includes('gte=2026-11-01') ? [row, { ...row, ticker: 'B', currency: undefined }] : [] }));
+  const r = await collect({ store: s, api: f.api, minutes: 5, now: f.now, log() {} }); assert.deepEqual(s.read('payouts/2026-11-30'), [['A', '2026-11-05', 1.5, 'USD', 'SC', 0], ['B', '2026-11-05', 1.5, null, 'SC', 0]]); assert.equal(r.bad.length, 1); assert.equal(s.has('payouts/2026-12-22'), false); assert.ok(f.seen.every((x) => x.url.includes('cash_amount.gte=0.05')) && f.seen[0].url.includes('ex_dividend_date.lte=2026-11-30')); rmSync(d, { recursive: true });
+});
 test('prices: the collector knows no database and no other service', () => {
   for (const f of ['store', 'client', 'collect']) { const t = readFileSync(new URL(`../tools/prices/${f}.mjs`, import.meta.url), 'utf8'); assert.doesNotMatch(t, /supabase|postgres|providers\//i); for (const u of t.match(/https:\/\/[^'"`\s)]+/g) || []) assert.equal(u, 'https://api.polygon.io'); }
 });
