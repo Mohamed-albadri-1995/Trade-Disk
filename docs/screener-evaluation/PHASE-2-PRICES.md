@@ -33,6 +33,7 @@ These fill in what the method leaves open. They may not change after results are
 3. **Price, dollars traded, volatility:** close on the list day; average over 20 sessions; standard deviation of daily returns over 20 sessions. At least 15 traded days, or unknown.
 4. **Sector:** first two digits of the official SIC code. Unknown is never guessed, so funds and preferred shares have no controls.
 5. **Company size:** shares known on that date × price.
+   The rule leaves out the stock itself, not its company: 10 of 12,334 similar stocks are another kind of share of the same company (JPMorgan, Alphabet, Liberty Global). The method is fixed and stays; it is too few to matter.
 6. **After the entry day** whole days are used. The entry day itself counts from the entry minute on, and ends with its official close.
 7. **Costs:** the tool's own estimate by price and dollars traded (`app/core/costs.mjs`), both ways. It is an estimate, not a quote.
 8. **Holds that cannot have ended by 23 December** are left out by date alone. A stock that stopped trading during its hold has no result; what it gave is told apart (below).
@@ -194,6 +195,14 @@ The day files and the minute files of all 1,986 stocks stored so far were compar
 
 New companies often have an older highest or lowest price at TradingView, from another market or from before the listing.
 
+**Minute prices against Yahoo** (the five-minute prices the live Radar saved on the evening of each day; so far 4,263 of 6,094 stock-days, the rest is not collected yet):
+
+- 325,044 stretches of five minutes are in both. The last price of a stretch is the same to 0.1% in 98.3%, to 0.5% in 99.7% and to 2% in 99.98%.
+- Of 4,265 entries, 4,249 lie between Yahoo's lowest and highest price of those five minutes. The others are a little outside, two of them because Yahoo later took a share dividend out of its prices (FER).
+- 59 entries have no trade within five minutes here. They stay missing.
+
+**Jumps without a reason.** In 1,102,698 nights of the 3,534 shares, 97 times a price opened more than 28% lower or 40% higher without at least four times the usual trading, which could be a split or a payout that nobody noted. 63 of them lie inside the closes that TradingView confirms. The other 34 were looked at one by one: the price went on falling, had just jumped, or fell by no clean ratio, so none looks like a split. The largest fall, MGN on 26 March 2026 (to a tenth of the price overnight), is a crash that also led to a lawsuit.
+
 ## Is it calculated correctly?
 
 Three separate checks cover the whole way, from the raw files to the screen.
@@ -213,6 +222,8 @@ Three separate checks cover the whole way, from the raw files to the screen.
 For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why real records are compared next.
 
 ## The page
+
+`results.mjs checks` comes first. It tells how good the data is in counts only (finds with a price, exact and late minutes, a U, similar stocks, holds without a known end, and every reason for something missing), and leaves no report behind.
 
 `results.mjs report` also writes `report.html` in the private folder: one file that asks the network for nothing. `page.mjs demo <file>` makes the same page with an invented market. The real page is made from licensed prices and stays private, like the folder. The bucket does not copy it; it can be made again.
 

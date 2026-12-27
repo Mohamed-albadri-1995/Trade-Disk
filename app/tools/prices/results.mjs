@@ -3,6 +3,7 @@
 //   node tools/prices/results.mjs <folder> measure 0/4  one quarter of the stocks, to run four at once
 //   node tools/prices/results.mjs <folder> ruler 0/4    is U a fair ruler? Asked of the time before the first list; read it before any result
 //   node tools/prices/results.mjs <folder> ruler
+//   node tools/prices/results.mjs <folder> checks       how good the data is, in counts only: no move, no direction, no label
 //   node tools/prices/results.mjs <folder> report       the answer, as <folder>/report.json.gz, and the page to read it, <folder>/report.html
 // Refuses to report before everything planned is collected, so nobody can stop at a lucky moment.
 import { writeFileSync } from 'node:fs';
@@ -21,6 +22,10 @@ import { openStore, safe } from './store.mjs';
 const ok = (o) => o?.status === 'ok', keyOf = (f) => `${f.entry.session}|${f.entry.minute}|${f.discovered}`;
 export function shopping(matched) {      // stock → every moment it has to be measured at, as find or control
   const out = new Map(); for (const f of matched) for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol), ...(f.other?.controls || []).map((c) => c.symbol)]) { if (!out.has(t)) out.set(t, new Map()); out.get(t).set(keyOf(f), f); } return out;
+}
+// the company behind a name at an entry: from the newest record known the day before, or else from the list of that day
+export function companies(store, market) {
+  const numbers = new Map(); return (t, i) => { const d = market.sessions[i - 1], s = market.share(t, i); if (!numbers.has(d)) numbers.set(d, new Map(store.read(`lists/${d}`).stocks.map((x) => [x[0], x[3]]))); return market.company(s, d)?.cik || numbers.get(d).get(s.name(i - 1)); };
 }
 // eps: session → the filed earnings of the company behind the name then, or null
 export function measure(t, moments, { store, market, eps = null }) {
@@ -85,20 +90,23 @@ export function summary(groups, evaluated, ruler = null) {
       afterCosts: { pairs: pairs.length, finds: mean(pairs.map((x) => x.f.net)), controls: mean(pairs.map((x) => mean(x.c.map((c) => c.net)))), costPct: mean(pairs.map((x) => x.f.costPct)) } }; });
 }
 
+// What can be known about the data before any result is seen: how many finds have prices, a U and similar stocks, and why the others have not
+export const checks = (rows) => rows.map((r) => ({ screener: r.screener, horizon: r.horizon, finds: r.finds, answered: r.finds - Object.values(r.why).reduce((a, b) => a + b, 0), why: r.why, exactMinute: r.exactMinute, fewMinutesLate: r.fewMinutesLate, compared: r.matched, similar: r.controls, days: r.days, periods: r.periods, bought: r.money.finds.proceeds, unresolved: r.money.finds.unresolved }));
+
 // a function, not awaited here: view.mjs imports this file, which must have finished loading by then
 async function main() {
   const [folder, step, part = '0/1'] = process.argv.slice(2), store = openStore(folder), want = store.read('want'), left = jobs(want, store, want.days.at(-1)).length; if (left) throw new Error(`${left} things are not collected yet`);
-  const market = openMarket(store, want.days), matched = store.read('matched'), growth = matched.filter((f) => f.screener === 'growth-pullback'), need = shopping(growth), numbers = new Map(), entries = (t) => [...need.get(t).values()].map((f) => market.index.get(f.entry.session));
-  // the company behind a name at an entry: from its record, or else from the list of the session before
-  const cikOf = (t, i) => { const d = market.sessions[i - 1], s = market.share(t, i); if (!numbers.has(d)) numbers.set(d, new Map(store.read(`lists/${d}`).stocks.map((x) => [x[0], x[3]]))); return market.company(s, d)?.cik || numbers.get(d).get(s.name(i - 1)); };
+  const market = openMarket(store, want.days), matched = store.read('matched'), growth = matched.filter((f) => f.screener === 'growth-pullback'), need = shopping(growth), cikOf = companies(store, market), entries = (t) => [...need.get(t).values()].map((f) => market.index.get(f.entry.session));
   if (step === 'earnings') { let n = 0; const none = new Set(); for (const t of need.keys()) for (const i of entries(t)) { const c = cikOf(t, i); if (!c) none.add(t); if (!c || store.has(`eps/${c}`)) continue; store.write(`eps/${c}`, await fetchEps(c, { agent: 'price-research/1.0' })); n++; await new Promise((r) => setTimeout(r, 300)); } console.log(`${n} companies fetched, ${none.size} without a company number`); }
   else if (step === 'measure') { const [i, n] = part.split('/').map(Number), all = [...shopping(matched)].filter((_, k) => k % n === i); for (const [t, m] of all) { if (store.has(`measured/${safe(t)}`)) continue; const filed = new Map(), eps = (at) => { const c = cikOf(t, at); if (!c || !store.has(`eps/${c}`)) return null; if (!filed.has(c)) filed.set(c, store.read(`eps/${c}`)); return filed.get(c); }; store.write(`measured/${safe(t)}`, measure(t, m, { store, market, eps: need.has(t) ? eps : null })); } console.log(`${all.length} stocks measured`); }
   else if (step === 'ruler') { const wanted = shopping(matched), first = (t) => Math.min(...[...wanted.get(t).values()].map((f) => market.index.get(f.entry.session))), once = new Map(); for (const t of [...wanted.keys()].sort()) { const { id } = market.share(t, first(t)); if (!once.has(id)) once.set(id, t); }      // a share with two names is asked once
     const names = sample(once.values()), done = names.filter((t) => store.has(`ruler/${safe(t)}`)); if (process.argv[4]) { const [i, n] = part.split('/').map(Number), mine = names.filter((_, k) => k % n === i); for (const t of mine) if (!store.has(`ruler/${safe(t)}`)) store.write(`ruler/${safe(t)}`, rulerOf(openStock(store, market, t, first(t)), market, want.lists[0])); console.log(`${mine.length} stocks`); return; }
     if (done.length < names.length) throw new Error(`${names.length - done.length} stocks are not checked yet: ruler 0/1`); const r = rulerCheck(names.map((t) => store.read(`ruler/${safe(t)}`))); store.write('ruler', r); for (const [k, x] of Object.entries(r)) for (const a of x.at) console.log(k.padEnd(15), `minute ${a.minute}`, `${a.moves} moves of ${a.stocks} stocks, ${a.noU} without U`, a.strong == null ? '' : `strong ${(100 * a.strong).toFixed(1)}% = up ${(100 * a.up).toFixed(1)} + down ${(100 * a.down).toFixed(1)}; beyond 2 U ${(100 * a.far).toFixed(1)}%`, a.why || 'fair'); }
-  else if (step === 'report') { if (!store.has('ruler')) throw new Error('first check U: results.mjs <folder> ruler'); const ruler = store.read('ruler'), cache = new Map(), of = (t) => { if (!cache.has(t)) cache.set(t, store.read(`measured/${safe(t)}`)); return cache.get(t); }, groups = [...rowsFor(matched, of, market, 'swing'), ...rowsFor(matched, of, market, 'intraday')], e = evaluate(groups), used = new Set((want.minutes || []).map(([t]) => t)), out = { unresolved: unresolvedIn(groups), doubtful: market.doubtful.filter(([t]) => used.has(t)), until: want.days.at(-1), finds: matched.length, method: e.method, status: e.status, questions: e.questions, verdicts: e.verdicts, ruler, rows: summary(groups, e, ruler) }; store.write('report', out);
+  else if (step === 'report' || step === 'checks') { if (!store.has('ruler')) throw new Error('first check U: results.mjs <folder> ruler'); const ruler = store.read('ruler'), cache = new Map(), of = (t) => { if (!cache.has(t)) cache.set(t, store.read(`measured/${safe(t)}`)); return cache.get(t); }, groups = [...rowsFor(matched, of, market, 'swing'), ...rowsFor(matched, of, market, 'intraday')], e = evaluate(groups), used = new Set((want.minutes || []).map(([t]) => t)), out = { unresolved: unresolvedIn(groups), doubtful: market.doubtful.filter(([t]) => used.has(t)), until: want.days.at(-1), finds: matched.length, method: e.method, status: e.status, questions: e.questions, verdicts: e.verdicts, ruler, rows: summary(groups, e, ruler) };
+    if (step === 'checks') { for (const r of checks(out.rows)) console.log(JSON.stringify(r)); console.log(JSON.stringify({ unresolved: out.unresolved, doubtful: out.doubtful })); return; }
+    store.write('report', out);
     const { viewOf } = await import('./view.mjs'), { pageOf } = await import('./page.mjs'), { listScreeners } = await import('../../core/screeners.mjs'), html = pageOf(viewOf(groups, e, { names: Object.fromEntries(listScreeners().map((s) => [s.key, s.name])), planned: matched, ruler, other: [...rowsFor(matched, of, market, 'swing', 'other'), ...rowsFor(matched, of, market, 'intraday', 'other')] })); writeFileSync(join(store.root, 'report.html'), html, { mode: 0o600 });
     console.log(JSON.stringify(out.rows.map((r) => [r.screener, r.horizon, r.finds, r.long.key]))); }
-  else throw new Error('earnings, measure, ruler or report?');
+  else throw new Error('earnings, measure, ruler, checks or report?');
 }
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch((e) => { console.error(e.message); process.exitCode = 1; });

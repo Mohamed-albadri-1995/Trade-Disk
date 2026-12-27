@@ -9,6 +9,7 @@ import { readFinds } from '../tools/prices/finds.mjs';
 import { EVENTS, openMarket, splitFactor, splitsOf } from '../tools/prices/market.mjs';
 import { features, openStock, result } from '../tools/prices/measure.mjs';
 import { match, named, wantDetails, wantMinutes, wantPayouts } from '../tools/prices/plan.mjs';
+import { companies } from '../tools/prices/results.mjs';
 import { again, openStore, pack } from '../tools/prices/store.mjs';
 
 // A made-up market in which names and shares change. `level` is what one share of the first day is worth all the way;
@@ -28,12 +29,12 @@ const raw = {
   E1: (i) => (i <= LAST ? level(i, 13) : null), E2: (i) => (i <= LAST ? level(i, 14) : null), E3: (i) => (i <= LAST ? level(i, 15) : null), E4: (i) => (i <= LAST ? level(i, 16) : null),
 };
 const store = openStore(dir), T = Object.keys(raw), SPLITS = [['OLD', S[NEW], 2, 1], ['PC', S[DOUBLE], 1, 2], ['BUY', S[DOUBLE], 1, 2], ['PS', S[PAY], 1000, 1250]], sic = (t) => (['SH', 'CO'].includes(t) ? '6770' : '7372');
-S.forEach((day, i) => { const l = T.filter((t) => raw[t](i) != null), c = l.map((t) => raw[t](i)); store.write(`days/${day}`, { d: day, T: l, o: c, h: c.map((x) => x * 1.01), l: c.map((x) => x * 0.99), c, v: l.map(() => 1e6) }); if (i > N - 60) store.write(`lists/${day}`, { d: day, stocks: l.map((t) => [t, 'CS']) }); });
+S.forEach((day, i) => { const l = T.filter((t) => raw[t](i) != null), c = l.map((t) => raw[t](i)); store.write(`days/${day}`, { d: day, T: l, o: c, h: c.map((x) => x * 1.01), l: c.map((x) => x * 0.99), c, v: l.map(() => 1e6) }); if (i > N - 60) store.write(`lists/${day}`, { d: day, stocks: l.map((t) => [t, 'CS', 'XNAS', t === 'LATE' ? 'c3' : 'list']) }); });
 store.write('splits/x', SPLITS); store.write('payouts/x', []);
 const bars = (t) => S.flatMap((day, i) => (raw[t](i) == null ? [] : [570, 571, 575, 576, 600].map((m) => { const c = raw[t](i); return { t: secondsAt(day, m) * 1000, o: c, h: c * 1.001, l: c * 0.999, c, v: 1000 }; })));
 for (const t of T) { store.write(`parts/${t}/000`, { next: null, ...pack(bars(t)) }); store.write(`minutes/${t}`, { t, from: S[0], to: S.at(-1), parts: ['000'] }); }
 // one record of the company behind each name, from its first day on the lists (NOW's own came three days after the change of name; LATE has none)
-for (const t of T) { const k = t === 'NOW' ? NEW + 3 : S.findIndex((_, i) => i >= N - 60 && raw[t](i) != null); if (t !== 'LATE') store.write(`details/${t}`, { t, d: S[k], sic: sic(t), shares: 1e6 }); }
+for (const t of T) { const k = t === 'NOW' ? NEW + 3 : S.findIndex((_, i) => i >= N - 60 && raw[t](i) != null); if (t !== 'LATE') store.write(`details/${t}`, { t, d: S[k], sic: sic(t), shares: 1e6, cik: t === 'OLD' ? 'c1' : t === 'NOW' ? 'c2' : null }); }
 const facts = {
   names: [['OLD', S[NEW], 'NOW', 'N']], shells: [['SH', S[CO], 'CO']], reused: [['RE', S[RE], 'another company']], notSplits: [['PS', S[PAY], 'the part that was split off']],
   payouts: [{ t: 'PC', day: S[PAY], cash: 4, shares: [], source: 'news' }, { t: 'PS', day: S[PAY], cash: 0, shares: [['KID', 0.5]], source: 'news' }, { t: 'BUY', day: S[N - 13], cash: 1.5, shares: [], source: 'news' }],
@@ -60,6 +61,9 @@ test('names: what to collect names every name the share had in that time, and th
   const day = S[NEW + 2], x = `${day.slice(5, 7)}${day.slice(8)}`, f = named(readFinds(`${day},vo,NOW,${x}080000`), market), w = wantMinutes(match(f, market), market), of = (t) => w.find((q) => q[0] === t); assert.deepEqual(of('OLD'), ['OLD', S[Math.max(0, NEW + 2 - 273)], S[NEW - 1]]); assert.deepEqual(of('NOW'), ['NOW', S[NEW], S[NEW + 22]]);
   const facts = (t, i) => wantDetails(named(readFinds(`${S[i]},vo,${t},${S[i].slice(5, 7)}${S[i].slice(8)}080000`), market), market).filter((q) => ['OLD', 'NOW', 'LATE'].includes(q[0])); assert.deepEqual(facts('NOW', NEW + 2), [['OLD', S[N - 60]]]); assert.deepEqual(facts('OLD', NEW - 2), [['OLD', S[N - 60]]]); assert.deepEqual(facts('NOW', NEW + 6), [['NOW', S[NEW + 3]]]);
   assert.deepEqual(facts('LATE', FIRST + 2).find((q) => q[0] === 'LATE'), ['LATE', S[FIRST + 1]], 'no record yet: the list day it is needed for');
+});
+test('names: the earnings are those of the company on record the day before, or else of the one on that day’s list', () => {
+  const who = companies(store, market); assert.equal(who('NOW', NEW), 'c1'); assert.equal(who('NOW', NEW + 3), 'c1', 'its new record is of that very day, not of the day before'); assert.equal(who('NOW', NEW + 4), 'c2'); assert.equal(who('LATE', FIRST + 2), 'c3', 'no record'); assert.equal(who('A', NEW), 'list', 'a record without a number');
 });
 test('names: a cash shell’s quiet past never belongs to the company it became, but who held it holds the company', () => {
   const i = CO + 4; assert.equal(go('CO', i).horizons[1].outcome.status, 'baseline-insufficient'); assert.equal(openStock(store, market, 'CO', i).daily[CO - 1].close, null); near(go('SH', CO - 2).horizons[5].holds.long.gross, raw.CO(CO + 3) / raw.SH(CO - 2) - 1); assert.ok(!market.snapshot(S[CO - 1]).stocks.some((x) => ['SH', 'CO'].includes(x.symbol)), 'that morning its facts are neither’s'); assert.ok(market.snapshot(S[CO - 2]).stocks.some((x) => x.symbol === 'SH'));
