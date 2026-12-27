@@ -209,17 +209,19 @@ Three separate checks cover the whole way, from the raw files to the screen.
 
 1. **`recheck.py`** works out every number again from the raw price files. It shares no code with the tool: other language, other formulas, for example for the ranges. It covers when a find could be bought, the similar stocks and their facts, U, the moves, highest and lowest points, what the screeners look for (volume, trend, month high, pullback, earnings from the SEC filings), all percentages and ranges, holding to the end, the correction for many questions, the labels with their reasons, and the check of U.
 2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page.
-3. **Planted mistakes** show that the checks can fail: 28 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, luck counted for one question only, …) and 8 in the drawing. All 36 were found.
+3. **Planted mistakes** show that the checks can fail: 66 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 8 in the drawing. All 74 were found. The second calculator, or the tool itself, found 63 of the 66. The other three change nothing in the made-up markets; the project's own tests catch them.
 
 | Compared | Things | Different |
 |---|---:|---:|
 | Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,510 | 0 |
+| Two invented raw markets full of new names, cash shells, split-offs, payouts and takeovers | 404,846 | 0 |
 | 40 invented markets of every character: labels, reasons, headlines | 26,772 | 0 |
-| **Real prices**, the four screeners whose prices were complete (1,206 finds, 1,693 stocks), results not looked at | 395,348 | 0 |
+| **Real prices**, the four screeners whose prices were complete (1,206 finds, 1,693 stocks), before names and payouts were added; results not looked at | 395,348 | 0 |
 | The screen, on the same real prices | 47,930 | 0 |
+| The screen, on the two new invented markets | 73,549 | 0 |
 | The screen, on the demo | 145,956 | 0 |
 
-For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why real records are compared next.
+For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why other market records are compared too (above).
 
 ## The page
 
