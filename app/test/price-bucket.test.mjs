@@ -26,7 +26,7 @@ test('bucket: save, check and restore give back the same files, and only new one
   const to = folder(), r = await restore(to, f.bucket); assert.equal(r.files, 6); assert.deepEqual(r.bad, []); for (const k of ['want', 'days/2026-12-23', 'parts/BRK_2eB/000']) assert.deepEqual(readFileSync(join(to, `${k}.json.gz`)), readFileSync(join(d, `${k}.json.gz`))); await assert.rejects(restore(to, f.bucket), /empty folder/);
 });
 test('bucket: every kind of file there is reaches the bucket and comes back', async () => {
-  const d = folder(), s = openStore(d), f = fake(), kinds = ['days', 'lists', 'splits', 'payouts', 'details', 'minutes', 'eps', 'measured', 'ruler'].map((k) => `${k}/x`).concat('parts/BRK_2eB/000', 'want', 'state', 'matched', 'report', 'ruler'); for (const k of kinds) s.write(k, { k });
+  const d = folder(), s = openStore(d), f = fake(), kinds = ['days', 'lists', 'splits', 'payouts', 'details', 'industries', 'minutes', 'eps', 'finds', 'measured', 'ruler'].map((k) => `${k}/x`).concat('parts/BRK_2eB/000', 'want', 'state', 'matched', 'report', 'ruler'); for (const k of kinds) s.write(k, { k });
   assert.equal((await save(d, f.bucket)).sent, kinds.length); assert.equal((await check(d, f.bucket, { final: true })).whole, true); const to = folder(); assert.deepEqual((await restore(to, f.bucket)).bad, []); for (const k of kinds) assert.deepEqual(openStore(to).read(k), { k });
   await assert.rejects(f.bucket.put('other/x.json.gz', Buffer.from('x')), /400: no such kind of name/); await assert.rejects(f.bucket.put('days/a/x.json.gz', Buffer.from('x')), /400: no such kind of name/);
 });

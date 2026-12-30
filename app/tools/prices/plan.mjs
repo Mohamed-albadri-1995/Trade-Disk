@@ -1,6 +1,7 @@
 // Price research — decides what to collect: node tools/prices/plan.mjs <folder> <finds.csv> payouts|details|minutes
 //   payouts  the lists of cash paid to holders, one for each month
 //   details  company facts for every stock that could be a control of any find
+//            (then industries.mjs asks the SEC for the industries that Polygon does not have)
 //   minutes  picks the controls with the evaluation's own rule, then asks for the minutes of finds and controls;
 //            finds without enough of them also get stocks of other industries, for a separate check
 // It never looks at what happened after a find.
@@ -11,6 +12,7 @@ import { METHOD } from '../../core/evaluation/method.mjs';
 import { TESTS } from '../../core/evaluation/tests.mjs';
 import { beside } from './collect.mjs';
 import { readFinds } from './finds.mjs';
+import { unasked } from './industries.mjs';
 import { openMarket } from './market.mjs';
 import { reach } from './measure.mjs';
 import { openStore } from './store.mjs';
@@ -67,7 +69,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   if (step === 'payouts') { want.payouts = wantPayouts(want.days); console.log(`${want.payouts.length} lists of payouts`); store.write('want', want); }
   else if (step === 'details') { want.details = wantDetails(finds, market); console.log(`${want.details.length} stocks need company facts`); store.write('want', want); }
   else if (step === 'minutes') {
-    const missing = want.details.filter(([t, d]) => !market.details(t).some((k) => k.d === d)).length; if (missing) throw new Error(`${missing} company facts are not collected yet`);
+    const missing = want.details.filter(([t, d]) => !market.details(t).some((k) => k.d === d)).length; if (missing) throw new Error(`${missing} company facts are not collected yet`); const open = unasked(store).length; if (open) throw new Error(`${open} companies have no industry yet and the SEC was not asked: industries.mjs`);
     const m = match(finds, market); want.minutes = wantMinutes(m, market); store.write('matched', m); store.write('want', want);
     for (const [s, l] of Map.groupBy(m, (f) => f.screener)) { const why = {}; for (const f of l) if (f.match.status !== 'ok') { const w = f.match.why.replace(/\d+/g, 'N'); why[w] = (why[w] || 0) + 1; } console.log(s, l.length, 'finds,', l.filter((f) => f.match.status === 'ok').length, 'with controls,', l.filter((f) => f.other?.status === 'ok').length, 'more with controls of other industries only,', JSON.stringify(why)); }
     const n = want.minutes.reduce((a, [, x, y]) => a + market.index.get(y) - market.index.get(x) + 1, 0); console.log(`${want.minutes.length} stocks, ${n} stock-days of minutes`);

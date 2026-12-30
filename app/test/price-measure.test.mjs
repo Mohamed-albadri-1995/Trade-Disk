@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -118,6 +118,7 @@ test('measure: the commands themselves, from stored prices to the page', async (
   const m = v.cards[15].find((q) => q.key === 'volume-surges'); assert.deepEqual(m.left.map((l) => l.why).sort(), ['baseline-no-movement', 'baseline-no-movement', 'baseline-no-movement', 'no-price-within-5-minutes'], 'a price that never moves within a day has no ruler'); assert.ok(m.left.every((l) => l.e === 575)); assert.ok(existsSync(join(dir, 'report.json.gz'))); { const last = seen.pop(), told = store.read('report'); assert.deepEqual(last, { unresolved: told.unresolved, doubtful: told.doubtful }); assert.equal(seen.length, told.rows.length); const v5 = seen.find((q) => q.screener === 'volume-surges' && q.horizon === 5), r5 = told.rows.find((q) => q.screener === 'volume-surges' && q.horizon === 5); assert.deepEqual([v5.finds, v5.answered, v5.compared, v5.why], [3, 2, r5.matched, { 'no-price-within-5-minutes': 1 }]);
     assert.ok(seen.every((q) => Object.keys(q).every((k) => ['screener', 'horizon', 'finds', 'answered', 'why', 'exactMinute', 'fewMinutesLate', 'compared', 'similar', 'days', 'periods', 'bought', 'unresolved'].includes(k))), 'counts only: no move, no side, no label'); }
   assert.deepEqual(store.read('report').doubtful.map((q) => q.slice(0, 3)), [['F', S[N - 20], 9]], 'a large payout that no price shows is told, for the stocks that are used'); store.write('want', { days: S, lists: S.slice(N - 44), details: [['NEW', S[0]]] }); assert.throws(() => go('report'), /not collected yet/);
+  const plan = new URL('../tools/prices/plan.mjs', import.meta.url).pathname, csv = join(dir, 'finds.csv'), next = () => execFileSync(process.execPath, [plan, dir, csv, 'minutes'], { encoding: 'utf8', stdio: 'pipe' }); writeFileSync(csv, x(N - 25)); store.write('want', { days: S, lists: S.slice(N - 44), payouts: [[S[1], 'x']], details: [], minutes: [] }); assert.match(next(), /volume-surges 1 finds/); store.write('details/ZZ', { t: 'ZZ', d: S[N - 26], type: 'CS', sic: null, cik: 'c-ZZ' }); assert.throws(next, /1 companies have no industry yet and the SEC was not asked/); store.write('industries/x', { asked: 'x', codes: [['c-ZZ', null]] }); assert.match(next(), /volume-surges 1 finds/);
 });
 test('measure: after the close there is no price for a minute, on a half day or in the last minutes', () => {
   const half = '2026-11-27', full = '2026-11-24', b = (d, m) => ({ t: secondsAt(d, m) * 1000, o: m, h: m, l: m, c: m, v: 1 }); store.write('parts/HD/000', { next: null, ...pack([b(full, 779), b(full, 840), b(full, 957), b(full, 961), b(half, 778), b(half, 781), b(half, 840)]) }); store.write('minutes/HD', { t: 'HD', parts: ['000'] });

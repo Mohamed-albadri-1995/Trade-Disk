@@ -106,7 +106,7 @@ D,FINDS,CPU=(sys.argv+[None]*4)[1:4]; NY=ZoneInfo('America/New_York'); rd=lambda
 HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24'}; cl=lambda d:780 if d in HALF else 960
 def load(more=()):
     """every day file as tables: [day, share]; a share that did not trade is empty. A share is followed through its names, day by day"""
-    global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,PAID,END,RECORDS,NUMBER,listed,want
+    global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,PAID,END,RECORDS,NUMBER,CODES,listed,want
     want=rd('want'); days=want['days']; I={d:i for i,d in enumerate(days)}; N=len(days); CL=np.array([cl(d) for d in days]); MID=np.array([int(dt.datetime.fromisoformat(d).replace(tzinfo=NY).timestamp())//60 for d in days]); at=lambda d:bisect.bisect_left(days,d)
     raw=[rd('days/'+d) for d in days]; names=sorted({t for x in raw for t in x['T']}|set(more)); col={t:k for k,t in enumerate(names)}; Q=np.full((5,N,len(names)),np.nan)
     for i,x in enumerate(raw):
@@ -154,7 +154,7 @@ def load(more=()):
     for e in ev['ends']:
         if e['t'] in col and at(e['last'])<N:
             for s in np.flatnonzero(NAME[at(e['last'])]==col[e['t']]): END[s]=(at(e['last']),e['cash'],e['shares'],at(e['from']) if e.get('from') else N)
-    RECORDS=defaultdict(list); NUMBER={}
+    RECORDS=defaultdict(list); NUMBER={}; CODES={c:v for f in(os.listdir(D+'/industries') if os.path.isdir(D+'/industries') else []) for c,v in rd('industries/'+f[:-8])['codes']}      # the SEC's industry of a company, for records without one
     for f in os.listdir(D+'/details'):
         x=rd('details/'+f[:-8])
         if x.get('missing') or not x.get('d') or x['t'] not in col: continue
@@ -185,7 +185,7 @@ def table(i):
     for s in RECORDS:
         x=record(s,i)
         if x:
-            ind[s]=(x[1].get('sic') or '')[:2]
+            ind[s]=(x[1].get('sic') or CODES.get(x[1].get('cik')) or '')[:2]
             if x[1].get('shares'): cap[s]=x[1]['shares']/CNT[x[0],s]*CNT[i,s]*PX[3,i,s]
     FACTS[i]=dict(price=PX[3,i],dollarVol=dv,volatility=np.where(vol>0,vol,np.nan),marketCap=cap,sector=ind); return FACTS[i]
 def facts(s,i):

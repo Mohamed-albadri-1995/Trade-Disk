@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { secondsAt } from '../core/evaluation/time.mjs';
 import { jobs, sessionsBetween } from '../tools/prices/collect.mjs';
 import { readFinds } from '../tools/prices/finds.mjs';
+import { ask, unasked } from '../tools/prices/industries.mjs';
 import { EVENTS, openMarket, splitFactor, splitsOf } from '../tools/prices/market.mjs';
 import { features, openStock, result } from '../tools/prices/measure.mjs';
 import { match, named, wantDetails, wantMinutes, wantPayouts } from '../tools/prices/plan.mjs';
@@ -135,4 +136,14 @@ test('collecting: what is needed of another time goes into a second file, and bo
   S.forEach((day) => box.write(`days/${day}`, store.read(`days/${day}`))); box.write('splits/x', []); box.write('payouts/x', []); assert.throws(() => openStock(box, openMarket(box, S, {}), 'A', N - 30), /collected from/);
   one('A', l[2].from, l[2].to, b.filter((x) => x.t >= secondsAt(S[10], 0) * 1000 && x.t < secondsAt(cutAt, 0) * 1000), l[2].file); one('A', l[3].from, l[3].to, b.filter((x) => x.t >= secondsAt(S[N - 19], 0) * 1000), l[3].file); box.write(`details/${l[0].file}`, { t: 'A', d: S[N - 50], sic: '7372', shares: 1e6 }); assert.deepEqual(jobs(want, box, S[N - 1]).map((x) => x.t), ['B', 'B']);
   const m = openMarket(box, S, {}), s = openStock(box, m, 'A', N - 21); assert.deepEqual(s.days.get(S[N - 201]), openStock(store, market, 'A').days.get(S[N - 201])); assert.equal(s.days.get(S[N - 1]).length, 5); assert.equal(m.company(m.share('A', N - 45), S[N - 45]).d, S[N - 50]); assert.equal(m.company(m.share('A', N - 45), S[N - 30]).d, S[N - 40]);
+});
+test('industries: where Polygon has none the SEC is asked, once for each company, and Polygon\'s own always stays', async () => {
+  const k = N - 4, rec = (t, x) => store.write(`details/${again(t, S[k])}`, { t, d: S[k], type: 'ADRC', sic: null, shares: 1e6, cik: `c-${t}`, ...x }), of = (t) => openMarket(store, S, facts).measures(t, S[N - 2]).sector, asked = [], sleep = async () => {};
+  const sec = (codes) => async (url, o) => { asked.push(url); assert.equal(o.headers['user-agent'], 'price-research/1.0'); const c = codes[url.match(/CIK(.*)\.json$/)[1]]; return typeof c === 'number' ? new Response('no', { status: c }) : new Response(JSON.stringify({ sic: c, name: 'x' })); };
+  rec('A'); rec('B', { type: 'ETF' }); rec('C'); rec('D', { cik: null }); rec('E1'); assert.equal(of('A'), null); assert.deepEqual(unasked(store), ['c-A', 'c-C', 'c-E1'], 'no fund, and nobody without a number');
+  await assert.rejects(ask(store, { day: '2026-12-30', sleep, fetch: sec({ 'c-A': '7372', 'c-C': 403 }) }), /SEC said 403 \(c-C\)/); assert.equal(asked.length, 2, 'a refusal is not asked again'); assert.deepEqual(unasked(store), ['c-C', 'c-E1'], 'what was answered is kept'); assert.equal(of('A'), '73');
+  let turn = 0; const slow = sec({ 'c-C': 404, 'c-E1': '' }); assert.deepEqual(await ask(store, { day: '2026-12-30', sleep, fetch: async (...a) => { if (turn++ < 2) throw new Error('no line'); return slow(...a); } }), [['c-C', null], ['c-E1', null]]); assert.deepEqual(store.list('industries'), ['2026-12-30', '2026-12-30_2']); assert.deepEqual(unasked(store), []); assert.equal(of('C'), null, 'unknown stays unknown'); assert.equal(asked.length, 4);
+  assert.deepEqual(await ask(store, { day: '2026-12-31', sleep, fetch: sec({}) }), []); assert.equal(store.list('industries').length, 2, 'nothing to ask, nothing written');
+  rec('A', { sic: '2834' }); assert.equal(of('A'), '28', 'its own code stays'); rec('A'); await assert.rejects(ask(openStore(mkdtempSync(join(dir, 'odd-'))), { day: 'x', sleep, fetch: sec({}) }).then(() => { throw new Error('nothing to ask'); }), /nothing to ask/);
+  const odd = openStore(mkdtempSync(join(dir, 'odd-'))); odd.write('details/Q', { t: 'Q', d: S[k], type: 'CS', sic: null, cik: 'c-Q' }); await assert.rejects(ask(odd, { day: 'x', sleep, fetch: sec({ 'c-Q': 'mining' }) }), /looks like 2834/); assert.deepEqual(odd.list('industries'), []);
 });

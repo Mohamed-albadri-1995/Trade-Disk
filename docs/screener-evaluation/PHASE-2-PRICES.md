@@ -19,6 +19,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 | Splits | same range |
 | Cash paid to holders, five cents a share or more | same range |
 | Sector code and shares outstanding, as known on the first list day the stock matters | every possible control |
+| Sector code from the SEC, for companies without one at Polygon | their record of 30 Dec 2026 |
 | One-minute price and volume, premarket and after hours included | every find and every control, under every name it had: 273 sessions before its first find to 20 after its last |
 | Past earnings with their filing dates (SEC) | Growth Pullback finds and controls |
 
@@ -31,7 +32,7 @@ These fill in what the method leaves open. They may not change after results are
 1. **Finds:** one account, first sighting, 26 October to 23 December 2026. The rule version was not recorded, so every find counts as "unknown rules".
 2. **Entry price:** the first real trade in the entry minute or the four after it. The real minute is kept. The report counts "in the very minute" and "1 to 4 minutes late" apart. Nothing within five minutes means missing. Past days follow the same rule.
 3. **Price, dollars traded, volatility:** close on the list day; average over 20 sessions; standard deviation of daily returns over 20 sessions. At least 15 traded days, or unknown.
-4. **Sector:** first two digits of the official SIC code. Unknown is never guessed, so funds and preferred shares have no controls.
+4. **Sector:** first two digits of the official SIC code. Unknown is never guessed, so funds and preferred shares have no controls. Polygon has no code for 1,125 of the companies looked at, mostly foreign ones, and 1,024 finds had no similar stocks only because of that. The code comes from the SEC in the first place, and its own record has one for 1,061 of the 1,125 (the others are investment funds). `industries.mjs` asks there, and the answer is used only where Polygon has none. Where both have a code they name the same industry (257 of 260 companies compared). It is the record of 30 December 2026, not of the day of the find; these codes rarely change. Decided on 30 December 2026, before any result.
 5. **Company size:** shares known on that date × price.
    The rule leaves out the stock itself, not its company: 10 of 12,334 similar stocks are another kind of share of the same company (JPMorgan, Alphabet, Liberty Global). The method is fixed and stays; it is too few to matter.
 6. **After the entry day** whole days are used. The entry day itself counts from the entry minute on, and ends with its official close.
@@ -209,12 +210,13 @@ Three separate checks cover the whole way, from the raw files to the screen.
 
 1. **`recheck.py`** works out every number again from the raw price files. It shares no code with the tool: other language, other formulas, for example for the ranges. It covers when a find could be bought, the similar stocks and their facts, U, the moves, highest and lowest points, what the screeners look for (volume, trend, month high, pullback, earnings from the SEC filings), all percentages and ranges, holding to the end, the correction for many questions, the labels with their reasons, and the check of U.
 2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page.
-3. **Planted mistakes** show that the checks can fail: 66 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 8 in the drawing. All 74 were found. The second calculator, or the tool itself, found 63 of the 66. The other three change nothing in the made-up markets; the project's own tests catch them.
+3. **Planted mistakes** show that the checks can fail: 68 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 8 in the drawing. All 76 were found. The second calculator, or the tool itself, found 65 of the 68. The other three change nothing in the made-up markets; the project's own tests catch them.
 
 | Compared | Things | Different |
 |---|---:|---:|
 | Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,510 | 0 |
 | Two invented raw markets full of new names, cash shells, split-offs, payouts and takeovers | 404,846 | 0 |
+| Two invented raw markets in which a third of the companies have no industry at Polygon | 376,031 | 0 |
 | 40 invented markets of every character: labels, reasons, headlines | 26,772 | 0 |
 | **Real prices**, the four screeners whose prices were complete (1,206 finds, 1,693 stocks), before names and payouts were added; results not looked at | 395,348 | 0 |
 | The screen, on the same real prices | 47,930 | 0 |

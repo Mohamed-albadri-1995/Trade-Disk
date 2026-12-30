@@ -4,8 +4,10 @@
 //   dollarVol   average close × volume over the last 20 sessions, at least 15 of them traded
 //   volatility  standard deviation of the daily log returns over the same 20 sessions, at least 15; splits and payouts are no movement
 //   marketCap   shares outstanding known on the details date (corrected for later splits) × that close
-//   sector      first two digits of the company's official SIC code; none = unknown, never guessed
+//   sector      first two digits of the company's official SIC code, from Polygon or, where it has none, from the SEC itself
+//               (industries.mjs); none = unknown, never guessed
 import { readFileSync } from 'node:fs';
+import { industriesOf } from './industries.mjs';
 import { kept } from './store.mjs';
 
 export const WINDOW = 20, FEWEST = 15, LARGE = 0.05, SHOWN = 0.15;
@@ -85,7 +87,7 @@ export function openMarket(store, sessions, events = EVENTS) {
   const names = store.list('splits'); if (!names.length) throw new Error('splits are missing'); const splits = splitsOf(store.read(`splits/${names.at(-1)}`), events), paid = store.list('payouts'); if (!paid.length) throw new Error('the lists of payouts are missing');
   const days = sessions.map((d) => { const x = store.read(`days/${d}`), at = new Map(); x.T.forEach((t, i) => at.set(t, i)); return { d, at, x }; }), index = new Map(sessions.map((d, i) => [d, i])), N = sessions.length;
   const bar = (t, i) => { const q = days[i], k = q?.at.get(t); return k == null ? null : { o: q.x.o[k], h: q.x.h[k], l: q.x.l[k], c: q.x.c[k], v: q.x.v[k] }; }, { share, doubtful } = register({ sessions, bar, splits, lines: paid.flatMap((f) => store.read(`payouts/${f}`)), events });
-  const facts = new Map(), read = kept(store, 'details'), details = (t) => { if (!facts.has(t)) facts.set(t, read(t)); return facts.get(t); }, minutes = kept(store, 'minutes');
+  const facts = new Map(), codes = industriesOf(store), read = kept(store, 'details'), details = (t) => { if (!facts.has(t)) facts.set(t, read(t)); return facts.get(t); }, minutes = kept(store, 'minutes');
   // the newest record about this very share that was known on asOf, under whichever name it had then
   const company = (s, asOf) => s.parts.flatMap(([n, from, to]) => details(n).filter((k) => !k.missing && k.d <= asOf && (from === 0 || k.d >= sessions[from]) && (to === N - 1 || k.d < sessions[to + 1]))).sort((a, b) => (a.d < b.d ? 1 : -1))[0] || null;
   // at: the session at which the name is asked for, if that is not the day of the facts
@@ -94,7 +96,7 @@ export function openMarket(store, sessions, events = EVENTS) {
     let sum = 0, n = 0, last = null; const r = [];
     for (let j = i - WINDOW; j <= i; j++) { const b = bar(s.name(j), j), c = b && b.c > 0 && b.v > 0 ? b.c * s.scale(days[j].d) : null; if (c && j > i - WINDOW) { sum += b.c * b.v; n++; } if (c && last) r.push(Math.log(c / last)); last = c; }
     const m = r.reduce((a, x) => a + x, 0) / (r.length || 1), sd = r.length >= FEWEST ? Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1)) : null, k = company(s, asOf);
-    return { asOf, price: now.c, dollarVol: n >= FEWEST ? sum / n : null, volatility: sd > 0 ? sd : null, marketCap: k?.shares > 0 ? k.shares * (s.count(k.d) / s.count(asOf)) ** -1 * now.c : null, sector: k?.sic ? k.sic.slice(0, 2) : null };
+    return { asOf, price: now.c, dollarVol: n >= FEWEST ? sum / n : null, volatility: sd > 0 ? sd : null, marketCap: k?.shares > 0 ? k.shares * (s.count(k.d) / s.count(asOf)) ** -1 * now.c : null, sector: (k?.sic || codes.get(k?.cik))?.slice(0, 2) ?? null };
   }
   const lists = new Map();
   // one dated list of the whole market, disappeared companies included. symbol = its name on the next session, when it could be bought;

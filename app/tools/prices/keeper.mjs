@@ -11,7 +11,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 
 // every kind of file there is. The private folder (store.mjs) asks the same list before it writes, so a new kind cannot be forgotten here
-export const NAME = /^(?:(?:days|lists|splits|payouts|details|minutes|eps|measured|ruler)\/|parts\/[A-Z0-9_a-f]{1,40}\/)?[A-Za-z0-9_-]{1,60}\.json\.gz$/;
+export const NAME = /^(?:(?:days|lists|splits|payouts|details|industries|minutes|eps|finds|measured|ruler)\/|parts\/[A-Z0-9_a-f]{1,40}\/)?[A-Za-z0-9_-]{1,60}\.json\.gz$/;
 const CHANGES = new Set(['want', 'state', 'matched', 'proceeds', 'report', 'manifest', 'probe'].map((n) => `${n}.json.gz`)), MOST = 64 * 2 ** 20, WINDOW = 120000;       // two minutes
 const sha = (b) => createHash('sha256').update(b).digest('hex'), say = (status, x) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 
