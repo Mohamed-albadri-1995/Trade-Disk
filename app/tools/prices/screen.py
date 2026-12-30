@@ -21,6 +21,12 @@ def total(a,b):      # the sum as printed has to be right
 def size(x):      # a distance in U
     return '0' if x<.005 else D(x,0) if x>=100 else D(x,1) if x>=9.95 else D(x,2)
 def likely(s): return 'Too few finds to say how sure this is.' if s['low'] is None else f"Likely between {sg(100*s['low'])} and {sg(100*s['high'])}"
+def whole(x,c):      # a find that could not be compared counts as nothing: right as printed, and on the right side of the 5 points
+    if c['compared']==c['total']: return ''
+    m,t=c['compared'],c['total']
+    for d in(1,2,3):
+        a,b=float(D(100*x,d)),float(D(100*x*m/t,d))
+        if d==3 or (float(D(a*m/t,d))==b and (abs(b)>=5)==(abs(100*x*m/t)>=5-1e-9)): return f'|Over all finds: {sg(100*x,d)} × {m:,} ÷ {t:,} = {sg(100*x*m/t,d)}'
 def ratio(z,b):
     d=2
     while d<4 and not b and float(D(abs(z),d))>=1.5: d+=1
@@ -54,7 +60,7 @@ for P in said:
             if c.get('other'): taps.append(f"Extra check: other industries|›|{c['other']['compared']:,} finds with too few similar stocks in their own industry. Not part of the result above.")
             clean=lambda t:t.replace('›|','›|').replace('% ›','%|›'); [eq('card: percentages and counts',clean(a),b) for a,b in zip(s['taps'],taps)]; eq('card: number of percentages',len(s['taps']),len(taps))
             says='Too early to say' if S['side'] is None else 'No side clearly wins' if not S['side'] else f"{'▲' if S['side']>0 else '▼'} {'So far the' if c['up' if S['side']>0 else 'down']['label'] in UNSURE else 'The'} {'up' if S['side']>0 else 'down'} side wins"
-            for a,b in zip(s['diffs'],[f"3. Difference|{sg(100*(c[q]['rate']-c[q]['normal']))} percentage points|{total(c[q]['rate'],c[q]['normal'])}|{likely(c[q])}" for q in('up','down')]+[f"Difference|{sg(100*(S['rate']-S['normal']))} percentage points|{total(S['rate'],S['normal'])}|{likely(S)}|{says}"]): eq('card: differences and ranges',a,b)
+            for a,b in zip(s['diffs'],[f"3. Difference|{sg(100*(c[q]['rate']-c[q]['normal']))} percentage points|{total(c[q]['rate'],c[q]['normal'])}|{likely(c[q])}{whole(c[q]['rate']-c[q]['normal'],c)}" for q in('up','down')]+[f"Difference|{sg(100*(S['rate']-S['normal']))} percentage points|{total(S['rate'],S['normal'])}|{likely(S)}{whole(S['rate']-S['normal'],c)}|{says}"]): eq('card: differences and ranges',a,b)
             for q,a in zip(('up','down'),s['res']):
                 x=c[q]; w=[('▲ Buying' if q=='up' else '▼ Short selling'),x['label'],'Held to the end, after costs',f"{x['held']:,} finds"+(', also those without similar stocks' if x['held']>c['compared'] else ''),'–' if x['hold'] is None else sg(100*x['hold'])+'% per find']
                 if x['open']: w.append(f"{x['open']:,} find{'s' if x['open']>1 else ''} without a known end {'are' if x['open']>1 else 'is'} not in this average."+('' if x['lost'] is None else f" Counted as a total loss, it would be {sg(100*x['lost'])}%."))
@@ -75,6 +81,8 @@ for P in said:
                 t.append([name,f'{len(l):,}'])
             table('strength: every find',T[0]['tables'][0],t+[['All finds',f'{len(R):,}']]); eq('strength: totals',T[1]['tables'][0][1]['cells'],['','Total',*[f'{x:,}' for x in(u,d,len(R)-u-d,len(R))]]); x=u if w>0 else d; eq('strength: calculation',T[1]['calcs'],[f'{x:,} ÷ {len(R):,} = {pc(x/len(R))}'])
             eq('left out: how many',T[2]['h3'][0],f"Finds left out: {len(c['left']):,}")
+            zero=c['total']-c['compared']; wait=len(c['left'])-zero; many=lambda n,one,more:f'{n:,} {one if n==1 else more}'
+            eq('left out: how they count',T[2]['p'][0],'Every find was counted.' if not c['left'] else f"{c['compared']:,} counted + {len(c['left']):,} left out = {c['compared']+len(c['left']):,} finds. The percentages leave them out."+(f" For the label, {many(zero,'counts','count')} as 0, no advantage." if zero else '')+('' if not wait else f" {many(wait,'came too late that day and does not count','came too late that day and do not count')}." if k=='intraday' else f" {many(wait,'is not over yet and does not count','are not over yet and do not count')}."))
             if c['left']: table('left out: every find',T[2]['tables'][0],[['#','Stock','Why']]+[[f'{j+1:,}',f"{r['s']}|{when(k,r)}",V['reasons'].get(r['why'],r['why'])+(f"|Same industry: {r['same']} · other industries: {r['others']}" if r['why']=='few-similar' else '')] for j,r in enumerate(c['left'])])
             for r in T[0]['tables'][0][1:]:      # colours: only the side that was tapped
                 if len(r['cells'])==6: eq('strength: coloured rows',r['cls'],('hit '+('up' if w>0 else 'dn')) if r['cells'][5]==word[w] else '')

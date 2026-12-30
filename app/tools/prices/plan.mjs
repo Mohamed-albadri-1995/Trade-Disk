@@ -52,12 +52,13 @@ export function match(finds, market) {
   return finds.map((f) => { const list = market.snapshot(listDay(market, f.entry.session)), o = { picked: picked.get(`${f.screener}|${f.entry.session}`), tests: TESTS[f.screener] }, main = matchControls({ symbol: f.symbol, session: f.entry.session }, list, o); return { ...f, match: main, other: main.status === 'ok' ? null : matchOther(f, list, o) }; });
 }
 
+// what the main comparison needs comes first, then what only the separate check with other industries needs
 export function wantMinutes(matched, market) {
-  const out = new Map(), n = market.sessions.length;
-  for (const f of [...matched].sort((a, b) => ORDER.indexOf(a.screener) - ORDER.indexOf(b.screener))) {
+  const out = new Map(), n = market.sessions.length, l = [...matched].sort((a, b) => ORDER.indexOf(a.screener) - ORDER.indexOf(b.screener));
+  for (const names of [(f) => [f.symbol, ...f.match.controls.map((c) => c.symbol)], (f) => (f.other?.controls || []).map((c) => c.symbol)]) for (const f of l) {
     const i = market.index.get(f.entry.session); if (i == null) continue; const [lo, hi] = reach(i, n);
     // under every name the share had in that time
-    for (const t of [f.symbol, ...f.match.controls.map((c) => c.symbol), ...(f.other?.controls || []).map((c) => c.symbol)]) for (const [name, from, to] of market.share(t, i).parts) { const a = Math.max(lo, from), z = Math.min(hi, to), e = out.get(name); if (a > z) continue; if (e) { e[0] = Math.min(e[0], a); e[1] = Math.max(e[1], z); } else out.set(name, [a, z]); }
+    for (const t of names(f)) for (const [name, from, to] of market.share(t, i).parts) { const a = Math.max(lo, from), z = Math.min(hi, to), e = out.get(name); if (a > z) continue; if (e) { e[0] = Math.min(e[0], a); e[1] = Math.max(e[1], z); } else out.set(name, [a, z]); }
   }
   return [...out].map(([t, [a, b]]) => [t, market.sessions[a], market.sessions[b]]);
 }

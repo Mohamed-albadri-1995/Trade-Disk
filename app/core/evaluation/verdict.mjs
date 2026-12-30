@@ -3,7 +3,8 @@
 // after counting how many questions were asked; the space around the entry leaning to that same side,
 // by at least 5 points more than for similar stocks and surely so; a profit after stated costs when held
 // to the end, without any stop or target; none of it owed to one stock, one day or one control; and the
-// same again on days nobody had seen when the method was fixed. A draft method can never give Good. Nor can a short unless every
+// same again on days nobody had seen when the method was fixed. The finds that can be compared speak for themselves only: every other
+// find counts as no advantage, so 14 points in half of the finds are 7 points for the screener. A draft method can never give Good. Nor can a short unless every
 // trade's borrowing is proven by records, nor any answer before the fixed last day has passed.
 // The 100 / 30 / 30 gate opens a preliminary answer and nothing more.
 import { METHOD } from './method.mjs';
@@ -43,18 +44,20 @@ function part(rows, side, { method, span, tests, track, horizon }) {
   const refused = side === 'short' ? rows.map((r) => borrowed(r, r.holds?.short, { method, track, horizon })) : [], why = {}; for (const w of refused) if (w) why[w] = (why[w] || 0) + 1;
   // what is left of a difference when the single most helpful stock, day or control is taken away
   const without = (l, k) => { let A = 0, W = 0; const g = new Map(); for (const p of l) { const e = g.get(p[k]) || [0, 0]; e[0] += p.x * p.w; e[1] += p.w; g.set(p[k], e); A += p.x * p.w; W += p.w; } let low = null; for (const [a, w] of g.values()) if (W - w > 1e-9) { const m = (A - a) / (W - w); if (low == null || m < low) low = m; } return low; }, best = (l) => ({ symbol: without(l, 'find'), session: without(l, 'session'), control: without(l, 'control') });
-  const cl = (l) => clustered(l, method.stats, { span });
+  // over: the difference counted over ALL finds. One that could not be compared, for whatever reason, counts as no advantage
+  const cl = (l) => clustered(l, method.stats, { span }), all = (x) => ({ ...x, over: x.mean == null ? null : x.mean * matched.length / rows.length });
   return {
-    events: rows.length, completed: done.length, coverage: share(rows, (r) => ok(r.outcome)), days: new Set(done.map((r) => r.session)).size, symbols: new Set(done.map(who)).size, blocks: new Set(done.map(block)).size, unknownRules: rows.filter((r) => !r.rules).length,
-    controlCoverage: done.length ? matched.length / done.length : null, match: matchReport(usable.map(({ r, c }) => ({ event: { ...r.measures, features: r.features, age: r.listAge }, controls: c })), tests, { method }),
+    events: rows.length, completed: done.length, coverage: share(rows, (r) => ok(r.outcome)), unknownRules: rows.filter((r) => !r.rules).length,
+    // the evidence is the finds that could be compared, and nothing else
+    compared: matched.length, days: new Set(matched.map(({ r }) => r.session)).size, symbols: new Set(matched.map(({ r }) => who(r))).size, blocks: new Set(matched.map(({ r }) => block(r))).size, match: matchReport(usable.map(({ r, c }) => ({ event: { ...r.measures, features: r.features, age: r.listAge }, controls: c })), tests, { method }),
     rate: cl(done.map((r) => ({ x: hit(r.outcome), id: id(r), block: block(r), find: who(r) }))), matchedRate: finds(hit), controlRate: controls(hit),
-    lift: cl(pairs), withoutBest: best(pairs),
+    lift: all(cl(pairs)), withoutBest: best(pairs),
     // above, controlAbove: the space above the entry, whichever side is asked; the difference itself is counted towards this side
-    lean: { ...cl(leans), above: finds(above), controlAbove: controls(above), withoutBest: best(leans) },
+    lean: { ...all(cl(leans)), above: finds(above), controlAbove: controls(above), withoutBest: best(leans) },
     hold: { ...cl(held.map(({ t, r }) => ({ x: t.net, id: id(r), block: block(r), find: who(r) }))), costed: held.length > 0 && held.every(({ t }) => t.costSource), borrow: side === 'long' ? null : { status: rows.length && refused.every((w) => !w) ? 'verified' : 'unverified', verified: refused.filter((w) => !w).length, finds: rows.length, why } },
   };
 }
-const gateOf = (p, { gate: g, controls: c }) => [p.completed < g.events && 'few-finds', p.days < g.days && 'few-days', p.symbols < g.symbols && 'few-stocks', p.blocks < g.blocks && 'few-separate-periods', !reaches(p.lift.worth, g.worth) && 'too-much-repeated-evidence', !(p.coverage >= g.coverage) && 'missing-outcomes', !(p.controlCoverage >= c.minCoverage) && 'few-controls', p.match.balance === 'poor' && 'controls-not-alike', p.match.features.some((f) => f.main && f.state === 'matched-away') && 'feature-matched-away'].filter(Boolean);
+const gateOf = (p, { gate: g }) => [p.compared < g.events && 'few-finds', p.days < g.days && 'few-days', p.symbols < g.symbols && 'few-stocks', p.blocks < g.blocks && 'few-separate-periods', !reaches(p.lift.worth, g.worth) && 'too-much-repeated-evidence', !(p.coverage >= g.coverage) && 'missing-outcomes', p.match.balance === 'poor' && 'controls-not-alike', p.match.features.some((f) => f.main && f.state === 'matched-away') && 'feature-matched-away'].filter(Boolean);
 
 // asOf: the day the report is made, 'YYYY-MM-DD'. tests: what the screener tests (tests.mjs).
 export function assess(found, side, { track, horizon, tests, asOf = null, method = METHOD }) {
@@ -83,10 +86,12 @@ function weigh(a, q, both, method) {
   if (N.high != null && N.high < m) return say('none', 'no-direction');
   if (!(N.low > 0 && reaches(N.mean, m) && safe(both))) return say('insufficient', 'direction-uncertain');
   if (H.high != null && H.high <= 0) return say('none', 'holding-loses');
+  // the compared finds have shown it; is it still enough when the others count as no advantage?
+  const thin = [!reaches(L.over, m) && 'small-over-all-finds', !reaches(N.over, m) && 'direction-small-over-all-finds'].filter(Boolean); if (thin.length) return say('insufficient', thin);
   if (!(H.mean > 0)) return say('insufficient', 'holding-earns-nothing');
   const missing = [method.status !== 'frozen' && 'method-is-a-draft', !method.frozenOn && 'method-not-frozen', method.status === 'frozen' && !intact(method) && 'method-changed-after-freezing', a.final.state !== 'reached' && a.final.state, method.calibration.status !== 'validated' && 'U-not-validated-at-the-entry-minute', a.provenance !== 'known' && 'unknown-rules', a.side === 'short' && H.borrow?.status !== 'verified' && 'borrow-not-verified', !H.costed && 'costs-not-stated',
     // each of these must hold for all finds AND for the unseen ones alone: what is missing there must not hide behind the rest
-    ![all, unseen].every((p) => p.hold.n >= method.gate.coverage * p.completed) && 'holds-missing', !shown(all) && 'feature-difference-not-shown', !shown(unseen) && 'feature-difference-not-shown-on-unseen-days', !alike(all) && 'control-balance-not-shown', !alike(unseen) && 'control-balance-not-shown-on-unseen-days', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && reaches(unseen.lift.mean, m)) && 'not-confirmed-on-unseen-days', !(unseen.lean.low > 0 && reaches(unseen.lean.mean, m)) && 'direction-not-confirmed-on-unseen-days', !(development.hold.mean > 0) && 'holding-not-positive', !(unseen.hold.low > 0) && 'holding-not-confirmed-on-unseen-days',
+    ![all, unseen].every((p) => p.hold.n >= method.gate.coverage * p.completed) && 'holds-missing', !shown(all) && 'feature-difference-not-shown', !shown(unseen) && 'feature-difference-not-shown-on-unseen-days', !alike(all) && 'control-balance-not-shown', !alike(unseen) && 'control-balance-not-shown-on-unseen-days', gateOf(unseen, method).length && 'few-unseen-finds', !(unseen.lift.low > 0 && reaches(unseen.lift.over, m)) && 'not-confirmed-on-unseen-days', !(unseen.lean.low > 0 && reaches(unseen.lean.over, m)) && 'direction-not-confirmed-on-unseen-days', !(development.hold.mean > 0) && 'holding-not-positive', !(unseen.hold.low > 0) && 'holding-not-confirmed-on-unseen-days',
     ![all.withoutBest, N.withoutBest].every((b) => b.symbol > 0 && b.session > 0 && b.control > 0) && 'owed-to-one-stock-day-or-control'].filter(Boolean);
   return say('preliminary', missing);
 }

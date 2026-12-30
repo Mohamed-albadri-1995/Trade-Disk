@@ -77,8 +77,8 @@ def weaker(L,N):
 def judge(q):
     """one question: buying or short selling, one holding time -> the answer and its reasons"""
     L,N,H=q['lift'],q['lean'],q['hold']; m=LEAST
-    few=[w for w,bad in(('few-finds',q['done']<100),('few-days',q['days']<30),('few-stocks',q['stocks']<30),('few-separate-periods',q['periods']<10),('too-much-repeated-evidence',L[4]<10-1e-12),('missing-outcomes',not q['all'] or q['done']/q['all']<.9),
-        ('few-controls',not q['done'] or q['matched']/q['done']<.8),('controls-not-alike',q['alike']=='poor'),('feature-matched-away',q['same'])) if bad]
+    few=[w for w,bad in(('few-finds',q['met']<100),('few-days',q['days']<30),('few-stocks',q['stocks']<30),('few-separate-periods',q['periods']<10),('too-much-repeated-evidence',L[4]<10-1e-12),('missing-outcomes',not q['all'] or q['done']/q['all']<.9),
+        ('controls-not-alike',q['alike']=='poor'),('feature-matched-away',q['same'])) if bad]
     if few or L[1] is None: return 'insufficient',few or ['few-separate-periods']
     safe=lambda x:x is not None and x<=.05; sure=safe(q['luck'])
     if L[2]<0 and L[0]<=-m and sure: return 'unfavorable',['fewer-strong-moves-than-similar-stocks']
@@ -87,6 +87,8 @@ def judge(q):
     if N[2]<.05: return 'none',['no-direction']
     if not(N[1]>0 and N[0]>=m and safe(q['both'])): return 'insufficient',['direction-uncertain']
     if H[2] is not None and H[2]<=0: return 'none',['holding-loses']
+    thin=[w for w,x in zip(('small-over-all-finds','direction-small-over-all-finds'),q['whole']) if x<m]
+    if thin: return 'insufficient',thin
     if H[0] is None or H[0]<=0: return 'insufficient',['holding-earns-nothing']
     return 'preliminary',None
 def word(key,missing,open_,worst,fair):
@@ -405,12 +407,12 @@ def main():
             for u,x in good: P.append((t,i,u,a,x,1/len(good)))
         eq('finds counted|'+tag,card['compared'],len(pairs)); return P,every,pairs
     def numbers(P,span,tag):
-        """rate, normal and range of strong up, strong down and the space above the entry"""
+        """rate, normal and range of strong up, strong down and the space above the entry; and the difference of every find that could be compared"""
         out={}
         for k,f in (('up',lambda x:float(band(x[1],x[2])==1)),('down',lambda x:float(band(x[1],x[2])==-1)),('space',lambda x:share(x[4],x[5]))):
             v={p[:3]:(f(p[3]),f(p[4])) for p in P}; ids=defaultdict(list)
             for p in P: ids[p[:2]].append(v[p[:3]])
-            a=[(v[p[:3]][0]-v[p[:3]][1],p[5],p[1]//span,p[0],p[2],p[:2]) for p in P]; r=rng(a,span); out[k]=(sum(l[0][0] for l in ids.values())/len(ids) if ids else None,sum(sum(y for _,y in l)/len(l) for l in ids.values())/len(ids) if ids else None,r)
+            a=[(v[p[:3]][0]-v[p[:3]][1],p[5],p[1]//span,p[0],p[2],p[:2]) for p in P]; r=rng(a,span); out[k]=(sum(l[0][0] for l in ids.values())/len(ids) if ids else None,sum(sum(y for _,y in l)/len(l) for l in ids.values())/len(ids) if ids else None,r,[l[0][0]-sum(y for _,y in l)/len(l) for l in ids.values()])
             if 0<len(a)<=250 and r[1] is not None:
                 s=rng(a,span,True); eq('range worked out in two ways|'+tag,r[1],s[1],1e-7); eq('range worked out in two ways|'+tag,r[2],s[2],1e-7)
         return out
@@ -435,14 +437,15 @@ def main():
             for c in page['cards'][str(h)]:
                 tag=f"{c['key']} {h} "; P,every,pairs=rows(c,own,h,intra,tag,c['key']); eq('counted + left out|'+tag,c['compared']+len(c['left']),sum(f[0]==c['key'] for f in finds)); q=numbers(P,span,tag); done=[(t,i,a) for t,i,a in every if a[0]=='ok']; gaps,like=alike(pairs); r=told[c['key'],h]
                 eq('similar stocks alike?|'+tag,r['match']['balance'],like)
-                base=dict(all=len(every),done=len(done),days=len({i for _,i,_ in done}),stocks=len({t for t,_,_ in done}),periods=len({i//span for _,i,_ in done}),matched=len(pairs),alike=like,same=signs(P,c['key'],tag,{f['key']:f for f in r['match']['features']})); eq('separate time periods|'+tag,c['periods'],base['periods'])
+                met={p[:2] for p in P}; whole=lambda d:sum(d+[0]*(len(every)-len(d)))/len(every) if d else None       # a find that could not be compared: no advantage, a zero
+                eq('compared, of all finds|'+tag,(c['compared'],c['total']),(len(met),len(every))); base=dict(all=len(every),done=len(done),met=len(met),days=len({i for _,i in met}),stocks=len({t for t,_ in met}),periods=len({i//span for _,i in met}),alike=like,same=signs(P,c['key'],tag,{f['key']:f for f in r['match']['features']})); eq('separate time periods|'+tag,c['periods'],base['periods'])
                 for k,at in(('up',6),('down',7)):
                     eq('percent: finds|'+tag+k,c[k]['rate'],q[k][0]); eq('percent: similar stocks|'+tag+k,c[k]['normal'],q[k][1]); eq('range: strong moves|'+tag+k,c[k]['low'],q[k][2][1],1e-6); eq('range: strong moves|'+tag+k,c[k]['high'],q[k][2][2],1e-6); eq('how many strong|'+tag+k,c[k]['n'],len({p[:2] for p in P if band(p[3][1],p[3][2])==(1 if k=='up' else -1)}))
                     H=[(t,i,a[at]) for t,i,a in every if len(a)>6]; ok=[(x[1],1,i//span,t,None,(t,i)) for t,i,x in H if x[0]=='ok']; op=[x[1] for _,_,x in H if x[0]=='open']; hold=rng(ok,span); worst=None if any(x is None for x in op) else (sum(x[0] for x in ok)+sum(op))/max(1,len(ok)+len(op))
                     eq('held to the end, after costs|'+tag+k,c[k]['hold'],hold[0]); eq('held to the end: finds|'+tag+k,(c[k]['held'],c[k]['open']),(len(ok),len(op)))
                     if op: eq('held to the end: as a total loss|'+tag+k,c[k]['lost'],worst)
-                    asked.append((c,k,h,fair,len(op),worst,dict(base,lift=q[k][2],lean=q['space'][2] if k=='up' else turn(q['space'][2]),hold=hold)))
-                s=c['space']; eq('space above: finds|'+tag,s['rate'],q['space'][0]); eq('space above: similar stocks|'+tag,s['normal'],q['space'][1]); eq('space above: range|'+tag,s['low'],q['space'][2][1],1e-6); eq('space above: range|'+tag,s['high'],q['space'][2][2],1e-6)
+                    eq('counted over all finds|'+tag+k,c[k]['over'],whole(q[k][3])); asked.append((c,k,h,fair,len(op),worst,dict(base,lift=q[k][2],lean=q['space'][2] if k=='up' else turn(q['space'][2]),hold=hold,whole=(whole(q[k][3]),whole([x if k=='up' else -x for x in q['space'][3]])))))
+                s=c['space']; eq('counted over all finds|'+tag+'space',s['over'],whole(q['space'][3])); eq('space above: finds|'+tag,s['rate'],q['space'][0]); eq('space above: similar stocks|'+tag,s['normal'],q['space'][1]); eq('space above: range|'+tag,s['low'],q['space'][2][1],1e-6); eq('space above: range|'+tag,s['high'],q['space'][2][2],1e-6)
                 side=winner(q['space'][2]) if P else None; eq('which side wins|'+tag,s['side'],side)
                 if P: more=lambda k:c[k]['rate']-c[k]['normal']>=LEAST; said=c['headline'].lower().replace('so far: ','').replace(' without more strong moves up',' without more strong moves').replace(' without more strong moves down',' without more strong moves'); eq('words: the headline|'+tag,said,headline(side,more('up'),more('down')).lower())
                 # apart: finds without enough similar stocks of their own industry, against other industries

@@ -8,7 +8,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 - Prices are licensed for individual use. They are kept in a private folder outside every git checkout (the code refuses anything else) and are never committed.
 - The Polygon key is read from a file only its owner can open, sent in a header, and removed from every message.
 - Free plan only: at most five requests a minute. If the plan refuses something, the work stops and says so.
-- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 7. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026, before any result (see *Number 4* below). It stays a draft, so nothing can be called Good.
+- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 8. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026 (see *Number 4* below), and what counts for a find that cannot be compared (draft 8) on 30 December 2026 (see *Finds that cannot be compared*). All of it before any result. It stays a draft, so nothing can be called Good.
 
 ## What is collected
 
@@ -90,11 +90,11 @@ Price files know tickers, not companies. In these 15 months many companies chang
 | `names` a new ticker | 149 | The same share goes on: its past, its splits and its volume. It is called by its name on the entry day, and counts as one stock in the statistics. |
 | `shells` a cash shell became a company | 8 | Who held the shell holds the company. The quiet past of the shell is not the company's: no U until it has its own. |
 | `reused` a ticker went to another share | 10 | The new share has no past before that day. |
-| `payouts` 5% of the price or more, in cash or in shares of a part that was split off | 29 | The holder has the share **and** what it received, at its first price that morning; it is not put back into the stock. In the past of U it is no movement. |
+| `payouts` 5% of the price or more, in cash or in shares of a part that was split off | 30 | The holder has the share **and** what it received, at its first price that morning; it is not put back into the stock. In the past of U it is no movement. |
 | `notSplits`, `splits` | 12 | Polygon notes some split-offs as odd splits (1,000 for 1,061) and misses one real split. |
 | `ends` bought by another company | 19 | The hold ends at what one share became: the cash, and the buyer's shares at their price on the last day of the hold. |
 
-- **How each line was checked.** A change of name needs a price that goes on, and one of these: the company's own record at the SEC names the former name (C), the exchange list gives the same company number or share code (L), TradingView's averages contain the old prices (F), a published list of ticker changes (S), or the company's own news (N). A payout must explain the fall that morning: 28 of 29 do within 5.5% of the price; the last is a very small company that no screener picked. A takeover must be close to the last price: all are within 4.2%.
+- **How each line was checked.** A change of name needs a price that goes on, and one of these: the company's own record at the SEC names the former name (C), the exchange list gives the same company number or share code (L), TradingView's averages contain the old prices (F), a published list of ticker changes (S), or the company's own news (N). A payout must explain the fall that morning: 28 of 30 do within 5.5% of the price; the other two are very small companies that no screener picked. One of them (RBNE) paid $0.10 on a share of $0.12, as its quarterly report confirms, and the price fell by less. A takeover must be close to the last price: all are within 4.2%.
 - **The code refuses a line that does not fit the prices**: an old ticker that still trades, a new one without a price, a payout above the price, a price after the end, or anything without a source.
 - **What stays unresolved** is named in the report. Known now: trust units that no longer trade (ARI), stocks suspended or halted at the end (MGN, CNEY), a takeover with a part that depends on later results (SSTI), and small companies that left the exchange without known terms.
 - **Cash payouts are read from Polygon's own list too**, because lines written by hand would miss some. A payout counts when it is in dollars, when all of that day together is at least 5% of the last price, and when the opening price shows it (the last price less the payout, within 15%). The same line twice, or one that stands in `events.json` already, counts once. A large payout that is not clear, for example on the day of a split, is not counted but named in the report (`doubtful`).
@@ -137,6 +137,43 @@ So a real advantage of middle size needs more finds before it is called Promisin
 
 "At least 5 points", "10 separate stretches" and "70% of the pairs" are compared exactly: the last digit of a long sum no longer decides.
 
+## Finds that cannot be compared (draft 8, approved 30 December 2026, before any result)
+
+Until draft 7 a screener needed enough similar stocks for 80% of its finds. That number was the developer's choice, not the owner's, and the finds alone showed that no screener reaches it, now or later, because many finds are of small industries:
+
+| Screener | Finds | With enough similar stocks |
+|---|---:|---:|
+| Trend Leaders | 59 | 39 (66%) |
+| MA Stack Breakout | 5,122 | 2,572 (50%) |
+| Growth Pullback | 576 | 288 (50%) |
+| Premarket Movers | 306 | 81 (26%) |
+| Volume Surges | 265 | 65 (25%) |
+
+Every answer would have been "Insufficient data" forever, whatever the prices say. Now the finds that can be compared are judged as before, and **every other find counts as no advantage**:
+
+`over all finds = difference of the compared finds × compared ÷ all finds`
+
+- This must still be at least 5 points, for the strong moves (number 3) and for the space above the entry (number 4). 14 points in half of the finds are 7 points: enough. 8 points in half of them are 4: not enough.
+- "All finds" are those whose hold is over. One without a result (no trade, no longer on an exchange) counts as no advantage too.
+- The 100 finds, 30 days, 30 stocks and 10 separate periods are counted on the compared finds only.
+- "No demonstrated advantage" still needs evidence from the compared finds. If only the counting over all finds takes them below 5 points, the label is "Insufficient data", with that reason.
+- U and its limits, the ranges, the correction for many questions and the result after costs (always over all finds) did not change. Stocks of other industries never fill the gap.
+- The page shows the sum under each difference, and under *Finds left out* how many count as 0.
+
+Tried on made-up reports (40 questions each) in which many stocks have no known industry:
+
+| Reports with a false Promising | 45% of the finds compared | 17% compared |
+|---|---:|---:|
+| No difference at all | 0 of 100 | – |
+| All five screeners only find wilder stocks, no direction | 1 of 100 | 0 of 100 |
+
+| A real advantage in strong moves, held 5 days: called Promising | All compared | 45% compared | 17% compared |
+|---|---:|---:|---:|
+| about 8.5 points | 18.5% | 4% | – |
+| about 24 points | 99.5% | 93% | 11% |
+
+So a screener whose finds can rarely be compared needs many more finds, or a much larger advantage, before it is called Promising.
+
 ## Intraday
 
 The engine's own intraday rules (15, 30, 60 and 120 minutes, and until the close), fed with the stored minutes by `dayResult` in `measure.mjs`. Nothing in the method changed.
@@ -147,7 +184,7 @@ The engine's own intraday rules (15, 30, 60 and 120 minutes, and until the close
 
 ## Too few similar stocks: a separate check (decided 25 December 2026, before any result)
 
-In the first five sessions only 45% of the finds had 3 similar stocks of their own two-digit industry; the gate needs 80%. The main comparison stays as it is: a find with fewer than 3 is unmatched there.
+In the first five sessions only 45% of the finds had 3 similar stocks of their own two-digit industry. The main comparison stays as it is: a find with fewer than 3 is unmatched there.
 
 - For exactly those finds, `matchOther` in `plan.mjs` also looks for similar stocks of other, known industries. Same limits on price, dollar volume, volatility and size, same list of the day before, same exclusion of the screener's other picks. The engine is not changed.
 - It is shown on its own page: per find how many stocks of its own and of other industries, the industry of each, the balance of the two groups, and whether they still differ in what the screener looks for.
@@ -210,18 +247,18 @@ Three separate checks cover the whole way, from the raw files to the screen.
 
 1. **`recheck.py`** works out every number again from the raw price files. It shares no code with the tool: other language, other formulas, for example for the ranges. It covers when a find could be bought, the similar stocks and their facts, U, the moves, highest and lowest points, what the screeners look for (volume, trend, month high, pullback, earnings from the SEC filings), all percentages and ranges, holding to the end, the correction for many questions, the labels with their reasons, and the check of U.
 2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page.
-3. **Planted mistakes** show that the checks can fail: 68 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 8 in the drawing. All 76 were found. The second calculator, or the tool itself, found 65 of the 68. The other three change nothing in the made-up markets; the project's own tests catch them.
+3. **Planted mistakes** show that the checks can fail: 77 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 11 in the drawing. All 88 were found. The second calculator, or the tool itself, found 74 of the 77. The other three change nothing in the made-up markets; the project's own tests catch them.
 
 | Compared | Things | Different |
 |---|---:|---:|
-| Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,510 | 0 |
-| Two invented raw markets full of new names, cash shells, split-offs, payouts and takeovers | 404,846 | 0 |
-| Two invented raw markets in which a third of the companies have no industry at Polygon | 376,031 | 0 |
-| 40 invented markets of every character: labels, reasons, headlines | 26,772 | 0 |
+| Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,690 | 0 |
+| Two invented raw markets full of new names, cash shells, split-offs, payouts and takeovers | 405,206 | 0 |
+| Three invented raw markets in which a third of the companies have no industry at Polygon | 570,853 | 0 |
+| 40 invented markets of every character, in many of them up to 80% of the finds without similar stocks: labels, reasons, headlines | 31,374 | 0 |
 | **Real prices**, the four screeners whose prices were complete (1,206 finds, 1,693 stocks), before names and payouts were added; results not looked at | 395,348 | 0 |
 | The screen, on the same real prices | 47,930 | 0 |
-| The screen, on the two new invented markets | 73,549 | 0 |
-| The screen, on the demo | 145,956 | 0 |
+| The screen, on five of these invented markets | 168,835 | 0 |
+| The screen, on the demo | 148,116 | 0 |
 
 For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why other market records are compared too (above).
 

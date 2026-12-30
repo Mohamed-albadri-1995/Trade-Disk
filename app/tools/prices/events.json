@@ -214,6 +214,7 @@
   {"t": "ARI", "day": "2026-10-30", "cash": 4.1, "shares": [], "source": "https://finviz.com/news/400834/apollo-commercial-real-estate-finance-inc-declares-initial-cash-liquidating-distribution"},
   {"t": "INDV", "day": "2026-11-03", "cash": 8.13, "shares": [], "source": "https://finviz.com/news/392996/indivior-pharmaceuticals-inc-declares-special-cash-dividend"},
   {"t": "SITC", "day": "2026-11-06", "cash": 3.0, "shares": [], "source": "https://finviz.com/news/403419/"},
+  {"t": "RBNE", "day": "2026-11-23", "cash": 0.1, "shares": [], "source": "https://finviz.com/news/427935/"},
   {"t": "RLYB", "day": "2026-11-23", "cash": 13.9, "shares": [], "source": "https://www.sec.gov/Archives/edgar/data/1739410/000119312526478423/d128039d8k.htm"},
   {"t": "BWLP", "day": "2026-12-04", "cash": 1.3, "shares": [], "source": "https://www.sec.gov/Archives/edgar/data/0001649313/000121390026123350/ea031313001ex99-4.htm"},
   {"t": "FULC", "day": "2026-12-15", "cash": 3.6082, "shares": [], "source": "https://www.sec.gov/Archives/edgar/data/0001680581/000119312526494639/d196750d8k.htm"},
