@@ -44,6 +44,7 @@ These fill in what the method leaves open. They may not change after results are
 
 - The rules need 10 separate periods. By 23 December there are 21 for a 1-day hold, 7 for 5 days, 4 for 10 and 2 for 20. **So the main 5-day question must read "not enough evidence yet", whatever the numbers look like.**
 - Trend Leaders has 59 finds; 100 are needed.
+- The check of U does not pass for any holding time as it stands, because it asks too early (see *Is U a fair ruler?*). **So no screener can be called Promising in the first report.** A correction is proposed and not applied.
 - Shorts are price-only: borrowing is not known.
 - All finds come from one two-month market. A promising number is a reason to keep watching, not proof.
 - A stock that changed its ticker keeps its past (see *Names, payouts and takeovers*). A company that came out of a cash shell starts at that day, and has no U at first.
@@ -218,6 +219,26 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 - A holding time that does not pass can never be called Promising. The check can only take that word away; it changes no number.
 - It is weaker than `calibration.mjs`, which stays swing-only and is still the only way to a frozen method. These stocks were collected because a screener picked them, or something like them, later. So passing means nothing was found against U; it does not certify U, nor 1.5 or 2 as the best limits.
 
+**What it says on the complete real prices (30 December 2026, before any screener result was seen).** Ordinary moves were strong in 16.6% to 19.7% of the cases, inside the limits, at both minutes and for all nine holding times. But U was missing for more than 10% of them everywhere, so by the approved rule **no holding time passes, and the first report cannot call any screener Promising.**
+
+**Why U is missing so often.** The check asks too early. It begins 60 sessions (intraday) or about 130 sessions (5 days) after the first stored day, but the minute files begin 7 or more sessions later and need as many days again before a U can exist. On the first day asked 100% of the stocks had no U, the largest ones too; from the 9th day asked on it was under 10%, and on the last days 2% to 4% (60 minutes) and 5% to 7% (5 days). For MA Stack Breakout's own finds U is missing in about 0.5% (intraday) to 3% (days). So this says something about the days the check picks, and nothing against U.
+
+**Proposed correction, NOT applied: the owner decides.** Ask a day only if the stock's own minute files reach back at least nine tenths of the preferred past (227 of 252 moves, 108 of 120 days; the method's own line for a short past). A stock that is young or rarely trades would still count as without U. No limit would change. The exact change is in [`check-of-u-proposal.patch`](check-of-u-proposal.patch), saved here before any result was opened so that no result could shape it. It was tried with counts only:
+
+| Held | As approved: without U (09:35 / noon) | Strong moves | Passes | With the proposal: without U | Strong moves | Would pass |
+|---|---:|---:|---|---:|---:|---|
+| 15 minutes | 11.5% / 11.9% | 19.7% / 17.4% | no, U often missing | 2.2% / 2.8% | 17.5% / 18.0% | yes |
+| 30 minutes | 11.5% / 11.9% | 18.9% / 19.5% | no, U often missing | 2.2% / 2.8% | 16.8% / 17.4% | yes |
+| 60 minutes | 11.5% / 12.2% | 17.1% / 18.3% | no, U often missing | 2.2% / 2.8% | 15.8% / 16.7% | yes |
+| 120 minutes | 11.5% / 12.7% | 17.0% / 17.8% | no, U often missing | 2.2% / 2.9% | 16.4% / 17.1% | yes |
+| until the close | 11.5% / 11.9% | 17.8% / 18.3% | no, U often missing | 2.2% / 2.8% | 15.5% / 16.2% | yes |
+| 1 day | 21.1% / 21.0% | 17.6% / 17.5% | no, U often missing | 4.5% / 5.3% | 13.3% / 14.8% | yes |
+| 5 days | 19.5% / 19.4% | 17.8% / 17.9% | no, U often missing | 3.9% / 4.9% | 13.7% / 13.0% | yes |
+| 10 days | 23.0% / 22.5% | 17.0% / 16.6% | no, U often missing | 3.8% / 4.1% | 15.3% / 14.4% | yes |
+| 20 days | 31.0% / 30.2% | 18.1% / 17.4% | no, U often missing | 4.7% / 3.7% | 12.2% / 11.7% | no, too few moves (301) |
+
+With the proposal applied, 342 tests passed, the second calculator agreed on two invented markets (387,570 numbers, 0 different), and three planted mistakes in it were all found. For 20 days there are too few earlier prices either way.
+
 **Short past.** The specification prefers 252 past moves for swing and 120 for intraday, and accepts 120 and 60. A U between the minimum and nine tenths of the preferred number is used, as before; the page now counts those finds and names them, and also those whose stock lately moved much more or much less than in its past. Refusing them would change the method and drop young companies.
 
 **Splits and intraday U.** Both prices of an intraday move are of the same day, so a split multiplies both and cancels out. `recheck.py` therefore needs no adjustment there. Tried on the invented market: 195 intraday U with a split inside their past, no change from adjusting.
@@ -229,6 +250,7 @@ The day files and the minute files of all 1,986 stocks stored so far were compar
 - On 583,268 stock-days the highest price is the same to 0.01% on 99.5%, the lowest on 99.3%. No minute goes more than 0.05% outside its day.
 - **A day file now and then holds a trade that no minute shows**, for example a lowest price of $100 on a day whose every minute was above $120. A day's highest and lowest price therefore count only as far as its minutes, or its official close, show them too.
 - **On a day a stock is not in the day file it traded over the counter only.** Its minutes that day are no exchange prices and are not used, neither for the entry nor for U.
+- **On the complete archive (30 December 2026):** 4,197 minute files with 340 million minutes, 1,144,620 stock-days in both. The first price is the same to 0.01% on 99.98%, the highest on 99.47%, the lowest on 99.28%.
 - The official close comes from the closing auction and can differ from the last minute. It is a real price: it ends the entry day, and it is the end of every swing hold. An intraday hold until the close ends at the last minute's price, for the find and for its past alike.
 
 ## Do other market records say the same? (27 December 2026, before any result)
@@ -237,13 +259,14 @@ The day files and the minute files of all 1,986 stocks stored so far were compar
 
 - Every close of the last 200 days, worked back out of its averages: the same to 0.1% for 3,463 shares, splits and new names included.
 - The highest and the lowest price of a year: the same to 0.1% for 3,437 shares.
-- 27 shares have a stretch of closes that differs. For 26 the cause is known:
+- 28 shares have a stretch of closes that differs. For 27 the cause is known:
 
 | Cause | Shares |
 |---|---|
 | Traded over the counter for a time. TradingView counts those days, here they are no exchange prices | BKYI, CDT, CRIS, GCTK, NXXT, PSQH, SCKT, SITC, STEM |
 | TradingView applied a split twice after a change of name (checked against the prices as traded) | SLTE, MTRI, XGPU |
 | It takes a split-off out of the past in its own way. With our way the difference is 0.5% to 2.8% | ANAB, HON, LILA, LILAK, MOD, MSGK, REZI |
+| It takes a split-off out of the past, but not a dividend of 5.4% three months earlier | HAFN |
 | Share dividends of 1% to 4%, which it does not take out of the past | FER, PHG |
 | Warrants given to the holders, worth 2.1% of the price: below our limit of 5%, so not counted here | SKYD |
 | It has no price for 5 November. Without that day all averages are the same | SUN, SUNC |
@@ -252,11 +275,11 @@ The day files and the minute files of all 1,986 stocks stored so far were compar
 
 New companies often have an older highest or lowest price at TradingView, from another market or from before the listing.
 
-**Minute prices against Yahoo** (the five-minute prices the live Radar saved on the evening of each day; so far 4,263 of 6,094 stock-days, the rest is not collected yet):
+**Minute prices against Yahoo** (the five-minute prices the live Radar saved on the evening of each day; 5,887 stock-days, compared again on the complete archive on 30 December):
 
-- 325,044 stretches of five minutes are in both. The last price of a stretch is the same to 0.1% in 98.3%, to 0.5% in 99.7% and to 2% in 99.98%.
-- Of 4,265 entries, 4,249 lie between Yahoo's lowest and highest price of those five minutes. The others are a little outside, two of them because Yahoo later took a share dividend out of its prices (FER).
-- 59 entries have no trade within five minutes here. They stay missing.
+- 446,533 stretches of five minutes are in both. The last price of a stretch is the same to 0.1% in 98.3%, to 0.5% in 99.7% and to 2% in 99.98%.
+- Of 5,848 entries, 5,825 (99.6%) lie between Yahoo's lowest and highest price of those five minutes. The others are a little outside, two of them because Yahoo later took a share dividend out of its prices (FER).
+- 80 entries have no trade within five minutes here. They stay missing.
 
 **Jumps without a reason.** In 1,102,698 nights of the 3,534 shares, 97 times a price opened more than 28% lower or 40% higher without at least four times the usual trading, which could be a split or a payout that nobody noted. 63 of them lie inside the closes that TradingView confirms. The other 34 were looked at one by one: the price went on falling, had just jumped, or fell by no clean ratio, so none looks like a split. The largest fall, MGN on 26 March 2026 (to a tenth of the price overnight), is a crash that also led to a lawsuit.
 
@@ -296,6 +319,8 @@ For the real prices only the number of differences was printed; no result of any
 "Strong" always means up or down; one direction is always named. `view.mjs` counts every percentage again from the stocks on the page and refuses to make it if they do not give the engine's number. What is said overall uses the engine's smallest advantage (5 points) and says "So far" until the label is Promising.
 
 ## Keeping the data
+
+**The complete archive was restored and compared on 30 December 2026.** The collection ended at 20:41 UTC with 21,838 files; with the company earnings and the finds it is 22,561 files and 3,718,757,669 bytes. Everything was downloaded from the bucket into an empty folder and compared with the original by a separate script, by name, size and SHA-256: 22,561 files in both, 0 different, none missing. All results are calculated from that restored copy.
 
 `app/tools/prices/bucket.mjs` copies the private folder to a private S3 bucket in its own Railway project, not connected to Trade-Disk.
 

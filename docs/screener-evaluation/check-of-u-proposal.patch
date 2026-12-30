@@ -1,0 +1,121 @@
+diff --git a/app/test/price-measure.test.mjs b/app/test/price-measure.test.mjs
+index 232d958..f74ab9d 100644
+--- a/app/test/price-measure.test.mjs
++++ b/app/test/price-measure.test.mjs
+@@ -10,7 +10,7 @@ import { grew } from '../tools/prices/earnings.mjs';
+ import { readFinds } from '../tools/prices/finds.mjs';
+ import { openMarket, polygonName, splitFactor, splitsOf } from '../tools/prices/market.mjs';
+ import { features, openStock, result } from '../tools/prices/measure.mjs';
+-import { rulerCheck, rulerOf } from '../tools/prices/ruler.mjs';
++import { firstAsked, rulerCheck, rulerOf } from '../tools/prices/ruler.mjs';
+ import { match, wantDetails, wantMinutes } from '../tools/prices/plan.mjs';
+ import { openStore, pack } from '../tools/prices/store.mjs';
+ 
+@@ -126,9 +126,15 @@ test('measure: after the close there is no price for a minute, on a half day or
+   const s = openStock(store, openMarket(store, S, {}), 'HD'); assert.equal(s.priceAt(full, 840), 840); assert.equal(s.priceAt(half, 840), null); assert.equal(s.priceAt(half, 778), 778); assert.equal(s.priceAt(half, 779), null); assert.equal(s.priceAt(full, 957), 957); assert.equal(s.priceAt(full, 958), null);
+ });
+ test('ruler: U is checked for every holding time, from the time before the first list and nothing after it', () => {
+-  const until = S[N - 60], s = openStock(store, market, 'F'), a = rulerOf(s, market, until), later = openStock(store, market, 'F'); assert.equal(a['swing|1|575'].moves, Math.ceil((N - 60 - 1 - 121) / 10)); assert.ok(a['swing|5|575'].up + a['swing|5|575'].down >= 0 && a['swing|20|575'].moves < a['swing|5|575'].moves && a['intraday|15|575'].noU > 0);
++  const end = N - 40, until = S[end], s = openStock(store, market, 'F', 273), a = rulerOf(s, market, until), later = openStock(store, market, 'F', 273); assert.equal(a['swing|1|575'].moves, Math.ceil((end - 1 - 228) / 10)); assert.ok(a['swing|5|575'].up + a['swing|5|575'].down >= 0 && a['swing|20|575'].moves < a['swing|5|575'].moves);
+   S.forEach((d, i) => { if (d < until) return; later.daily[i] = { day: d, close: 999, o: 999, h: 999, l: 999 }; later.days.get(d).forEach((b) => { b.o = b.c = b.h = b.l = 999; }); }); assert.deepEqual(rulerOf(later, market, until), a, 'later prices change nothing');
+ });
++test('ruler: only days are asked for which the files hold enough past; a stock that is really young still counts as without U', () => {
++  const end = N - 40, until = S[end], first = openStock(store, market, 'F', 273), late = openStock(store, market, 'F', N - 1), young = openStock(store, market, 'F', 273), none = (x) => Object.entries(x).reduce((a, [k, q]) => a + (k.startsWith('swing') ? q.noU : 0), 0);
++  assert.deepEqual([first.from, late.from], [0, N - 274], 'the files begin 273 sessions before the first use'); assert.deepEqual([firstAsked(0, 'intraday', 15), firstAsked(0, 'swing', 5), firstAsked(7, 'swing', 20)], [108, 232, 254]);
++  const a = rulerOf(first, market, until), b = rulerOf(late, market, until); assert.deepEqual([none(a), none(b)], [0, 0], 'a stock that always trades has a U on every day asked'); assert.equal(a['intraday|15|575'].moves, Math.ceil((end - 108) / 10)); assert.equal(b['intraday|15|575'].moves, Math.ceil((end - (N - 274) - 108) / 10));
++  S.slice(0, 200).forEach((d, i) => { young.daily[i] = { day: d, close: null }; young.days.set(d, []); }); const y = rulerOf(young, market, until); assert.ok(y['swing|1|575'].moves === a['swing|1|575'].moves && none(y) === Object.entries(y).reduce((n, [k, q]) => n + (k.startsWith('swing') ? q.moves : 0), 0), 'listed on day 200: too little past, and that is said');
++});
+ test('ruler: a holding time passes only with enough moves, few without U, and neither too many nor too few strong moves, at both minutes', () => {
+   const list = (n, x) => Array.from({ length: n }, () => ({ 'swing|5|575': { moves: 10, noU: 0, up: 1, down: 1, far: 1, short: 0 }, 'swing|5|720': { moves: 10, noU: 0, up: 1, down: 1, far: 1, short: 0, ...x } })), why = (n, x) => rulerCheck(list(n, x))['swing|5'].at[1].why; assert.equal(rulerCheck(list(100))['swing|5'].ok, true); assert.equal(why(99), 'too-few'); assert.equal(why(100, { moves: 4 }), 'too-few'); assert.equal(why(100, { noU: 2 }), 'no-u'); assert.equal(why(100, { up: 2 }), 'too-short'); assert.equal(why(200, { up: 0, down: 0.9 }), 'too-long'); assert.equal(rulerCheck(list(100, { up: 2 }))['swing|5'].ok, false); assert.equal(rulerCheck(list(100))['intraday|60'].ok, false, 'never shown is not passed');
+ });
+diff --git a/app/tools/prices/measure.mjs b/app/tools/prices/measure.mjs
+index ac79ff5..38ca7b1 100644
+--- a/app/tools/prices/measure.mjs
++++ b/app/tools/prices/measure.mjs
+@@ -47,7 +47,7 @@ export function openStock(store, market, t, first = market.sessions.length - 1,
+   });
+   // regular hours only, like every entry: at 14:00 a half day is over, and its after-hours price is no price for that minute
+   const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE && b.m < closeMinute(day))?.o ?? null;
+-  return { t, share: s, days, daily, priceAt, listed: daily.some((d) => d.close > 0), scale: s.scale };
++  return { t, share: s, days, daily, priceAt, listed: daily.some((d) => d.close > 0), from: lo, scale: s.scale };
+ }
+ 
+ // what one share of a company that was bought had become by session j: the cash, and the shares received instead at their
+diff --git a/app/tools/prices/page.html b/app/tools/prices/page.html
+index e75ab03..17aa9f6 100644
+--- a/app/tools/prices/page.html
++++ b/app/tools/prices/page.html
+@@ -56,7 +56,7 @@ table.tight{font-size:12px}table.tight th,table.tight td{padding:8px 1px}table.t
+   const home = () => `<h1>Screener evaluation</h1><p class="m">Finds from ${dayOf(V.from)} to ${dayOf(V.to)}. Preliminary, not proof.</p><p>Choose how long the stock is held.</p>${V.tracks.map((T) => `<h2 class="trk">${T.key === 'intraday' ? 'Intraday' : 'Swing'}</h2><p class="m">${T.key === 'intraday' ? 'Bought and sold on the same day.' : 'Held overnight, for one day or more.'}</p>${T.horizons.map((h) => { const c = V.cards[h], n = Math.max(0, ...c.map((x) => x.periods)); return `<button class="card hz" data-go='${JSON.stringify({ page: 'cards', h })}'><span><b>${holding(h)}</b>${h === T.main ? ' <span class="pill">main test</span>' : ''}<br><span class="m">${n >= V.gate.blocks ? `${n} separate time periods, enough` : `${n} of the ${V.gate.blocks} separate time periods needed`}</span></span><span class="go">›</span></button>`; }).join('')}`).join('')}
+     ${V.ruler ? `<button class="card hz" data-go='{"page":"ruler"}'><span><b>Is U a fair measure?</b><br><span class="m">${Object.values(V.ruler).filter((x) => x.ok).length} of ${Object.keys(V.ruler).length} holding times passed the check</span></span><span class="go">›</span></button>` : ''}<div class="card"><h3>What this report can’t tell you</h3><p class="m">All finds come from ${dayOf(V.from)} to ${dayOf(V.to)}. Another market may look different.</p><p class="m">Costs are estimates, not real quotes. Dividends are not included.</p><p class="m">Short selling is a simulation: nobody checked whether the shares could be borrowed, or at what cost.</p><p class="m">“Promising” means worth watching. It is not proof and not advice.</p></div>`;
+   // ---- the check of U itself
+-  const BAD = { 'too-few': 'Too few moves', 'no-u': 'U often missing', 'too-long': 'Too rare', 'too-short': 'Too common' }, clockOf = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, ruler = () => `${back({ page: 'home' }, 'Holding time')}<h1>Is U a fair measure?</h1><section class="card"><p>U should measure every holding time equally well. If it does, ordinary moves are strong about equally often, whether held for 15 minutes or 20 days.</p><p>Here ${100 * V.fair[0]}% to ${100 * V.fair[1]}% of ordinary moves must be strong, up or down. Only days before the first find were used, so no screener result was seen.</p><p class="m">If a holding time does not pass, no screener can be “Promising” there. The stocks are ones collected for this report, not the whole market, so passing is a good sign and not proof.</p></section>${V.tracks.map((T) => `<section class="card"><h3>${T.key === 'intraday' ? 'Intraday' : 'Swing'}</h3><table><tr><th></th><th>Held, and bought at</th><th>Strong up</th><th>Strong down</th><th>Together</th></tr>${T.horizons.map((h) => { const x = V.ruler[`${T.key}|${h}`]; return x.at.map((a) => `<tr><td></td><td><b>${holding(h)}</b><small>${clockOf(a.minute)} · ${num(a.moves)} moves</small></td><td>${a.up == null ? '–' : pc(a.up)}</td><td>${a.down == null ? '–' : pc(a.down)}</td><td>${a.strong == null ? '–' : `<b>${pc(a.strong)}</b>`}<small class="${a.why ? 'dn' : 'up'}">${a.why ? BAD[a.why] : 'Fair'}</small></td></tr>`).join(''); }).join('')}</table></section>`).join('')}`;
++  const BAD = { 'too-few': 'Too few moves', 'no-u': 'U often missing', 'too-long': 'Too rare', 'too-short': 'Too common' }, clockOf = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, ruler = () => `${back({ page: 'home' }, 'Holding time')}<h1>Is U a fair measure?</h1><section class="card"><p>U should measure every holding time equally well. If it does, ordinary moves are strong about equally often, whether held for 15 minutes or 20 days.</p><p>Here ${100 * V.fair[0]}% to ${100 * V.fair[1]}% of ordinary moves must be strong, up or down. Only days before the first find were used, so no screener result was seen. Days for which the files hold too few earlier prices are not asked.</p><p class="m">If a holding time does not pass, no screener can be “Promising” there. The stocks are ones collected for this report, not the whole market, so passing is a good sign and not proof.</p></section>${V.tracks.map((T) => `<section class="card"><h3>${T.key === 'intraday' ? 'Intraday' : 'Swing'}</h3><table><tr><th></th><th>Held, and bought at</th><th>Strong up</th><th>Strong down</th><th>Together</th></tr>${T.horizons.map((h) => { const x = V.ruler[`${T.key}|${h}`]; return x.at.map((a) => `<tr><td></td><td><b>${holding(h)}</b><small>${clockOf(a.minute)} · ${num(a.moves)} moves</small></td><td>${a.up == null ? '–' : pc(a.up)}</td><td>${a.down == null ? '–' : pc(a.down)}</td><td>${a.strong == null ? '–' : `<b>${pc(a.strong)}</b>`}<small class="${a.why ? 'dn' : 'up'}">${a.why ? BAD[a.why] : 'Fair'}</small></td></tr>`).join(''); }).join('')}</table></section>`).join('')}`;
+   // ---- layer 2: one card per screener
+   const side = (c, i, k) => { const s = c[k], S = SIDE[k]; if (!c.compared) return ''; const [a, b, d] = sums(s.rate, s.normal), to = (what) => esc(JSON.stringify({ page: what, h: at.h, i, k }));
+     return `<hr><h3>${S.sign} ${S.name} <span class="m">· ${k === 'up' ? 'chance for buying' : 'chance for short selling'}</span></h3><div class="two"><button class="tap" data-go='${to('finds')}'><span class="n">1. Screener strength</span><span class="big ${S.cls}">${pc(s.rate)}<i>›</i></span>${num(s.n)} / ${num(c.compared)} finds<br><span class="pill g">Higher is better</span></button><button class="tap" data-go='${to('similar')}'><span class="n">2. Similar stocks</span><span class="big">${pc(s.normal)}<i>›</i></span>${num(s.similar)} / ${num(c.similar)} stocks<br><span class="pill">Normal level</span></button></div>
+diff --git a/app/tools/prices/recheck.py b/app/tools/prices/recheck.py
+index fed3862..5859277 100644
+--- a/app/tools/prices/recheck.py
++++ b/app/tools/prices/recheck.py
+@@ -319,14 +319,12 @@ def work(job):
+         for track,l in HOURS.items():
+             for h in l: out[i,m,h]=look(t,B,i,m,h,track=='intraday',dv,memo,N)
+     tally={}
+-    if ordinary:      # the check of U: moves before the first list, never overlapping
++    if ordinary is not None:      # the check of U: moves before the first list, never overlapping, and only where the files hold nine tenths of the past that is wanted
+         for track,l in HOURS.items():
+             for h in l:
+                 for m in(575,720):
+-                    c=Counter(); k=0
+-                    for i in range(60 if track=='intraday' else 121,first,10):
+-                        use=track=='intraday' or (i>=120+h and k%math.ceil(h/10)==0); k+=1
+-                        if not use: continue
++                    c=Counter()
++                    for i in range(max(0,ordinary-273)+(108 if track=='intraday' else 227+h),first,20 if h==20 else 10):
+                         y=look(t,B,i,m,h,track=='intraday',None,memo,first)
+                         if y[0] not in('ok','baseline-insufficient','baseline-no-movement'): continue
+                         c['moves']+=1
+@@ -369,8 +367,9 @@ def main():
+     once={}      # the check of U asks each share once, in the order of the names
+     for i,u in sorted((i,u) for u in need for i,_ in need[u]): once.setdefault(called(u,i),u)
+     all_=list(dict.fromkeys(once[t] for t in sorted(once))); step=max(1,len(all_)/600); sample={all_[int(k*step)] for k in range(min(600,len(all_)))}; MOVE={}; tally=defaultdict(Counter); held=Counter()
++    def opened(u): names=[(called(u,i),i) for i,_ in need[u]]; return min(names)[1]      # its files begin 273 sessions before its first use under its first name
+     with multiprocessing.get_context('fork').Pool(int(CPU or 4)) as pool:
+-        for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),t in sample,seen_(when[t],lambda i:number(t,i))) for t in sorted(need,key=lambda t:-len(need[t]))],4):
++        for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),opened(t) if t in sample else None,seen_(when[t],lambda i:number(t,i))) for t in sorted(need,key=lambda t:-len(need[t]))],4):
+             for k,v in sig.items(): SIG[(t,*k)]=v
+             for k,v in out.items(): MOVE[(t,*k)]=v
+             for k,v in c.items(): tally[k]+=v; held[k]+=1
+diff --git a/app/tools/prices/ruler.mjs b/app/tools/prices/ruler.mjs
+index 535b83a..44608e6 100644
+--- a/app/tools/prices/ruler.mjs
++++ b/app/tools/prices/ruler.mjs
+@@ -12,6 +12,11 @@ const N = METHOD.validation, B = METHOD.bands, T = METHOD.tracks;
+ export const MINUTES = [METHOD.entry.openMinute, 720], WANTED = 600;     // 09:35 and noon; at most this many stocks, evenly through the alphabet
+ export const sample = (names) => { const l = [...names].sort(), step = Math.max(1, l.length / WANTED); return Array.from({ length: Math.min(l.length, WANTED) }, (_, i) => l[Math.floor(i * step)]); };
+ 
++// A day is asked only if the stock's stored minutes reach back far enough for a U that is not short (nine tenths of the preferred past, as in
++// movement.mjs): the situation of a find. Nearer to the first stored minute no stock can have a U, however much it trades. That says something
++// about the files and nothing about U
++export const firstAsked = (from, track, h) => from + Math.ceil(0.9 * T[track].lookback) + (track === 'swing' ? h : 0);
++
+ // one stock: { 'intraday|60|575': { moves, noU, up, down, far, short } }. Moves of one stock never overlap, and are at least N.every sessions apart
+ export function rulerOf(stock, market, until) {
+   const end = market.sessions.findIndex((d) => d >= until), before = { ...market, sessions: market.sessions.slice(0, end) }, out = {};     // nothing from the first list on exists here
+@@ -19,9 +24,12 @@ export function rulerOf(stock, market, until) {
+     if (!r?.due || !['ok', 'baseline-insufficient', 'baseline-no-movement'].includes(r.outcome.status)) return; const x = out[key] ||= { moves: 0, noU: 0, up: 0, down: 0, far: 0, short: 0 }, o = r.outcome; x.moves++;
+     if (o.status !== 'ok') { x.noU++; return; } if (o.closing.band === 'up') x.up++; if (o.closing.band === 'down') x.down++; if (o.closing.exceptional) x.far++; if (r.past.short) x.short++;
+   };
+-  for (const minute of MINUTES) for (const track of ['swing', 'intraday']) for (let i = T[track].minHistory + (track === 'swing' ? 1 : 0), k = 0; i < end; i += N.every, k++) {
+-    const entry = { session: market.sessions[i], minute, earliest: secondsAt(market.sessions[i], minute) }, r = track === 'swing' ? result(past, before, entry, { dollarVol: null }).horizons : dayResult(past, before, entry, { dollarVol: null });
+-    for (const h of T[track].horizons) if (track === 'intraday' || (i >= T.swing.minHistory + h && k % Math.ceil(h / N.every) === 0)) add(`${track}|${h}|${minute}`, r[h]);
++  for (const minute of MINUTES) for (const track of ['swing', 'intraday']) {
++    const days = new Map(); for (const h of T[track].horizons) for (let i = firstAsked(stock.from, track, h); i < end; i += N.every * (track === 'swing' ? Math.ceil(h / N.every) : 1)) days.set(i, [...(days.get(i) || []), h]);
++    for (const [i, asked] of days) {
++      const entry = { session: market.sessions[i], minute, earliest: secondsAt(market.sessions[i], minute) }, r = track === 'swing' ? result(past, before, entry, { dollarVol: null }).horizons : dayResult(past, before, entry, { dollarVol: null });
++      for (const h of asked) add(`${track}|${h}|${minute}`, r[h]);
++    }
+   }
+   return out;
+ }
