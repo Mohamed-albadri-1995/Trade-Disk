@@ -301,8 +301,35 @@ Three separate checks cover the whole way, from the raw files to the screen.
 | The screen, on the same real prices | 47,930 | 0 |
 | The screen, on six of these invented markets | 204,605 | 0 |
 | The screen, on the demo | 148,161 | 0 |
+| **The first report, on the complete real prices** | 3,070,664 | 0 |
+| The screen, on the first report (1,046 pages) | 282,389 | 0 |
 
-For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why other market records are compared too (above).
+For the four screeners only the number of differences was printed; no result of any screener was read. The first report was checked in the same way before it was given to the owner. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why other market records are compared too (above).
+
+## The first report (30 December 2026)
+
+Made from the restored archive with draft 9 and the approved check of U, exactly as they stood before any result was opened. The report and its results are private: they are with the owner and not in this public repository.
+
+## The screeners' facts are measured 15 minutes too late (found after the first report was opened)
+
+The Radar's free data feed is 15 minutes late (`delayed_streaming_900`; its header says so). `features` in `measure.mjs` measures what a screener looks for at the minute the Radar showed the find. That is 15 minutes after the prices the screener had judged. Slow facts hardly change in that time, a pattern of one-minute averages does:
+
+| Minutes before the Radar showed the find | 1-minute averages in rising order | Price at or above its 1-month high |
+|---:|---:|---:|
+| 0 | 58.0% | 80.7% |
+| 5 | 71.4% | 82.1% |
+| 10 | 95.3% | 84.7% |
+| 14 | 99.7% | 90.7% |
+| 15 | 98.5% | 92.7% |
+| 16 | 95.0% | 83.9% |
+| 20 | 80.7% | 63.2% |
+
+(4,449 finds of MA Stack Breakout between 09:50 and 15:59. The screener asks for both, so both should be near 100% at the right minute.)
+
+- **What it touches:** one condition for giving an answer, that finds and similar stocks differ in what the screener looks for. No price, entry, U, move, percentage, range or result after costs uses these facts. The entry is right as it is: nobody can buy before the Radar shows the find.
+- **Proposed correction, NOT applied: the owner decides.** Measure these facts, for the find and its similar stocks, at the minute the feed's prices belong to: the feed's own 900 seconds earlier, not the minute that happens to fit best. Limits and conditions stay as they are.
+- Tried on a separate copy: not one number of the report changes, only the labels of one screener.
+- Unlike the proposal for the check of U, this one was found after the result had been opened. That is why it is told here and not simply repaired.
 
 ## The page
 
