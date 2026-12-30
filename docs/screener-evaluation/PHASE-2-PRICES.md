@@ -246,7 +246,7 @@ New companies often have an older highest or lowest price at TradingView, from a
 Three separate checks cover the whole way, from the raw files to the screen.
 
 1. **`recheck.py`** works out every number again from the raw price files. It shares no code with the tool: other language, other formulas, for example for the ranges. It covers when a find could be bought, the similar stocks and their facts, U, the moves, highest and lowest points, what the screeners look for (volume, trend, month high, pullback, earnings from the SEC filings), all percentages and ranges, holding to the end, the correction for many questions, the labels with their reasons, and the check of U.
-2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page.
+2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page. It found one rounding slip on 30 December 2026: an exact half (7.25%) was shown as 7.2%. Now the page rounds as in school, 7.3%.
 3. **Planted mistakes** show that the checks can fail: 77 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 11 in the drawing. All 88 were found. The second calculator, or the tool itself, found 74 of the 77. The other three change nothing in the made-up markets; the project's own tests catch them.
 
 | Compared | Things | Different |

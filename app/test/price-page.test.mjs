@@ -36,6 +36,11 @@ test('page: finds without a result are named with their reason, never counted, a
   const c = viewOf(g, evaluate(g), { planned: [...x.rows, gone].map((r) => ({ screener: 'volume-surges', symbol: r.symbol, entry: r.entry })) }).cards[5].find((q) => q.key === 'volume-surges'), why = Object.groupBy(c.left, (l) => l.why);
   assert.equal(c.compared + c.left.length, all); assert.equal(c.compared, was); assert.equal(why['not-on-an-exchange'].length, 1); assert.ok(why['few-similar'].some((l) => l.s === x.rows[1].symbol)); assert.deepEqual(why.unfinished, [{ s: gone.symbol, d: gone.session, e: 575, why: 'unfinished' }]); assert.ok(c.left.every((l) => REASONS[l.why]));
 });
+test('page: an exact half is rounded up, as in school', () => {
+  const html = readFileSync(new URL('../tools/prices/page.html', import.meta.url), 'utf8'), line = html.match(/const fx = (.*);\n/)[1], fx = new Function(`return ${line}`)();
+  assert.equal(html.split('toFixed').length, 2, 'the page rounds in one place only');
+  assert.deepEqual([fx(7.249999999999999, 1), fx(7.25, 1), fx(-7.249999999999999, 1), fx(7.2499, 1), fx(0, 1), fx(1.005, 2)], ['7.3', '7.3', '-7.3', '7.2', '0.0', '1.01']);
+});
 test('page: a find that could not be compared counts as no advantage, one that is not over does not count at all', () => {
   const g = clone(swing), x = g.find((q) => q.screener === 'volume-surges' && q.horizon === 5); x.rows.forEach((r, i) => { if (i % 3 === 0) r.controls = r.controls.slice(0, 2); if (i % 20 === 1) r.outcome = { status: 'stopped-trading' }; }); const late = x.rows.pop(), all = x.rows.length;
   const e = evaluate(g), v = viewOf(g, e, { planned: [...x.rows, late].map((r) => ({ screener: 'volume-surges', symbol: r.symbol, entry: r.entry })) }), c = v.cards[5].find((q) => q.key === 'volume-surges'); assert.deepEqual([c.total, c.compared + c.left.length], [all, all + 1]); assert.ok(c.compared < 0.7 * all && c.compared > 30); assert.equal(v.least, 5);

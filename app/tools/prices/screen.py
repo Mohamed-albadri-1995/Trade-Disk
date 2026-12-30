@@ -6,7 +6,7 @@ import base64,gzip,json,re,sys
 from collections import Counter
 from decimal import Decimal,ROUND_HALF_UP
 V=json.loads(gzip.decompress(base64.b64decode(re.search(r'id="data">([^<]*)<',open(sys.argv[1]).read()).group(1)))); READ=json.load(open(sys.argv[2])); said,errors=READ['said'],READ['errors']
-D=lambda x,d:str(Decimal(x).quantize(Decimal(1).scaleb(-d),ROUND_HALF_UP)); pc=lambda x,d=1:D(100*x,d)+'%'
+D=lambda x,d:str((Decimal(x)+Decimal('1e-9').copy_sign(Decimal(x))).quantize(Decimal(1).scaleb(-d),ROUND_HALF_UP)); pc=lambda x,d=1:D(100*x,d)+'%'
 def sg(x,d=1): t=D(abs(x),d); return ('' if float(t)==0 else '−' if x<0 else '+')+t
 H=[(T['key'],h) for T in V['tracks'] for h in T['horizons']]; hold=lambda k,h:'Until the close' if h=='close' else f'{h} minutes' if k=='intraday' else '1 day' if h==1 else f'{h} days'
 MON='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(); day=lambda d:f"{int(d[8:])} {MON[int(d[5:7])-1]} {d[:4]}"; when=lambda k,r:f"{day(r['d'])[:-5]}, {r['e']//60:02d}:{r['e']%60:02d}" if k=='intraday' and r.get('e') else day(r['d'])
