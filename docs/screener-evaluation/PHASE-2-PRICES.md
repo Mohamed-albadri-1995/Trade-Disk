@@ -270,14 +270,14 @@ Three separate checks cover the whole way, from the raw files to the screen.
 
 | Compared | Things | Different |
 |---|---:|---:|
-| Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,690 | 0 |
-| Two invented raw markets full of new names, cash shells, split-offs, payouts and takeovers | 405,206 | 0 |
-| Three invented raw markets in which a third of the companies have no industry at Polygon | 570,853 | 0 |
+| Invented raw market with splits, vanished stocks, over-the-counter days, stray trades and half days | 155,735 | 0 |
+| Two invented raw markets full of new names, cash shells, split-offs, payouts and takeovers | 405,296 | 0 |
+| Four invented raw markets in which a third of the companies have no industry at Polygon | 764,051 | 0 |
 | 40 invented markets of every character, in many of them up to 80% of the finds without similar stocks: labels, reasons, headlines | 31,374 | 0 |
 | **Real prices**, the four screeners whose prices were complete (1,206 finds, 1,693 stocks), before names and payouts were added; results not looked at | 395,348 | 0 |
 | The screen, on the same real prices | 47,930 | 0 |
-| The screen, on five of these invented markets | 168,835 | 0 |
-| The screen, on the demo | 148,116 | 0 |
+| The screen, on six of these invented markets | 204,605 | 0 |
+| The screen, on the demo | 148,161 | 0 |
 
 For the real prices only the number of differences was printed; no result of any screener was read. The final report is checked again in the same way. What such checks cannot show: a rule that both calculators follow and that is wrong in itself, or a wrong price from the source. That is why other market records are compared too (above).
 
