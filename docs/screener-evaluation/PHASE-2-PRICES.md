@@ -8,7 +8,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 - Prices are licensed for individual use. They are kept in a private folder outside every git checkout (the code refuses anything else) and are never committed.
 - The Polygon key is read from a file only its owner can open, sent in a header, and removed from every message.
 - Free plan only: at most five requests a minute. If the plan refuses something, the work stops and says so.
-- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 8. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026 (see *Number 4* below), and what counts for a find that cannot be compared (draft 8) on 30 December 2026 (see *Finds that cannot be compared*). All of it before any result. It stays a draft, so nothing can be called Good.
+- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 9. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026 (see *Number 4* below), and what counts for a find that cannot be compared (draft 8) on 30 December 2026 (see *Finds that cannot be compared*). All of it before any result. It stays a draft, so nothing can be called Good.
 
 ## What is collected
 
@@ -48,14 +48,14 @@ These fill in what the method leaves open. They may not change after results are
 - All finds come from one two-month market. A promising number is a reason to keep watching, not proof.
 - A stock that changed its ticker keeps its past (see *Names, payouts and takeovers*). A company that came out of a cash shell starts at that day, and has no U at first.
 - The screeners' own facts (volume, averages, month high) are recalculated from Polygon prices and can differ a little from TradingView's.
-- Some finds are over-the-counter stocks, which are not in the exchange list. They have no controls and count as missing; they are not quietly removed.
+- Some finds are over-the-counter stocks, which are not in the exchange list. They have no controls and rarely a price at the time of the find. Since draft 9 they are not judged; every card says how many were left out.
 
 ## Protections added after review, still before any result
 
 - **Disappeared companies** stay in every dated list they were on, as finds and as possible controls. If one stops trading during a hold, that hold is counted as `stopped-trading`, for finds and controls apart. It has no result, so the report must say that these holds could hide large losses or takeovers.
 - **Splits** take effect on their own date. The entry is the price seen on the entry day; a later split converts only the later bars. Premarket volume is in the shares of that day. Matching uses the price as traded on the list day.
 - **Exact and late prices** are counted apart for finds and controls. The finds and controls that traded in the very entry minute are also shown on their own, as a description and not as another question.
-- **Missing** is told per screener and by reason (`not-on-an-exchange`, `no-price-within-5-minutes`, `not-traded-that-day`, `no-price-after-entry`, `stopped-trading`). It never becomes a trade, a loss or a zero. A result speaks only for the finds that have prices, not for the over-the-counter ones.
+- **Missing** is told per screener and by reason (`not-on-an-exchange`, `no-price-within-5-minutes`, `not-traded-that-day`, `no-price-after-entry`, `stopped-trading`). It never becomes a trade or a loss, and the percentages leave it out; for the label it counts as no advantage since draft 8. A result speaks only for the finds that have prices, not for the over-the-counter ones.
 
 ## The labels of the report, fixed before any result
 
@@ -174,6 +174,25 @@ Tried on made-up reports (40 questions each) in which many stocks have no known 
 
 So a screener whose finds can rarely be compared needs many more finds, or a much larger advantage, before it is called Promising.
 
+## Only stocks on a US exchange (draft 9, approved 30 December 2026, before any result)
+
+A stock without a single exchange price in the whole period trades over the counter only. Such a stock is not in the list of the day before, so it has no similar stocks, and it hardly trades. Of Growth Pullback's 119 such finds, 103 have no trade within five minutes of the find: WUXIF trades in about 1 of the 390 minutes of a normal day. No other source can fill that. For 41 of the 119 the live tool had saved Yahoo's five-minute prices: they have a price at that time in 11 cases, and the source used here has one in all 11 too.
+
+Counted as missing, these finds alone kept Growth Pullback above the limit of 10% without a result:
+
+| Screener | Finds | Not on a US exchange | Judged |
+|---|---:|---:|---:|
+| MA Stack Breakout | 5,122 | 141 | 4,981 |
+| Growth Pullback | 576 | 119 | 457 |
+| Premarket Movers | 306 | 0 | 306 |
+| Volume Surges | 265 | 5 | 260 |
+| Trend Leaders | 59 | 1 | 58 |
+
+- These finds are no trade, no loss, no zero and nothing missing. The card says how many were left out, and the list of left out finds names each one.
+- **An answer speaks only for stocks on a US exchange.**
+- A stock that left an exchange during the period is not one of them: it stays in, with its missing prices and unresolved ends.
+- The limit of 10% itself did not change. Growth Pullback has a result for 90.7% to 91.5% of the judged finds when held for a part of the day, and for 89.1% to 90.8% when held for days.
+
 ## Intraday
 
 The engine's own intraday rules (15, 30, 60 and 120 minutes, and until the close), fed with the stored minutes by `dayResult` in `measure.mjs`. Nothing in the method changed.
@@ -247,7 +266,7 @@ Three separate checks cover the whole way, from the raw files to the screen.
 
 1. **`recheck.py`** works out every number again from the raw price files. It shares no code with the tool: other language, other formulas, for example for the ranges. It covers when a find could be bought, the similar stocks and their facts, U, the moves, highest and lowest points, what the screeners look for (volume, trend, month high, pullback, earnings from the SEC filings), all percentages and ranges, holding to the end, the correction for many questions, the labels with their reasons, and the check of U.
 2. **`screen.mjs` and `screen.py`** open the page as a phone would, tap every percentage, open the lists to the end, and compare every number, word, colour and triangle with the data inside the page. It found one rounding slip on 30 December 2026: an exact half (7.25%) was shown as 7.2%. Now the page rounds as in school, 7.3%.
-3. **Planted mistakes** show that the checks can fail: 77 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 11 in the drawing. All 88 were found. The second calculator, or the tool itself, found 74 of the 77. The other three change nothing in the made-up markets; the project's own tests catch them.
+3. **Planted mistakes** show that the checks can fail: 81 in the calculation (prices from before the entry, forgotten splits or costs, a hold one day too long, the wrong similar stocks, a payout counted twice or as a loss, a new name taken for another stock, luck counted for one question only, …) and 13 in the drawing. All 94 were found. The second calculator, or the tool itself, found 78 of the 81. The other three change nothing in the made-up markets; the project's own tests catch them.
 
 | Compared | Things | Different |
 |---|---:|---:|

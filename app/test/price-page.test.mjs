@@ -32,14 +32,19 @@ test('page: every percentage can be counted again from the stocks shown behind i
   assert.ok(seen > 1000);
 });
 test('page: finds without a result are named with their reason, never counted, and add up to all', () => {
-  const g = clone(swing), x = g.find((q) => q.screener === 'volume-surges' && q.horizon === 5), all = x.rows.length; x.rows[0].outcome = { status: 'not-on-an-exchange' }; x.rows[0].holds = {}; x.rows[1].controls.length = 2; const gone = x.rows.pop(), was = x.rows.filter((r) => r.outcome.status === 'ok' && r.controls.length >= 3).length;
+  const g = clone(swing), x = g.find((q) => q.screener === 'volume-surges' && q.horizon === 5), all = x.rows.length; x.rows[0].outcome = { status: 'not-traded-that-day' }; x.rows[0].holds = {}; x.rows[1].controls.length = 2; const gone = x.rows.pop(), was = x.rows.filter((r) => r.outcome.status === 'ok' && r.controls.length >= 3).length;
   const c = viewOf(g, evaluate(g), { planned: [...x.rows, gone].map((r) => ({ screener: 'volume-surges', symbol: r.symbol, entry: r.entry })) }).cards[5].find((q) => q.key === 'volume-surges'), why = Object.groupBy(c.left, (l) => l.why);
-  assert.equal(c.compared + c.left.length, all); assert.equal(c.compared, was); assert.equal(why['not-on-an-exchange'].length, 1); assert.ok(why['few-similar'].some((l) => l.s === x.rows[1].symbol)); assert.deepEqual(why.unfinished, [{ s: gone.symbol, d: gone.session, e: 575, why: 'unfinished' }]); assert.ok(c.left.every((l) => REASONS[l.why]));
+  assert.equal(c.compared + c.left.length, all); assert.equal(c.compared, was); assert.equal(why['not-traded-that-day'].length, 1); assert.ok(why['few-similar'].some((l) => l.s === x.rows[1].symbol)); assert.deepEqual(why.unfinished, [{ s: gone.symbol, d: gone.session, e: 575, why: 'unfinished' }]); assert.ok(c.left.every((l) => REASONS[l.why]));
 });
 test('page: an exact half is rounded up, as in school', () => {
   const html = readFileSync(new URL('../tools/prices/page.html', import.meta.url), 'utf8'), line = html.match(/const fx = (.*);\n/)[1], fx = new Function(`return ${line}`)();
   assert.equal(html.split('toFixed').length, 2, 'the page rounds in one place only');
   assert.deepEqual([fx(7.249999999999999, 1), fx(7.25, 1), fx(-7.249999999999999, 1), fx(7.2499, 1), fx(0, 1), fx(1.005, 2)], ['7.3', '7.3', '-7.3', '7.2', '0.0', '1.01']);
+});
+test('page: a stock that is not on a US exchange is named and never judged', () => {
+  const g = clone(swing), x = g.find((q) => q.screener === 'volume-surges' && q.horizon === 5), k = (r) => `${r.symbol}|${r.session}`, all = x.rows.length, gone = x.rows.splice(0, 3), rest = clone(g); x.outside = gone.map(k); const plan = { planned: [...gone, ...x.rows].map((r) => ({ screener: 'volume-surges', symbol: r.symbol, entry: r.entry })) }, of = (l) => viewOf(l, evaluate(l), plan).cards[5].find((q) => q.key === 'volume-surges'), c = of(g), without = of(rest);
+  assert.deepEqual([c.outside, c.total, c.compared + c.left.length], [3, all - 3, all]); assert.deepEqual(c.left.filter((l) => l.why === 'not-on-an-exchange').map((l) => `${l.s}|${l.d}`).sort(), gone.map(k).sort()); assert.ok(REASONS['not-on-an-exchange']); assert.deepEqual([c.up, c.down, c.space], [without.up, without.down, without.space], 'they change no number');
+  x.outside.push(k(x.rows[0])); assert.throws(() => of(g), /cannot be judged/); x.outside.pop(); x.rows[0].outcome = { status: 'not-on-an-exchange' }; assert.throws(() => of(g), /cannot be judged/);
 });
 test('page: a find that could not be compared counts as no advantage, one that is not over does not count at all', () => {
   const g = clone(swing), x = g.find((q) => q.screener === 'volume-surges' && q.horizon === 5); x.rows.forEach((r, i) => { if (i % 3 === 0) r.controls = r.controls.slice(0, 2); if (i % 20 === 1) r.outcome = { status: 'stopped-trading' }; }); const late = x.rows.pop(), all = x.rows.length;

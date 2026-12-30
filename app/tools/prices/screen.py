@@ -52,7 +52,7 @@ for P in said:
     if P['at']=='cards':
         eq('title of the cards',P['h1'],f'{track}: {hold(k,h).lower()}'); eq('number of cards',len(P['sections']),len(C))
         for c,s in zip(C,P['sections']):
-            eq('card: name and label',(s['h2'][0],s['pill']),(c['name'],c['label'])); eq('card: headline',s['h2'][1],c['headline']); eq('card: text',c['text'] in s['p'],True)
+            eq('card: name and label',(s['h2'][0],s['pill']),(c['name'],c['label'])); eq('card: headline',s['h2'][1],c['headline']); eq('card: text',c['text'] in s['p'],True); eq('card: not on an exchange',[x for x in s['p'] if 'US exchange' in x],[f"Only stocks on a US exchange are judged. Left out: {c['outside']:,} other find{'s' if c['outside']>1 else ''}."] if c['outside'] else [])
             if not c['compared']: eq('card without finds',(s['diffs'],s['res'],s['tris']),([],[],[])); continue
             S=c['space']; taps=[]
             for q,w in(('up',1),('down',-1)): taps+=[f"1. Screener strength|{pc(sum(r['b']==w for r in c['rows'])/len(c['rows']))}|›|{sum(r['b']==w for r in c['rows']):,} / {len(c['rows']):,} finds|Higher is better",f"2. Similar stocks|{pc(mean([mean([x['b']==w for x in r['c']]) for r in c['rows']]))}|›|{sum(x['b']==w for r in c['rows'] for x in r['c']):,} / {sum(len(r['c']) for r in c['rows']):,} stocks|Normal level"]
@@ -81,8 +81,8 @@ for P in said:
                 t.append([name,f'{len(l):,}'])
             table('strength: every find',T[0]['tables'][0],t+[['All finds',f'{len(R):,}']]); eq('strength: totals',T[1]['tables'][0][1]['cells'],['','Total',*[f'{x:,}' for x in(u,d,len(R)-u-d,len(R))]]); x=u if w>0 else d; eq('strength: calculation',T[1]['calcs'],[f'{x:,} ÷ {len(R):,} = {pc(x/len(R))}'])
             eq('left out: how many',T[2]['h3'][0],f"Finds left out: {len(c['left']):,}")
-            zero=c['total']-c['compared']; wait=len(c['left'])-zero; many=lambda n,one,more:f'{n:,} {one if n==1 else more}'
-            eq('left out: how they count',T[2]['p'][0],'Every find was counted.' if not c['left'] else f"{c['compared']:,} counted + {len(c['left']):,} left out = {c['compared']+len(c['left']):,} finds. The percentages leave them out."+(f" For the label, {many(zero,'counts','count')} as 0, no advantage." if zero else '')+('' if not wait else f" {many(wait,'came too late that day and does not count','came too late that day and do not count')}." if k=='intraday' else f" {many(wait,'is not over yet and does not count','are not over yet and do not count')}."))
+            zero=c['total']-c['compared']; off=c['outside']; wait=len(c['left'])-zero-off; many=lambda n,one,more:f'{n:,} {one if n==1 else more}'
+            eq('left out: how they count',T[2]['p'][0],'Every find was counted.' if not c['left'] else f"{c['compared']:,} counted + {len(c['left']):,} left out = {c['compared']+len(c['left']):,} finds. The percentages leave them out."+(f" For the label, {many(zero,'counts','count')} as 0, no advantage." if zero else '')+('' if not wait else f" {many(wait,'came too late that day and does not count','came too late that day and do not count')}." if k=='intraday' else f" {many(wait,'is not over yet and does not count','are not over yet and do not count')}.")+(f" {many(off,'is not on a US exchange and does not count','are not on a US exchange and do not count')}." if off else ''))
             if c['left']: table('left out: every find',T[2]['tables'][0],[['#','Stock','Why']]+[[f'{j+1:,}',f"{r['s']}|{when(k,r)}",V['reasons'].get(r['why'],r['why'])+(f"|Same industry: {r['same']} · other industries: {r['others']}" if r['why']=='few-similar' else '')] for j,r in enumerate(c['left'])])
             for r in T[0]['tables'][0][1:]:      # colours: only the side that was tapped
                 if len(r['cells'])==6: eq('strength: coloured rows',r['cls'],('hit '+('up' if w>0 else 'dn')) if r['cells'][5]==word[w] else '')

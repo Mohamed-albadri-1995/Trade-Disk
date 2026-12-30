@@ -240,10 +240,10 @@ def past(k,B,i,m,h,intra,memo):
 def look(k,B,i,m,h,intra,dv,memo,until):
     """(status, move, U, past moves, highest, lowest, bought, sold short); the last two: ('ok', result) or ('open', as a total loss)"""
     d=days[i]
+    if not listed[k]: return ('not-on-an-exchange',)
     if intra and h!='close' and m+h>CL[i]: return ('day-too-short',)
     if not intra and i+h>=until: return ('unfinished',)
     T,(O,H_,L_,C,_),ends,top,low,_=B
-    if not listed[k]: return ('not-on-an-exchange',)
     if np.isnan(PX[3,i,k]): return ('not-traded-that-day',)
     a=int(np.searchsorted(T,MID[i]+m)); z=int(ends[i])
     if a>=z: return ('no-price-after-entry',)
@@ -384,12 +384,12 @@ def main():
         R={(r['s'],r['d']):r for r in card['rows']}; L={(r['s'],r['d']):r for r in card.get('left',[])}; P=[]; every=[]; pairs=[]
         for s,t,i,m in finds:
             if s!=q or not chosen.get((s,t,i)) and 'left' not in card: continue
-            a=MOVE[t,i,m,h]; key=(called(t,i),days[i]); due=a[0] not in('unfinished','day-too-short'); good=[(u,x) for u,x in ((u,MOVE[u,i,m,h]) for u in chosen[s,t,i]) if x[0]=='ok'] if due else []
+            a=MOVE[t,i,m,h]; key=(called(t,i),days[i]); due=a[0] not in('unfinished','day-too-short','not-on-an-exchange'); good=[(u,x) for u,x in ((u,MOVE[u,i,m,h]) for u in chosen[s,t,i]) if x[0]=='ok'] if due else []
             if due: every.append((t,i,a))
             if a[0]!='ok' or len(good)<3:
                 if 'left' in card:
                     eq('left out: reason|'+tag,L.get(key,{}).get('why'),a[0] if a[0]!='ok' else 'few-similar')
-                    if a[0]=='ok' and key in L: eq('left out: similar stocks of its own and of other industries|'+tag,(L[key]['same'],L[key]['others']),(fit[s,t,i][0][0],len(others[s,t,i])))
+                    if a[0]=='ok' and key in L: eq('left out: similar stocks of its own and of other industries|'+tag,(L[key].get('same'),L[key].get('others')),(fit[s,t,i][0][0],len(others[s,t,i])))
                 continue
             r=R.get(key)
             if not r: bad.append(('row missing|'+tag+key[0],0,0)); continue
@@ -435,7 +435,7 @@ def main():
         for h in T['horizons']:
             span=1 if intra else h+1; U=(page['ruler'] or {}).get(f"{T['key']}|{h}"); fair=not page['ruler'] or bool(U and U['ok'])
             for c in page['cards'][str(h)]:
-                tag=f"{c['key']} {h} "; P,every,pairs=rows(c,own,h,intra,tag,c['key']); eq('counted + left out|'+tag,c['compared']+len(c['left']),sum(f[0]==c['key'] for f in finds)); q=numbers(P,span,tag); done=[(t,i,a) for t,i,a in every if a[0]=='ok']; gaps,like=alike(pairs); r=told[c['key'],h]
+                tag=f"{c['key']} {h} "; P,every,pairs=rows(c,own,h,intra,tag,c['key']); eq('not on an exchange|'+tag,c['outside'],sum(f[0]==c['key'] and MOVE[f[1],f[2],f[3],h][0]=='not-on-an-exchange' for f in finds)); eq('counted + left out|'+tag,c['compared']+len(c['left']),sum(f[0]==c['key'] for f in finds)); q=numbers(P,span,tag); done=[(t,i,a) for t,i,a in every if a[0]=='ok']; gaps,like=alike(pairs); r=told[c['key'],h]
                 eq('similar stocks alike?|'+tag,r['match']['balance'],like)
                 met={p[:2] for p in P}; whole=lambda d:sum(d+[0]*(len(every)-len(d)))/len(every) if d else None       # a find that could not be compared: no advantage, a zero
                 eq('compared, of all finds|'+tag,(c['compared'],c['total']),(len(met),len(every))); base=dict(all=len(every),done=len(done),met=len(met),days=len({i for _,i in met}),stocks=len({t for t,_ in met}),periods=len({i//span for _,i in met}),alike=like,same=signs(P,c['key'],tag,{f['key']:f for f in r['match']['features']})); eq('separate time periods|'+tag,c['periods'],base['periods'])
