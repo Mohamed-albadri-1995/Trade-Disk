@@ -13,7 +13,8 @@ const reply = (status, body) => ({ ok: status < 300, status, json: async () => b
 function fake(answer) { let t = NOW; const seen = []; return { seen, now: () => t, api: client({ key: KEY, now: () => t, sleep: async (ms) => { t += ms; }, fetch: async (url, o) => { seen.push({ at: t, url: String(url), o }); return answer(String(url), seen.length); } }) }; }
 
 test('prices: the folder is private and never inside a git checkout', () => {
-  const d = folder(), s = openStore(join(d, 'p')); assert.equal(statSync(s.root).mode & 0o777, 0o700); s.write('a/b', { x: 1 }); assert.deepEqual(s.read('a/b'), { x: 1 }); assert.equal(statSync(join(s.root, 'a/b.json.gz')).mode & 0o777, 0o600);
+  const d = folder(), s = openStore(join(d, 'p')); assert.equal(statSync(s.root).mode & 0o777, 0o700); s.write('days/b', { x: 1 }); assert.deepEqual(s.read('days/b'), { x: 1 }); assert.equal(statSync(join(s.root, 'days/b.json.gz')).mode & 0o777, 0o600);
+  assert.throws(() => s.write('other/b', 1), /knows no such kind of file/); assert.deepEqual(s.list('other'), []);
   assert.throws(() => openStore(new URL('../anything', import.meta.url).pathname), /outside every git folder/); mkdirSync(join(d, 'r/.git'), { recursive: true }); assert.throws(() => openStore(join(d, 'r/x/y')), /git/); assert.throws(() => s.write('../../out', 1), /leave/); assert.throws(() => openStore(''), /private folder/);
   assert.notEqual(safe('JPMpL'), safe('JPMPL')); assert.equal(safe('BRK.B'), 'BRK_2eB'); rmSync(d, { recursive: true });
 });

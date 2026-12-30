@@ -3,6 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { NAME } from './keeper.mjs';
 
 export function openStore(folder) {
   if (!folder) throw new Error('say where the private folder is');
@@ -14,8 +15,8 @@ export function openStore(folder) {
     root,
     has: (name) => existsSync(file(name)),
     read: (name) => JSON.parse(gunzipSync(readFileSync(file(name)))),
-    // written beside it first, so a stopped run never leaves half a file
-    write(name, value) { const p = file(name); mkdirSync(dirname(p), { recursive: true, mode: 0o700 }); writeFileSync(`${p}.part`, gzipSync(JSON.stringify(value)), { mode: 0o600 }); renameSync(`${p}.part`, p); },
+    // written beside it first, so a stopped run never leaves half a file. Only kinds that the private bucket takes too
+    write(name, value) { const p = file(name); if (!NAME.test(`${name}.json.gz`)) throw new Error(`${name}: the private bucket knows no such kind of file (keeper.mjs)`); mkdirSync(dirname(p), { recursive: true, mode: 0o700 }); writeFileSync(`${p}.part`, gzipSync(JSON.stringify(value)), { mode: 0o600 }); renameSync(`${p}.part`, p); },
     list: (dir) => { const p = at(dir); return existsSync(p) ? readdirSync(p).filter((f) => f.endsWith('.json.gz')).map((f) => f.slice(0, -8)).sort() : []; },
   };
 }
