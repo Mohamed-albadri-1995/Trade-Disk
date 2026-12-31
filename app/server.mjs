@@ -6,6 +6,7 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep } from 'node:path';
 import * as journal from './api/journal.mjs';
 import * as radar from './api/radar.mjs';
@@ -27,6 +28,11 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
   '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 
 const json = (res, body, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+// the same, compressed for a browser that takes it: 1-minute candles shrink to about a quarter
+const packed = (res, body) => {
+  const text = JSON.stringify(body), small = /\bgzip\b/.test(res.req.headers['accept-encoding'] || '');
+  res.writeHead(200, { 'content-type': 'application/json', ...(small ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}) }); res.end(small ? gzipSync(text, { level: 5 }) : text);
+};
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -113,7 +119,7 @@ async function api(req, res, url) {
         if (sub === 'register-screens') return json(res, await registers.screens(sb));
         if (sub === 'register-days') return json(res, await registers.days(sb, url.searchParams.get('screen')));
         if (sub === 'register-day') return json(res, await registers.day(sb, url.searchParams.get('screen'), url.searchParams.get('day')));
-        if (sub === 'register-charts') return json(res, await registers.charts(sb, Object.fromEntries(url.searchParams)));
+        if (sub === 'register-charts') return packed(res, await registers.charts(sb, Object.fromEntries(url.searchParams), { uid }));
         if (sub === 'intraday-bars') return json(res, await registers.intradayBars(sb, uid, url.searchParams.get('ticker'), url.searchParams.get('day'), url.searchParams.get('interval')));
         if (sub === 'collection') return json(res, await radar.collectStatus(sb));
         if (sub === 'export') return json(res, await radar.exportData(sb, url.searchParams.get('day')));
