@@ -47,7 +47,7 @@ export function Tradovate({ ctx }) {
       <div className="panelhead"><div><div className="paneltitle">Tradovate</div><div className="paneldesc">Your real trades, with the broker’s own dollars</div></div></div>
       <div className="panelbody">
         {!x && !done && <ol className="tdv-steps">
-          <li>On a computer, sign in at <b>trader.tradovate.com</b>. The phone app does not have this file.</li>
+          <li>On a computer, sign in at <b>trader.tradovate.com</b>. The phone app does not have this file; without a computer, try that address in the phone’s browser with “Desktop site” switched on.</li>
           <li>Open the list with your account and click the <b>gear</b> next to it. This opens Account Reports.</li>
           <li>In <b>Performance</b> choose the dates, click Go, then <b>Download CSV</b>. Do the same in <b>Cash History</b>: it holds the fees.</li>
           <li>Choose both files here. You see everything first; nothing is saved before you tap Save.</li>
