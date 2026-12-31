@@ -34,7 +34,7 @@ export default function App() {
   const [shortCards, setShortCards] = useState([]);       // the shortlist as freshly quoted cards
   const appliedRef = useRef(false);                        // are the sidebar filters applied to the list?
   const liveRef = useRef({});                              // what the once-a-minute refresh needs, always current
-  liveRef.current = { key: filters.preset, filters, mode: feed?.mode };
+  liveRef.current = { key: filters.preset, filters, mode: feed?.mode, stocks };
 
   // Load the available screeners + the saved shortlist. In Personal mode we run the
   // first screener live (TradingView) so the view opens on real market results; in
@@ -67,8 +67,10 @@ export default function App() {
       if (mode === 'personal' && key) {
         api.register(key).then((res) => {
           if (!res?.stocks?.length || liveRef.current.key !== key) return;
-          setStocks(res.stocks);
-          setVisible(appliedRef.current ? filterStocks(res.stocks, liveRef.current.filters) : res.stocks);
+          // matches that are only shown (outside the screener's times) are not on the saved list: they stay on screen
+          const list = [...res.stocks, ...liveRef.current.stocks.filter((s) => s.saved === false && !res.stocks.some((x) => x.t === s.t))];
+          setStocks(list);
+          setVisible(appliedRef.current ? filterStocks(list, liveRef.current.filters) : list);
         }).catch(() => {});
       }
     }, 60 * 1000);

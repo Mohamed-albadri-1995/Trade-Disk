@@ -90,9 +90,15 @@ test('a screener the user built: its finds can be tested at once, daily and in m
   assert.equal(r.trades.length, 2); assert.equal(r.trades[0].foundDay, d); assert.equal(r.report.run.eligibility.policy, 'event'); assert.equal(r.report.run.screener.days, 1);
   await assert.rejects(lab.runBacktestApi(db, 'u', { strategy: strat(), universe: { kind: 'screener', screen: 'nothing' } }, {}), /not recorded any stocks/);
 });
-test('finds: today’s screener joins the old desk’s record of the same idea; the newer row wins', async () => {
-  const db = fakeDb({ radar_history: [{ screen: 'trend', ticker: 'A', day: '2026-10-01', first_seen_min: 3 }, { screen: 'trend', ticker: 'B', day: '2026-12-01', first_seen_min: 3 }], radar_register: [{ screener: 'trend-leaders', ticker: 'B', day: '2026-12-01', first_seen: '2026-12-01T15:00:00Z', rules: 'r1' }] });
-  assert.deepEqual((await findsOf(db, 'trend-leaders')).map((x) => [x.ticker, x.min, x.src]), [['A', 3, 'old desk'], ['B', 30, 'radar']]); assert.equal((await findsOf(db, 'old:trend')).length, 2);
+test('finds: only what a screener found at its own times; the old desk’s record stands apart', async () => {
+  const at = (ticker, seen, last = seen) => ({ screener: 'trend-leaders', ticker, day: '2026-12-01', first_seen: `2026-12-01T${seen}Z`, last_live: `2026-12-01T${last}Z`, rules: 'r1' });
+  const db = fakeDb({ radar_history: [{ screen: 'trend', ticker: 'A', day: '2026-10-01', first_seen_min: 3 }, { screen: 'trend', ticker: 'B', day: '2026-12-01', first_seen_min: 3 }],
+    // 08:15 in New York is 13:15 UTC. Found at a look, seen before it and still there, gone again before it, seen after it, and a look that ended late
+    radar_register: [at('LOOK', '13:15:08', '13:20:09'), at('EARLY', '11:43:25', '13:20:09'), at('GONE', '11:43:25', '12:00:00'), at('AFTER', '18:23:09'), at('LATE', '13:21:40')],
+    radar_screener: [{ id: 'trend-leaders', kind: 'builtin', windows: [{ start: '08:15', end: '08:20', every: 5 }], timezone: 'America/New_York' }] });
+  assert.deepEqual((await findsOf(db, 'trend-leaders')).map((x) => [x.ticker, x.min, x.src, x.rules]), [['EARLY', -75, 'radar', 'r1'], ['LATE', -69, 'radar', 'r1'], ['LOOK', -75, 'radar', 'r1']]);
+  assert.deepEqual((await findsOf(db, 'old:trend')).map((x) => [x.ticker, x.min, x.src]), [['A', 3, 'old desk'], ['B', 3, 'old desk']]);
+  db.tables.radar_screener = []; assert.equal((await findsOf(db, 'trend-leaders')).length, 5, 'no times known, as for a deleted screener: nothing can be told apart');
 });
 test('5-minute prices join into 15-minute candles', () => {
   const b = [1, 2, 3, 4].map((k, i) => ({ t: 1796135400 + i * 300, o: k, h: k + 1, l: k - 1, c: k + 0.5, v: 10 }));

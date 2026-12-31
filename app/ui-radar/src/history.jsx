@@ -122,7 +122,8 @@ export function History({ evaluation }) {
     io.observe(end.current); return () => io.disconnect();
   }, [rows, shown, order, open]);
 
-  const list = useMemo(() => sorted(rows || [], order, follow), [rows, order, follow]);
+  // what only matched when Radar was opened at another time is no find of the screener: it stands apart, below the finds
+  const list = useMemo(() => { const l = sorted(rows || [], order, follow); return [...l.filter((r) => !r.other), ...l.filter((r) => r.other)]; }, [rows, order, follow]);
   const i = days.findIndex((d) => d.day === day), s = (screens || []).find((x) => x.screen === screen), k = list.findIndex((r) => r.ticker === open), one = list[k];
   // the candles: as chosen, or as usual; of a day long ago the shortest ones there are at once
   const least = follow > 1 ? got?.every || 0 : 0, picked = sizes[follow], fits = (n) => n === 'D' || n >= least, usual = Math.max(USUAL[follow], got?.every || 0), size = CANDLES[follow].includes(picked) && fits(picked) ? picked : usual;
@@ -168,7 +169,10 @@ export function History({ evaluation }) {
         {err && <div className="empty"><b>Could not load this</b>{err}</div>}
         {!screens ? !err && <div className="empty"><b>Loading…</b></div> : !screens.length ? <div className="empty"><b>Nothing recorded yet</b>Stocks appear here after the first scan.</div>
           : !rows ? !err && <div className="empty"><b>Loading…</b></div> : !rows.length ? !err && <div className="empty"><b>No stocks on this day</b></div> : null}
-        <div className="hi-list" ref={box}>{list.slice(0, shown).map((r) => <Card key={r.ticker} r={r} day={day} follow={follow} size={size} got={got} w={w} ask={ask} onOpen={go} />)}</div>
+        <div className="hi-list" ref={box}>{list.slice(0, shown).map((r, j) => <React.Fragment key={r.ticker}>
+          {r.other && !list[j - 1]?.other && <div className="hi-apart"><h2>Not its finds</h2><p>These matched when Radar was opened at another time. They do not count for {s?.name}.</p></div>}
+          <Card r={r} day={day} follow={follow} size={size} got={got} w={w} ask={ask} onOpen={go} />
+        </React.Fragment>)}</div>
         {rows?.length > shown && <div ref={end} className="hi-none">Loading more…</div>}
         {rows?.length > 0 && <>
           {i < days.length - 1 && <button className="ghost hi-next" onClick={() => { setDay(days[i + 1].day); window.scrollTo(0, 0); }}>Earlier: {longDay(days[i + 1].day)} ›</button>}
@@ -186,7 +190,7 @@ function One({ r, day, follow, size, daily, got, ask, screen, children }) {
   return (
     <div className="hi-big">
       <span className="hi-top"><h1>{r.ticker}</h1><i>{r.name}</i><Result v={v} follow={follow} left={got?.left || 0} /></span>
-      <span className="hi-facts">{screen} found it on <b>{longDay(day)}{v.found == null ? '' : ` at ${clock(v.found)}`}</b> New York time.{v.e > 0 && <> First price after that: <b>{money(v.e)}</b> at {clock(v.m)}.</>}</span><Reach v={v} />
+      <span className="hi-facts">{r.other ? `It matched ${screen} when Radar was opened on` : `${screen} found it on`} <b>{longDay(day)}{v.found == null ? '' : ` at ${clock(v.found)}`}</b> New York time.{r.other && ' That is not one of its times, so it does not count as its find.'}{v.e > 0 && <> First price after that: <b>{money(v.e)}</b> at {clock(v.m)}.</>}</span><Reach v={v} />
       {children}
       <BigChart r={r} day={day} follow={follow} until={got?.days.at(-1) || day} v={v} size={daily ? 'D' : size} by={chart?.by} empty={noChart(chart, got?.left > follow)} />
     </div>

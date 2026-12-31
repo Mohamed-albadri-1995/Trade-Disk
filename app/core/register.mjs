@@ -28,11 +28,11 @@ const etTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { timeZ
 export const rulesOf = ({ filters, anyOf = null, sort }) => createHash('sha256').update(JSON.stringify([filters, anyOf, sort, 60])).digest('hex').slice(0, 10);
 
 // Run one screener (built-in or custom) and merge its results into today's register.
-// `spec` = { key, filters, sort, limit }. Returns the full merged list for the UI. `rest`: look for
-// nothing new, only bring today's finds up to date (outside a screener's own times, api/radar.mjs).
+// `spec` = { key, filters, sort, limit }. Returns the full merged list for the UI. `keep`: false
+// outside the screener's own times (api/radar.mjs): a new match is shown with saved: false, and is no find.
 export async function runScreener(sb, uid, spec) {
-  const { key, filters, anyOf = null, sort, limit = 50, rest = false } = spec;
-  const { rows } = rest ? { rows: [] } : await tv.scan({ filters, anyOf, columns: COLUMNS, sort, range: [0, Math.min(100, limit)] });
+  const { key, filters, anyOf = null, sort, limit = 50, keep = true } = spec;
+  const { rows } = await tv.scan({ filters, anyOf, columns: COLUMNS, sort, range: [0, Math.min(100, limit)] });
   const liveCards = rows.map((r, i) => ({ card: toCard(r, i), sym: r._sym }));
   const liveTickers = new Set(liveCards.map((l) => l.card.t));
 
@@ -41,21 +41,22 @@ export async function runScreener(sb, uid, spec) {
   const existing = chk(await sb.from('radar_register').select('ticker, sym, card, first_seen, last_live, rules').eq('owner_id', uid).eq('day', day).eq('screener', key));
   const prevBy = Object.fromEntries(existing.map((e) => [e.ticker, e]));
 
-  const toWrite = [], rules = rulesOf(spec);
+  const toWrite = [], shown = [], rules = rulesOf(spec);
   // 1) the stocks this scan returned — live now, data fresh from the scan
   for (const { card, sym } of liveCards) {
     const prev = prevBy[card.t];
+    if (!prev && !keep) { shown.push({ ticker: card.t, card, live: true }); continue; }
     toWrite.push({ owner_id: uid, day, screener: key, ticker: card.t, sym: sym || prev?.sym || null,
       card, live: true, first_seen: prev?.first_seen || now, last_live: now, updated_at: now, rules: prev ? prev.rules ?? null : rules });
   }
   // 2) the stocks carried over from earlier today — not live now, but KEPT and their
   //    data re-quoted so the list stays current (data of all stocks updated each scan)
   const carried = existing.filter((e) => !liveTickers.has(e.ticker));
-  const refreshed = {}; let quoted = [];
+  const refreshed = {};
   if (carried.length) {
     try {
       const q = await tv.quote(carried.map((c) => c.sym).filter(Boolean), COLUMNS);
-      quoted = q.rows; for (const r of quoted) refreshed[r.ticker] = toCard(r);
+      for (const r of q.rows) refreshed[r.ticker] = toCard(r);
     } catch { /* re-quote failed → keep last-known data rather than drop the stock */ }
   }
   for (const e of carried) {
@@ -64,7 +65,7 @@ export async function runScreener(sb, uid, spec) {
   }
 
   // stamp each card with the news flag when it is already known (looked up in the background)
-  for (const r of toWrite) { const has = cachedNews(r.ticker); if (has != null) r.card = { ...r.card, news: has }; }
+  for (const r of [...toWrite, ...shown]) { const has = cachedNews(r.ticker); if (has != null) r.card = { ...r.card, news: has }; }
 
   // Outside today's session the scanner still shows the last one: show it, don't record it
   // as today's find (it would put yesterday's stocks on today's register and scorecard).
@@ -73,14 +74,14 @@ export async function runScreener(sb, uid, spec) {
 
   // Build the response list: live names first, then carried-over, each by activity
   // score; stamp first-seen / last-live for the card and the analysis hero.
-  const stocks = toWrite.map((r) => ({
+  const stocks = [...toWrite.map((r) => ({
     ...r.card, live: r.live,
     firstSeen: r.first_seen, lastLive: r.last_live,
     firstSeenEt: etTime(r.first_seen), lastLiveEt: etTime(r.last_live),
-  }));
+  })), ...shown.map((r) => ({ ...r.card, live: true, saved: false }))];
   stocks.sort((a, b) => (b.live === a.live ? (b.s || 0) - (a.s || 0) : (b.live ? 1 : -1)));
   stocks.forEach((c, i) => { c.color = COLORS[i % COLORS.length]; });
-  return { stocks, liveCount: liveCards.length, count: stocks.length, day, recorded, delayMin: delayOf([...rows, ...quoted]) };
+  return { stocks, liveCount: liveCards.length, count: stocks.length, day, recorded, delayMin: delayOf(rows) };
 }
 
 // Read today's register for a screener without running a scan (page revisit).

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { allRows } from '../lib/pages.mjs';
 import { admin } from '../lib/supabase.mjs';
 import { serverPolygonKey } from '../core/polygonKey.mjs';
+import { ownTime } from '../core/finds.mjs';
 import { rulesOf } from '../core/register.mjs';
 import { isSigned, seal } from '../core/sealed.mjs';
 import { customSpec } from './radar.mjs';
@@ -23,10 +24,11 @@ export async function part(path, { uid, login }, { env = process.env, fetch = gl
   if (r?.status === 404) return none; if (!r?.ok) return { code: 502, body: '{"error":"The evaluation service did not answer. Try again in a moment."}' }; return { code: 200, body: Buffer.from(await r.arrayBuffer()), zipped: true };
 }
 
-// For the nightly program only: what the owner's screeners found since a day, the screeners the owner built, and the price key, locked for the program
+// For the nightly program only: what the owner's screeners found since a day, each at its own times (core/finds.mjs), the screeners the owner built,
+// and the price key, locked for the program
 export async function handover(url, headers, { env = process.env, db = admin, now = Date.now() } = {}) {
   const since = url.searchParams.get('since') || ''; if (!env.EVALUATION_WORKER || !env.EVALUATION_OWNER || !db || !isSigned(env.EVALUATION_WORKER, 'GET', url.pathname + url.search, headers, now)) return null; if (!/^\d{4}-\d\d-\d\d$/.test(since)) throw new Error('since which day?');
-  const mine = (t, what) => db.from(t).select(what).eq('owner_id', env.EVALUATION_OWNER), finds = await allRows(() => mine('radar_register', 'day,screener,ticker,first_seen,rules').gte('day', since).order('day').order('screener').order('ticker')), { data, error } = await mine('radar_screener', 'id,name,conditions').eq('kind', 'custom'); if (error) throw new Error(error.message);
-  const screeners = data.map((s) => { return { id: s.id, name: s.name, rules: rulesOf(customSpec(s)) }; }), key = await serverPolygonKey({ adminClient: db, env });
-  return { since, finds: finds.map((f) => [f.day, f.screener, f.ticker, f.first_seen, f.rules ?? null]), screeners, key: key ? seal(env.EVALUATION_WORKER, key) : null };
+  const mine = (t, what) => db.from(t).select(what).eq('owner_id', env.EVALUATION_OWNER), finds = await allRows(() => mine('radar_register', 'day,screener,ticker,first_seen,last_live,rules').gte('day', since).order('day').order('screener').order('ticker')), { data, error } = await mine('radar_screener', 'id,kind,name,conditions,windows,timezone'); if (error) throw new Error(error.message);
+  const times = new Map(data.map((s) => [s.id, s])), screeners = data.filter((s) => s.kind === 'custom').map((s) => ({ id: s.id, name: s.name, rules: rulesOf(customSpec(s)) })), own = finds.map((f) => [f, ownTime(times.get(f.screener), f.first_seen, f.last_live || f.first_seen)]).filter(([, at]) => at != null), key = await serverPolygonKey({ adminClient: db, env });
+  return { since, finds: own.map(([f, at]) => [f.day, f.screener, f.ticker, new Date(at).toISOString(), f.rules ?? null]), screeners, key: key ? seal(env.EVALUATION_WORKER, key) : null };
 }

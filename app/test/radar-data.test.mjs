@@ -109,19 +109,25 @@ const regDb = () => {
     ['now', 'volume-surges', '2026-12-01', 1], ['now', 'volume-surges', '2026-11-21', 1], ['now', 'scr-1', '2026-12-01', 4]] });
   return db;
 };
-test('registers: one name per screener — the old desk’s record sits under today’s name', async () => {
+test('registers: one name per screener — the old desk looked at other times, so its record stands apart', async () => {
   const s = await registers.screens(regDb());
-  assert.deepEqual(s.map((x) => [x.group, x.screen, x.name, x.members, x.days]), [['now', 'volume-surges', 'Volume Surges', 4, 2], ['now', 'scr-1', 'Mine', 4, 1], ['old', 'old:gap-volume', 'Gap Up + Volume', 1, 1]]);
+  assert.deepEqual(s.map((x) => [x.group, x.screen, x.name, x.members, x.days]), [['now', 'volume-surges', 'Volume Surges', 1, 1], ['now', 'scr-1', 'Mine', 4, 1], ['old', 'old:big-move', 'Volume Surges (old desk)', 3, 1], ['old', 'old:gap-volume', 'Gap Up + Volume', 1, 1]]);
   assert.ok(s.every((x) => x.note.length > 10), 'every screener says what it finds');
-  assert.deepEqual(await registers.days(regDb(), 'volume-surges'), [{ day: '2026-12-01', n: 1 }, { day: '2026-10-16', n: 3 }], 'newest first; a Saturday is not a trading day');
+  assert.deepEqual(await registers.days(regDb(), 'volume-surges'), [{ day: '2026-12-01', n: 1 }], 'a Saturday is not a trading day');
   await assert.rejects(registers.days(regDb(), ''), /pick a screener/);
 });
 test('registers: a day lists stocks in first-seen order, from either record', async () => {
   const f = (r) => r.map((x) => [x.ticker, x.firstSeen, x.name]);
-  assert.deepEqual(f(await registers.day(regDb(), 'volume-surges', '2026-10-16')), [['PRE', '08:00', null], ['BBB', '09:36', 'B Co'], ['NUL', null, null]]);
+  assert.deepEqual(f(await registers.day(regDb(), 'old:big-move', '2026-10-16')), [['PRE', '08:00', null], ['BBB', '09:36', 'B Co'], ['NUL', null, null]]);
   assert.deepEqual(f(await registers.day(regDb(), ' volume-surges ', '2026-12-01')), [['NEW', '09:46', 'New Co']]);
   assert.deepEqual(f(await registers.day(regDb(), 'old:gap-volume', '2026-08-04')), [['GAP', '09:30', null]]);
   await assert.rejects(registers.day(regDb(), '', '2026-01-05'), /required/);
+});
+test('registers: what matched when Radar was opened at another time is marked, not mixed', async () => {
+  const db = regDb(), r = (ticker, seen, last = seen) => ({ screener: 'volume-surges', day: '2026-12-01', ticker, first_seen: `2026-12-01T${seen}Z`, last_live: `2026-12-01T${last}Z`, card: { n: ticker } });
+  db.tables.radar_screener.push({ id: 'volume-surges', kind: 'builtin', windows: [{ start: '09:00', end: '16:00', every: 5 }], timezone: 'America/New_York' });
+  db.tables.radar_register = [r('OWN', '14:46:20'), r('EARLY', '11:10:57', '15:00:07'), r('OTHER', '22:10:00')];
+  assert.deepEqual((await registers.day(db, 'volume-surges', '2026-12-01')).map((x) => [x.ticker, x.firstSeen, x.at, !!x.other]), [['EARLY', '09:00', Date.parse('2026-12-01T14:00:00Z') / 1000, false], ['OWN', '09:46', Date.parse('2026-12-01T14:46:20Z') / 1000, false], ['OTHER', '17:10', Date.parse('2026-12-01T22:10:00Z') / 1000, true]]);
 });
 
 const polyDb = (t) => { process.env.POLYGON_API_KEY = 'k'.repeat(20); t.after(() => { delete process.env.POLYGON_API_KEY; }); return fakeDb(); };

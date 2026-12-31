@@ -39,6 +39,11 @@ export function minuteIn(timezone, now = new Date()) {
   try { p = parts(zoneOf(timezone), now); } catch { p = parts('America/New_York', now); }
   return p.hh * 60 + p.mm;
 }
+// Is this moment inside a schedule's times? `late`: minutes allowed after the end. Without times there is nothing to be outside of.
+export function inTimes(r, date, late = 0) {
+  const at = minuteIn(r?.timezone, date), list = r?.windows || [];
+  return !list.length || list.some((w) => at >= minutesOf(w.start) && at <= minutesOf(w.end) + late);
+}
 // The market days from `day` on: `day` itself and the n after it. Empty when `day` was no market day.
 export function sessionsFrom(day, n) {
   const out = [];

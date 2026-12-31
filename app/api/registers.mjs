@@ -1,7 +1,7 @@
 // Trade-Disk — the History tab's API. Open a screener's register for a specific day (the
 // stocks it surfaced that day) and see each of them from the moment it was found: until the
-// end of that day, or 1, 5, 10 or 20 market days later. Joins the live register
-// (radar_register) with the old desk's record (radar_history) under one name. The candles are
+// end of that day, or 1, 5, 10 or 20 market days later. The old desk's record (radar_history)
+// has names of its own, because it looked at other times (core/finds.mjs). The candles are
 // the 5-minute prices Radar saves and Yahoo's; 1-minute ones of older days come from Polygon
 // (cache-first, the same polygon_bars cache the backtest uses). Everything rides the signed-in
 // user's RLS-scoped client.
@@ -11,7 +11,8 @@ import { bars as fetchBars, hasKey } from '../providers/polygon.mjs';
 import { etDay } from '../core/register.mjs';
 import { getPolygonKey } from '../core/polygonKey.mjs';
 import { listScreeners } from '../core/screeners.mjs';
-import { SAME_AS, HIDDEN, oldScreen } from '../core/screenNames.mjs';
+import { HIDDEN, oldScreen } from '../core/screenNames.mjs';
+import { ownTime, timesOf } from '../core/finds.mjs';
 import { closeMinute, parts, sessionsFrom } from '../core/calendar.mjs';
 import { minuteOf } from '../core/outcomes.mjs';
 import { storage } from '../core/storage.mjs';
@@ -22,8 +23,7 @@ const clock = (m) => { if (m == null) return null; const t = 570 + m; return `${
 
 const polyKey = (sb) => getPolygonKey(sb);   // the shared key, from server-only storage
 
-// Everything recorded, per screener and day: today's screeners first, joined with the old
-// desk's record of the same screener, then the old desk's stopped screeners.
+// Everything recorded, per screener and day: today's screeners first, then the old desk's.
 async function index(sb) {
   const [raw, rows] = await Promise.all([sb.rpc('radar_register_index', {}).then(chk), sb.from('radar_screener').select('id,name,description,kind').eq('kind', 'custom').then(chk)]);
   const out = new Map();
@@ -31,7 +31,7 @@ async function index(sb) {
   for (const [key, name, note] of current) out.set(key, { screen: key, name, note, group: 'now', days: new Map() });
   for (const [src, k, day, n] of raw || []) {
     if (HIDDEN.has(k) || weekend(day)) continue;
-    const key = src === 'old' ? (SAME_AS[k] || `old:${k}`) : k;
+    const key = src === 'old' ? `old:${k}` : k;
     if (!out.has(key)) out.set(key, src === 'old' ? { screen: key, ...oldScreen(k), group: 'old', days: new Map() } : { screen: key, name: 'Deleted screener', note: 'One of your own screeners, since deleted.', group: 'old', days: new Map() });
     const d = out.get(key).days; d.set(day, (d.get(day) || 0) + n);
   }
@@ -58,19 +58,20 @@ export async function days(sb, screen) {
 // The stocks a screener found on one day, in first-seen order (New York time), each with the
 // second it was found (at) and what the nightly job worked out for it (core/outcomes.mjs): e
 // and m, the first price after it was found and its minute, and r, per number of market days
-// later: [result, highest, lowest] in %.
+// later: [result, highest, lowest] in %. other: it only matched when Radar was opened at
+// another time, so it is no find of this screener.
 export async function day(sb, screen, dayStr) {
   screen = String(screen || '').trim(); dayStr = String(dayStr || '').trim();
   if (!screen || !dayStr) throw new Error('screen and day are required');
-  const oldKeys = screen.startsWith('old:') ? [screen.slice(4)] : Object.keys(SAME_AS).filter((k) => SAME_AS[k] === screen);
   const found = new Map();
-  for (const k of oldKeys) {
-    for (const r of chk(await sb.from('radar_history').select('ticker,first_seen_min,facts').eq('screen', k).eq('day', dayStr))) found.set(r.ticker, { ticker: r.ticker, firstSeenMin: r.first_seen_min, name: r.facts?.name || r.facts?.n || null });
+  if (screen.startsWith('old:')) {
+    for (const r of chk(await sb.from('radar_history').select('ticker,first_seen_min,facts').eq('screen', screen.slice(4)).eq('day', dayStr))) found.set(r.ticker, { ticker: r.ticker, firstSeenMin: r.first_seen_min, name: r.facts?.name || r.facts?.n || null });
   }
   if (!screen.startsWith('old:')) {
-    for (const r of await allRows(() => sb.from('radar_register').select('ticker,first_seen,card').eq('screener', screen).eq('day', dayStr).order('ticker'))) {
-      const et = parts('America/New_York', new Date(r.first_seen));
-      found.set(r.ticker, { ticker: r.ticker, firstSeenMin: et.hh * 60 + et.mm - 570, at: Math.floor(Date.parse(r.first_seen) / 1000), name: r.card?.n || null });
+    const times = await timesOf(sb, screen);
+    for (const r of await allRows(() => sb.from('radar_register').select('ticker,first_seen,last_live,card').eq('screener', screen).eq('day', dayStr).order('ticker'))) {
+      const own = ownTime(times, r.first_seen, r.last_live || r.first_seen), t = own ?? Date.parse(r.first_seen), et = parts('America/New_York', new Date(t));
+      found.set(r.ticker, { ticker: r.ticker, firstSeenMin: et.hh * 60 + et.mm - 570, at: Math.floor(t / 1000), name: r.card?.n || null, ...(own == null ? { other: true } : {}) });
     }
     for (const { ticker, o } of await allRows(() => sb.from('radar_signal_outcome').select('ticker,o').eq('screener', screen).eq('day', dayStr).order('ticker'))) {
       const f = found.get(ticker), three = (x) => [x.r, x.up, x.dn];
