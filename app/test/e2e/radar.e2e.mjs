@@ -111,7 +111,7 @@ await step('settings · builder', async () => {
 
 await step('settings · an edit is a new screener', async () => {
   await go('settings'); await page.waitForTimeout(800);
-  const own = page.locator('#savedScreenerList'), names = async () => (await own.locator('strong').allInnerTexts()).join(' | '), built = page.locator('#builtinScheduleList .saved-screener', { hasText: 'Volume Surges' }).first();
+  const own = page.locator('#savedScreenerList'), names = async () => (await own.locator('strong').allInnerTexts()).sort().join(' | '), built = page.locator('#builtinScheduleList .saved-screener', { hasText: 'Volume Surges' }).first();
   await own.locator('button', { hasText: 'Edit' }).first().click(); await page.waitForTimeout(400); out('edit · note', await text('.settings-editor .settings-note')); await shot('5-edit');
   await page.locator('.settings-editor .condition-value').first().fill('30'); await page.locator('button', { hasText: 'Save screener' }).click(); await page.waitForTimeout(600); out('edit · message', await text('#toast')); out('edit · own screeners', await names());
   await own.locator('button', { hasText: 'Edit' }).first().click(); await page.waitForTimeout(400); await page.locator('button', { hasText: 'Save screener' }).click(); await page.waitForTimeout(600); out('saved without a change · message', await text('#toast'));
