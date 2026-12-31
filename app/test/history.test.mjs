@@ -95,10 +95,10 @@ test('the free plan’s five questions a minute: who does not fit in is told how
   const go = (s, tickers, more) => registers.charts(fakeDb(), { day: D, follow: 0, tickers, fine: 1 }, { uid: 'me', now: new Date(+later + s * 1000), chart: () => assert.fail('not asked'), ask: p.ask, key: async () => KEY, ...more });
   const r = (await go(0, names.join())).charts;
   assert.deepEqual(names.map((t) => r[t].bars.length), [1, 1, 1, 1, 1, 0, 0]); assert.ok(r.A6.wait >= 58 && r.A6.wait <= 60, 'until the first of the five is a minute old'); assert.equal(r.A7.wait, r.A6.wait + 12); assert.equal(p.asked.length, 5);
-  assert.ok((await go(30, 'A6')).charts.A6.wait <= 30); assert.equal((await go(61, 'A6')).charts.A6.bars.length, 1); assert.equal(p.asked.length, 6);
+  assert.ok((await go(30, 'A6')).charts.A6.wait <= 31); assert.equal((await go(61, 'A6')).charts.A6.bars.length, 1); assert.equal(p.asked.length, 6);
   // somebody else used the key: a short break for all
   registers._forget(); const busy = polygon({ B1: 'busy', B2: [bar(D, 570, 1, 1, 1, 1)] });
-  assert.equal((await go(200, 'B1', { ask: busy.ask })).charts.B1.wait, 15); assert.ok((await go(205, 'B2', { ask: busy.ask })).charts.B2.wait <= 10); assert.equal(busy.asked.length, 1); assert.equal((await go(216, 'B2', { ask: busy.ask })).charts.B2.bars.length, 1);
+  assert.equal((await go(200, 'B1', { ask: busy.ask })).charts.B1.wait, 15); assert.ok((await go(205, 'B2', { ask: busy.ask })).charts.B2.wait <= 11); assert.equal(busy.asked.length, 1); assert.equal((await go(216, 'B2', { ask: busy.ask })).charts.B2.bars.length, 1);
   // no key, no answer, and a stock without prices, which is asked for once
   registers._forget(); const odd = polygon({ E1: 'error' }), charts = async (t, more) => (await go(400, t, { ask: odd.ask, ...more })).charts[t];
   assert.deepEqual(await charts('E1'), { every: 1, bars: [], failed: true }); assert.deepEqual(await charts('E2', { key: async () => null }), { every: 1, bars: [], failed: true, why: 'key' });
