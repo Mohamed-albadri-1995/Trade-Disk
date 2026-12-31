@@ -1,6 +1,7 @@
 // Trade-Disk — one name per screener, everywhere. The old desk recorded its finds under
-// its own names; where it ran the same idea as one of today's screeners, its record is
-// shown under today's name. The rest are stopped screeners, each with a plain description.
+// its own names; where it ran the same idea as one of today's screeners, its record takes
+// today's name with “(old desk)”: it looked at other times, so its finds stay apart. The rest
+// are stopped screeners, each with a plain description.
 
 import { listScreeners } from './screeners.mjs';
 

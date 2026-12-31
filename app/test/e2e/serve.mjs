@@ -28,6 +28,9 @@ db.tables.radar_screener = [{ owner_id: 'e2e-user', id: 'mine-1', kind: 'custom'
   { owner_id: 'e2e-user', id: 'volume-surges', kind: 'builtin', name: 'Volume Surges', conditions: [], windows: [{ id: 'w2', session: 'Regular session', start: '09:00', end: '16:00', every: 5 }], timezone: 'America/New_York', sort: 0, updated_at: '2026-11-14T12:00:00Z' }];
 db.tables.radar_register.push(...['AAPL', 'MSFT', 'NVDA'].flatMap((ticker) => ['2026-12-01', '2026-12-08'].map((day) => ({ ...db.tables.radar_register[0], screener: 'mine-1', ticker, day, first_seen: `${day}T14:46:20Z`, rules: 'abc' }))));
 db.tables.radar_snapshot_label.push(...['AAPL', 'MSFT', 'NVDA'].flatMap((ticker, k) => ['2026-12-01', '2026-12-08'].map((day, d) => ({ owner_id: 'e2e-user', day, ticker, bars: Array.from({ length: 78 }, (_, i) => { const p = 100 + 4 * Math.sin(i / 6 + k + d); return { t: Date.parse(`${day}T14:30:00Z`) / 1000 + i * 300, o: p, h: p + 0.5, l: p - 0.5, c: p + 0.1, v: 1000 }; }) }))));
-const rpc = db.rpc; db.rpc = async (name, a) => { const r = await rpc(name, a); if (name === 'radar_register_index') r.data = [...r.data, ['now', 'mine-1', '2026-12-01', 3], ['now', 'mine-1', '2026-12-08', 3]]; return r; };
+// one it only matched when Radar was opened, at 13:24: no find of its own times
+db.tables.radar_register.push({ ...db.tables.radar_register.at(-1), ticker: 'AMD', day: '2026-12-01', first_seen: '2026-12-01T18:24:41Z', last_live: '2026-12-01T18:24:41Z' });
+db.tables.radar_snapshot_label.push({ ...db.tables.radar_snapshot_label.find((r) => r.ticker === 'MSFT' && r.day === '2026-12-01'), ticker: 'AMD' });
+const rpc = db.rpc; db.rpc = async (name, a) => { const r = await rpc(name, a); if (name === 'radar_register_index') r.data = [...r.data, ['now', 'mine-1', '2026-12-01', 4], ['now', 'mine-1', '2026-12-08', 3]]; return r; };
 setClientFactory(() => db);
 start(+process.argv[2] || 8799, { scheduler: false });

@@ -153,7 +153,7 @@ const noonBars = twoCrosses.map((b) => ({ ...b, t: b.t + 15 * 3600 }));
 const exitNext = { left: { kind: 'price', source: 'close' }, op: 'lt', right: { kind: 'const', value: 100 } };
 const quick = strat({}, { exit: { logic: 'AND', rules: [exitNext] } });
 test('daily test on a screener: a stock is not traded before the screener found it', async () => {
-  const go = (min, i, fill = 'desk') => runBacktestApi(fakeDb({ radar_history: [{ screen: 's', ticker: 'AAA', day: dayOf(i), first_seen_min: min }, { screen: 's', ticker: 'AAA', day: dayOf(75), first_seen_min: 0 }] }), 'u', { strategy: quick, universe: { kind: 'screener', screen: 's', start: dayOf(0), end: dayOf(79) }, start: dayOf(0), end: dayOf(79), fill }, { getBars: async () => ({ bars: noonBars }) });
+  const go = (min, i, fill = 'desk') => runBacktestApi(fakeDb({ radar_history: [{ screen: 's', ticker: 'AAA', day: dayOf(i), first_seen_min: min }, { screen: 's', ticker: 'AAA', day: dayOf(75), first_seen_min: 0 }] }), 'u', { strategy: quick, universe: { kind: 'screener', screen: 'old:s', start: dayOf(0), end: dayOf(79) }, start: dayOf(0), end: dayOf(79), fill }, { getBars: async () => ({ bars: noonBars }) });
   const days = (r) => r.trades.map((t) => new Date(t.entry_ts * 1000).toISOString().slice(0, 10));
   assert.deepEqual(days(await go(6, 0)), [dayOf(63), dayOf(71)], 'found first: both trades');
   const late = await go(6, 65); assert.deepEqual(days(late), [dayOf(71)], 'the trade before it was found is gone'); assert.equal(late.report.coverage.pointInTime, true);
@@ -162,7 +162,7 @@ test('daily test on a screener: a stock is not traded before the screener found 
 });
 test('daily test: a big universe is cut into parts that cover everything once, and says so', async () => {
   const all = Array.from({ length: 130 }, (_, i) => 'S' + i), db = () => fakeDb({ radar_history: all.map((ticker, i) => ({ screen: 's', ticker, day: dayOf(i % 60), first_seen_min: 0 })) });
-  const seen = []; for (const part of [1, 2, 3]) { const r = await runBacktestApi(db(), 'u', { part, strategy: quick, universe: { kind: 'screener', screen: 's', start: dayOf(0), end: dayOf(79) }, start: dayOf(0), end: dayOf(79) }, { getBars: async (s) => { seen.push(s); if (s === 'S7') return { bars: noonBars.slice(0, 10) }; return { bars: noonBars }; } }); assert.deepEqual([r.report.coverage.part, r.report.coverage.parts, r.report.coverage.found], [part, 3, 130]); if (r.report.coverage.tooShort.length) assert.deepEqual(r.report.coverage.tooShort, ['S7']); }
+  const seen = []; for (const part of [1, 2, 3]) { const r = await runBacktestApi(db(), 'u', { part, strategy: quick, universe: { kind: 'screener', screen: 'old:s', start: dayOf(0), end: dayOf(79) }, start: dayOf(0), end: dayOf(79) }, { getBars: async (s) => { seen.push(s); if (s === 'S7') return { bars: noonBars.slice(0, 10) }; return { bars: noonBars }; } }); assert.deepEqual([r.report.coverage.part, r.report.coverage.parts, r.report.coverage.found], [part, 3, 130]); if (r.report.coverage.tooShort.length) assert.deepEqual(r.report.coverage.tooShort, ['S7']); }
   assert.deepEqual([...seen].sort(), [...all].sort());
 });
 test('parts: each one is spread over the whole period, and always the same', () => {
@@ -188,7 +188,7 @@ import { stubFetch } from './helpers.mjs';
 test('minute test: parts cover every stock-day once, and new prices are fetched across the period', async (t) => {
   process.env.POLYGON_API_KEY = 'k'.repeat(20); const f = stubFetch(() => ({ json: { results: [] } })); t.after(() => { f.restore(); delete process.env.POLYGON_API_KEY; });
   const db = fakeDb({ radar_screen_catalog: [{ screen: 's', name: 'S', first_day: dayOf(0), last_day: dayOf(79) }], radar_history: Array.from({ length: 700 }, (_, i) => ({ screen: 's', day: dayOf(Math.floor(i / 10)), ticker: 'T' + (i % 10), first_seen_min: 1 })) });
-  const r = []; for (const part of [1, 2, 3]) r.push((await runIntraday(db, 'u', { screen: 's', strategy: strat(), part })).report.fetch);
+  const r = []; for (const part of [1, 2, 3]) r.push((await runIntraday(db, 'u', { screen: 'old:s', strategy: strat(), part })).report.fetch);
   assert.deepEqual(r.map((x) => [x.part, x.parts, x.universe, x.consideredThisRun]), [[1, 3, 700, 300], [2, 3, 700, 300], [3, 3, 700, 100]]);
   const days = db.tables.polygon_bars.map((x) => x.day).sort(); assert.equal(days.length, 15); assert.ok(days[0] < dayOf(25) && days.at(-1) > dayOf(45), 'not only the first days');
 });
