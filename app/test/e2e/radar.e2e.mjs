@@ -109,6 +109,18 @@ await step('settings · builder', async () => {
   await shot('5-builder');
 });
 
+await step('settings · an edit is a new screener', async () => {
+  await go('settings'); await page.waitForTimeout(800);
+  const own = page.locator('#savedScreenerList'), names = async () => (await own.locator('strong').allInnerTexts()).join(' | '), built = page.locator('#builtinScheduleList .saved-screener', { hasText: 'Volume Surges' }).first();
+  await own.locator('button', { hasText: 'Edit' }).first().click(); await page.waitForTimeout(400); out('edit · note', await text('.settings-editor .settings-note')); await shot('5-edit');
+  await page.locator('.settings-editor .condition-value').first().fill('30'); await page.locator('button', { hasText: 'Save screener' }).click(); await page.waitForTimeout(600); out('edit · message', await text('#toast')); out('edit · own screeners', await names());
+  await own.locator('button', { hasText: 'Edit' }).first().click(); await page.waitForTimeout(400); await page.locator('button', { hasText: 'Save screener' }).click(); await page.waitForTimeout(600); out('saved without a change · message', await text('#toast'));
+  await built.locator('.window-start').fill('15:00'); await built.locator('button', { hasText: 'Save schedule' }).click(); await page.waitForTimeout(600); out('times · message', await text('#toast')); out('times · own screeners', await names());
+  const start = await built.locator('.window-start').inputValue(); if (await names() !== 'My First Screener | My First Screener (2) | Volume Surges (2)' || start !== '09:00') problems.push(`an edit did not become a new screener: ${await names()} · ${start}`);
+  await shot('5-edited');
+  await go('screener'); await page.locator('#preset').selectOption('mine-1'); await page.waitForTimeout(3500); out('radar · an own screener outside its times (on a market day)', await text('.results', 420)); await shot('1-own');
+});
+
 await step('history + database', async () => {
   out('menu', await page.locator('.topnav button').allInnerTexts());
   await go('history'); await page.waitForSelector('.hi-pick');

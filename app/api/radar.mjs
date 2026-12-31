@@ -6,11 +6,12 @@
 
 import * as tv from '../providers/tradingview.mjs';
 import * as yahoo from '../providers/yahoo.mjs';
-import { COLUMNS, listScreeners, getScreener, toCard, delayOf } from '../core/screeners.mjs';
+import { COLUMNS, SCREENERS, listScreeners, getScreener, toCard, delayOf } from '../core/screeners.mjs';
 import { conditionsToFilters, CLASSIFICATION } from '../core/screenerTranslate.mjs';
 import { background, cachedNews, warmNews } from '../core/newsFlags.mjs';
 import { allRows } from '../lib/pages.mjs';
-import { runScreener, readRegister, tickerStamps } from '../core/register.mjs';
+import { runScreener, readRegister, rulesOf, tickerStamps } from '../core/register.mjs';
+import { minuteIn, minutesOf, sessionIsToday, zoneOf } from '../core/calendar.mjs';
 import { collect, collectionStatus } from '../core/collect.mjs';
 import { computeLabels } from '../core/labels.mjs';
 import { activeFor, getMode } from '../core/sources.mjs';
@@ -92,33 +93,45 @@ export async function bundle(sb) {
 export const screeners = () => listScreeners();
 
 // What a screener the user built asks for. Its rules are fingerprinted from exactly this (core/register.mjs, rulesOf).
+// One with a built-in's rules (the same rules at other times) also takes its order, so it is the same in every way.
 export function customSpec(cfg) {
-  const { filters, anyOf = null, unsupported } = conditionsToFilters(cfg.conditions || []);
-  return { filters, anyOf: anyOf || null, sort: { sortBy: 'relative_volume_10d_calc', sortOrder: 'desc' }, unsupported };
+  const { filters, anyOf = null, unsupported } = conditionsToFilters(cfg.conditions || []), rules = JSON.stringify(filters);
+  const same = SCREENERS.find((s) => JSON.stringify(s.filters) === rules);
+  return { filters, anyOf: anyOf || null, sort: same?.sort || { sortBy: 'relative_volume_10d_calc', sortOrder: 'desc' }, unsupported };
 }
+
+// One of the user's own screeners looks at its own times only: "until 30 minutes after the open" must not get finds
+// from the afternoon because the page was opened then. Outside its times the page gets today's finds
+// with fresh prices and this note; nothing is added. The built-in ones still look whenever the page asks.
+const resting = (r, now) => {
+  const at = minuteIn(r.timezone, now), list = r.windows || [];
+  if (!list.length || !sessionIsToday(now) || list.some((w) => at >= minutesOf(w.start) && at <= minutesOf(w.end))) return null;
+  return `Looks only at ${list.map((w) => `${w.start}–${w.end}`).join(', ')} (${zoneOf(r.timezone).split('/').pop().replace(/_/g, ' ')} time). At other times it adds nothing; today’s finds get fresh prices.`;
+};
 
 // Run one screener (built-in OR saved custom) against the active engine and merge the
 // results into today's register (the sticky list). Personal mode uses TradingView.
 // Running any scan also force-refreshes the market snapshot, so the Market tab and the
 // cards' market context update on every scan.
-export async function scan(sb, uid, key, limit = 50) {
+// `page`: asked by the open page, not by the schedule (see `resting`).
+export async function scan(sb, uid, key, limit = 50, { page = false, now = new Date() } = {}) {
   limit = clampLimit(limit);
   if (await getMode(sb) !== 'personal') {
     return { key, error: 'The live screener runs in Personal mode (TradingView, personal-use). A licensed commercial screener is not wired yet.' };
   }
   const def = getScreener(key);
-  let filters, anyOf = null, sort, name, unsupported = [];
+  let filters, anyOf = null, sort, name, unsupported = [], note = null;
   if (def) { filters = def.filters; sort = def.sort; name = def.name; }
   else {
-    const cfg = chk(await sb.from('radar_screener').select('*').eq('owner_id', uid).eq('id', key).eq('kind', 'custom').limit(1))[0];
+    const cfg = await savedRow(sb, uid, key, 'custom');
     if (!cfg) return { key, error: `unknown screener "${key}"` };
     const t = customSpec(cfg);
     unsupported = t.unsupported;
     if (!t.filters.length && !t.anyOf) return { key, screener: cfg.name, error: 'This screener has no runnable conditions yet.', unsupported };
-    filters = t.filters; anyOf = t.anyOf; sort = t.sort; name = cfg.name;
+    filters = t.filters; anyOf = t.anyOf; sort = t.sort; name = cfg.name; note = page ? resting(cfg, now) : null;
   }
   let reg;
-  try { reg = await runScreener(sb, uid, { key, filters, anyOf, sort, limit }); }
+  try { reg = await runScreener(sb, uid, { key, filters, anyOf, sort, limit, rest: !!note }); }
   catch (e) {
     // Live scan failed (market closed, provider hiccup/rate-limit). Don't wipe the
     // day's sticky list — fall back to today's saved register so the stocks that
@@ -129,7 +142,7 @@ export async function scan(sb, uid, key, limit = 50) {
   }
   if (background.enabled) warmNews(sb, uid, key, reg.day, reg.stocks).catch(() => {});   // news flags, off the request path
   const market = await getMarket(sb, { force: true }).catch(() => null);
-  return { screener: name, key, provider: 'tradingview', ...reg, market: marketSummary(market), unsupported };   // reg carries delayMin
+  return { screener: name, key, provider: 'tradingview', ...reg, market: marketSummary(market), unsupported, ...(note ? { note } : {}) };   // reg carries delayMin
 }
 
 // Builder "Run": preview the current (possibly unsaved) conditions live, without
@@ -158,7 +171,7 @@ export async function bars(sb, ticker) {
 
 // ── data collection (the feature store for model-building) ──
 // Collect a snapshot now for one screener (manual run of what the scheduler does).
-export async function collectNow(sb, uid, key) { return collect(sb, uid, key); }
+export async function collectNow(sb, uid, key) { return collect(sb, uid, key, { page: true }); }
 // What has been collected today (counts + the times snapshots were taken).
 export async function collectStatus(sb) { return collectionStatus(sb); }
 // Compute today's outcome labels now (normally the scheduler does this after the close).
@@ -216,17 +229,38 @@ export async function screenerConfigs(sb) {
   return { custom, schedules };
 }
 
+// An edit makes a new screener. Its rules and its times decide what a screener finds, so the finds
+// of old and new ones in one list would mislead. Changed rules or times are saved as a new screener
+// that starts without finds; the old one stays exactly as it was. Saved in place: a new name or
+// description, and any edit of a screener that has not found anything yet, where nothing can mix.
+const timesOf = (r) => JSON.stringify([zoneOf(r.timezone), (r.windows || []).map((w) => [w.start, w.end, Math.max(1, +w.every || 5)]).sort()]);
+const savedRow = async (sb, uid, id, kind) => chk(await sb.from('radar_screener').select('*').eq('owner_id', uid).eq('id', id).eq('kind', kind).limit(1))[0];
+const hasFinds = async (sb, uid, id) => chk(await sb.from('radar_register').select('day').eq('owner_id', uid).eq('screener', id).limit(1)).length > 0;
+const writeRow = async (sb, uid, id, kind, r) => chk(await sb.from('radar_screener').upsert({
+  owner_id: uid, id, kind, name: r.name, description: r.description || '', conditions: r.conditions || [],
+  windows: r.windows || [], timezone: r.timezone || 'device', sort: r.sort || 0, updated_at: new Date().toISOString(),
+}, { onConflict: 'owner_id,id' }));
+
+// → { custom, schedules, made: { id, name, from } }: `made` tells the page that the edit became a new screener.
+async function asNew(sb, uid, r, from) {
+  const rows = chk(await sb.from('radar_screener').select('id, name').eq('owner_id', uid)), ids = new Set(rows.map((x) => x.id));
+  const taken = new Set([...listScreeners(), ...rows].map((x) => x.name)), plain = r.name.replace(/ \(\d+\)$/, '');
+  let t = Date.now(), name = r.name; while (ids.has(`scr-${t}`)) t++;
+  for (let n = 2; taken.has(name); n++) name = `${plain} (${n})`;
+  await writeRow(sb, uid, `scr-${t}`, 'custom', { ...r, name });
+  return { ...(await screenerConfigs(sb)), made: { id: `scr-${t}`, name, from } };
+}
+
 export async function saveScreenerConfig(sb, uid, cfg) {
   if (!cfg || !String(cfg.name || '').trim()) throw new Error('a screener name is required');
-  const id = cfg.id || ('scr-' + Date.now());
+  const id = cfg.id || ('scr-' + Date.now()), next = { ...cfg, name: String(cfg.name).trim() };
   // A custom screener may not take a built-in's key: it would overwrite that built-in's
   // saved schedule and could never run (the built-in definition always wins a scan).
   if (getScreener(id)) throw new Error(`"${id}" is a built-in screener — save your copy under a new name`);
-  chk(await sb.from('radar_screener').upsert({
-    owner_id: uid, id, kind: 'custom', name: String(cfg.name).trim(), description: cfg.description || '',
-    conditions: cfg.conditions || [], windows: cfg.windows || [], timezone: cfg.timezone || 'device',
-    sort: cfg.sort || 0, updated_at: new Date().toISOString(),
-  }, { onConflict: 'owner_id,id' }));
+  const old = cfg.id ? await savedRow(sb, uid, id, 'custom') : null;
+  const edited = old && (timesOf(old) !== timesOf(next) || rulesOf(customSpec(old)) !== rulesOf(customSpec(next)));
+  if (edited && await hasFinds(sb, uid, id)) return asNew(sb, uid, next, old.name);
+  await writeRow(sb, uid, id, 'custom', next);
   return screenerConfigs(sb);
 }
 
@@ -235,12 +269,13 @@ export async function deleteScreenerConfig(sb, uid, id) {
   return screenerConfigs(sb);
 }
 
+// When a built-in looks. Its first times are its own; other times later make a screener of the
+// user's with exactly its rules, and the built-in goes on as before.
 export async function saveSchedule(sb, uid, key, body) {
   const def = getScreener(key);
   if (!def) throw new Error('unknown screener ' + key);
-  chk(await sb.from('radar_screener').upsert({
-    owner_id: uid, id: key, kind: 'builtin', name: def.name, description: '',
-    conditions: [], windows: body?.windows || [], timezone: body?.timezone || 'device', updated_at: new Date().toISOString(),
-  }, { onConflict: 'owner_id,id' }));
+  const next = { name: def.name, windows: body?.windows || [], timezone: body?.timezone }, old = await savedRow(sb, uid, key, 'builtin');
+  if (old?.windows?.length && next.windows.length && timesOf(old) !== timesOf(next) && await hasFinds(sb, uid, key)) return asNew(sb, uid, { ...next, description: `The rules of ${def.name}, at other times.`, conditions: def.conditions }, def.name);
+  await writeRow(sb, uid, key, 'builtin', next);
   return screenerConfigs(sb);
 }

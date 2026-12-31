@@ -15,6 +15,7 @@ function UsedBy({ screen }) {
 export function Screener({ filters, setFilters, visibleSorted, visibleCount, screeners, sectors, scanInfo, sort, setSort, shortlist, selectedTicker, screen, collapsed, loading, onApply, onReset, onChangePreset, onLoadSaved, onRunScan, onToggleFilters, onToggleStar, onOpen, onNav, onToast }) {
   const current = (screeners || []).find((s) => s.key === filters.preset);
   const matched = scanInfo && Number.isFinite(scanInfo.totalCount) ? scanInfo.totalCount : null;
+  const note = scanInfo?.key === current?.key ? scanInfo?.note : null;   // outside its own times: it adds nothing now
   return (
     <section id="screener" className="screen active">
       <div className="page-head">
@@ -40,6 +41,7 @@ export function Screener({ filters, setFilters, visibleSorted, visibleCount, scr
             <div>
               <h2 id="presetTitle">{current ? current.name : 'Screener'}</h2>
               <p>{scanInfo?.error ? scanInfo.error : (current?.note || 'Live market screener')}</p>
+              {note ? <p className="rest-note">{note}</p> : null}
               <UsedBy screen={current?.key} />
             </div>
             <div className="result-tools">
@@ -66,7 +68,7 @@ export function Screener({ filters, setFilters, visibleSorted, visibleCount, scr
             )) : loading ? (
               <div className="empty"><b>Scanning the market…</b>Running {current ? current.name : 'the screener'} against the live feed.</div>
             ) : (
-              <div className="empty"><b>No matches right now</b>{scanInfo?.error ? scanInfo.error : 'This screener found nothing at the moment — try another screener, or check back when the market is active.'}</div>
+              <div className="empty"><b>{note ? 'No finds so far today' : 'No matches right now'}</b>{scanInfo?.error ? scanInfo.error : note ? 'Stocks appear here when it finds them at its own times.' : 'This screener found nothing at the moment — try another screener, or check back when the market is active.'}</div>
             )}
           </div>
         </section>
