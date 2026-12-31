@@ -398,7 +398,7 @@ The approved page, unchanged, as a tab in Radar. Results made from licensed pric
 
 ## The History tab instead of Research (31 December 2026)
 
-Asked for by the owner: open a screener, pick a day, and see every stock it found with its chart from the moment it appeared, until the end of that day or 1, 5, 10 or 20 market days later. Whether a screener is any good is now the Evaluation's question alone, so the old Research pages (Overview, Same day, Held longer) are gone. The nightly records behind them stay (`radar_signal_outcome`); the results in the list come from there.
+Asked for by the owner: open a screener, pick a day, and see every stock it found with its chart from the moment it appeared, until the end of that day or 1, 5, 10 or 20 market days later. **Live since 31 December 2026**, approved by the owner, through a pull request of its own (#33); nothing else of this phase is live. Whether a screener is any good is now the Evaluation's question alone, so the old Research pages (Overview, Same day, Held longer) are gone. The nightly records behind them stay (`radar_signal_outcome`); the results in the list come from there.
 
 - **One reference point for every chart: the day and the time the stock was found.** The mark says both, what came before is paler, and no view shows anything after the chosen time, the daily one neither. In the old tab the daily chart ran until today, and a 1-minute chart that could not be loaded left nothing else to look at.
 - **No price key needed.** The list uses the 5-minute prices Radar saves every day, and Yahoo's for the days after. Only the 1-minute view asks Polygon.
