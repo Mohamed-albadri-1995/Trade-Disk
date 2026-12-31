@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { get } from './api.js';
-import { NY, along, clock, dateOf, dayName, longDay, looks, market, parts, when, within } from './day.js';
+import { NY, along, clock, dateOf, dayName, longDay, looks, market, parts, shortDay, when, within } from './day.js';
 
 // Trade-Disk — home: is the market open, what did the screeners find, how do the real trades go, where to go next.
 // Only what is really there: nothing on this page is an example or made up. Times are those of the phone or computer.
@@ -47,7 +47,7 @@ function Trades({ j }) {
       <div className="c-head"><h2>Your trades</h2><a href="/journal/">Journal →</a></div>
       {!real ? <><p className="c-say">{j.examples ? 'No real trades yet. The ones in your Journal now are examples, so they are not counted here.' : 'No trades yet.'}</p><div className="c-do"><a className="btn main" href="/journal/?new=1">Add a trade</a><a className="btn" href="/journal/?page=import">Add a file</a></div></> : <>
         <dl className="sums">{[['Today', j.today], ['This week', j.week], ['This month', j.month]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={v.n ? tone(v.net) : 'none'}>{v.n ? usd(v.net) : '—'}</dd><dd>{v.n ? `${one(v.n, 'trade')}, ${v.wins} won` : 'no closed trades'}</dd></div>)}</dl>
-        {(j.open.length > 0 || j.last.length > 0) && <ul className="last">{j.open.slice(0, 3).map((t) => <li key={t.id}><b>{t.symbol}</b><span>{t.side}, {t.qty}</span><i>open</i></li>)}{j.last.map((t) => <li key={t.id}><b>{t.symbol}</b><span>{t.side}, {t.qty}</span><i className={tone(t.net)}>{usd(t.net)}</i></li>)}</ul>}</>}
+        {(j.open.length > 0 || j.last.length > 0) && <ul className="last">{j.open.slice(0, 3).map((t) => <li key={t.id}><b>{t.symbol}</b><span>{t.side}, {t.qty}</span><i>open</i></li>)}{j.last.map((t) => <li key={t.id}><b>{t.symbol}</b><span>{t.side}, {t.qty}{t.date !== parts(NY, new Date()).date && ` · ${shortDay(t.date)}`}</span><i className={tone(t.net)}>{usd(t.net)}</i></li>)}</ul>}</>}
     </section>
   );
 }

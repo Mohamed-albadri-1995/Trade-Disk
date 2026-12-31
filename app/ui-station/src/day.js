@@ -14,6 +14,7 @@ export function moment(day, min, zone = NY) {
 export const clock = (d, zone) => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone });
 export const dayName = (d, zone) => new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone });
 export const longDay = (day) => dayName(`${day}T12:00:00Z`, 'UTC');
+export const shortDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const dateOf = (d, zone) => new Date(d).toLocaleDateString('en-CA', { timeZone: zone });
 export const within = (ms) => { const m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
 // today, tomorrow or the weekday, as this device sees it
