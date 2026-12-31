@@ -90,8 +90,8 @@ const SCREENS = { overview: Overview, trades: Trades, stats: Stats, setups: Setu
 export default function App() {
   const [data, setData] = useState(null);
   // opened from Radar (“Record actual trade”) or from a Playbook in the Lab
-  const [start] = useState(() => { const q = new URLSearchParams(window.location.search); let rec = null; if (q.get('new')) { try { rec = JSON.parse(sessionStorage.getItem('td-record')); sessionStorage.removeItem('td-record'); } catch { /* an empty form */ } const symbol = (q.get('symbol') || '').toUpperCase(); if (rec?.symbol !== symbol) rec = { symbol }; } if (window.location.search) window.history.replaceState(null, '', '/journal/'); return { rec, book: q.get('playbook') }; });
-  const [page, setPage] = useState(start.book ? 'trades' : 'overview');
+  const [start] = useState(() => { const q = new URLSearchParams(window.location.search); let rec = null; if (q.get('new')) { try { rec = JSON.parse(sessionStorage.getItem('td-record')); sessionStorage.removeItem('td-record'); } catch { /* an empty form */ } const symbol = (q.get('symbol') || '').toUpperCase(); if (rec?.symbol !== symbol) rec = { symbol }; } if (window.location.search) window.history.replaceState(null, '', '/journal/'); return { rec, book: q.get('playbook'), page: SCREENS[q.get('page')] ? q.get('page') : null }; });
+  const [page, setPage] = useState(start.page || (start.book ? 'trades' : 'overview'));
   const [filters, setFilters] = useState({ ...DEFAULT_FILTERS, ...(start.book ? { playbook: start.book } : {}) });
   const [loadErr, setLoadErr] = useState(null), [books, setBooks] = useState([]);
   const [tradeQuery, setTradeQuery] = useState('');
