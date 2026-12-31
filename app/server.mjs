@@ -113,7 +113,7 @@ async function api(req, res, url) {
         if (sub === 'market') return json(res, await radar.market(sb));
         if (sub === 'groups') return json(res, await radar.groups(sb));
         if (sub === 'screeners') return json(res, radar.screeners());
-        if (sub === 'scan' && seg[3]) return json(res, await radar.scan(sb, uid, decodeURIComponent(seg[3]), url.searchParams.get('limit')));
+        if (sub === 'scan' && seg[3]) return json(res, await radar.scan(sb, uid, decodeURIComponent(seg[3]), url.searchParams.get('limit'), { page: true }));
         if (sub === 'register' && seg[3]) return json(res, await radar.register(sb, decodeURIComponent(seg[3]), uid));
         if (sub === 'bars' && seg[3]) return json(res, await radar.bars(sb, decodeURIComponent(seg[3])));
         if (sub === 'register-screens') return json(res, await registers.screens(sb));

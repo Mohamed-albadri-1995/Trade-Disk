@@ -28,13 +28,13 @@ const FACTS_PER_FIRE = 40; // cap the heavy per-stock analysis captures per fire
 // owns the writes — the service-role (admin) client when the scheduler collects with no
 // live session, or the user's own client for a manual "collect now". `withFacts`
 // captures the per-stock analysis for names not yet captured today (throttled).
-export async function collect(sb, uid, key, { withFacts = true } = {}) {
+export async function collect(sb, uid, key, { withFacts = true, page = false } = {}) {
   if (!sb) throw new Error('data collection needs a database client');
   const takenAt = new Date().toISOString();
   const day = etDay();
 
-  const res = await radar.scan(sb, uid, key, 60);              // runs the register + forces a market refresh
-  if (res.error) return { ok: false, key, error: res.error };
+  const res = await radar.scan(sb, uid, key, 60, { page });    // runs the register + forces a market refresh
+  if (res.error || res.note) return { ok: false, key, error: res.error || res.note };
   const stocks = res.stocks || [];
   // Outside today's session the scan shows an earlier one: nothing to freeze either.
   if (res.recorded === false) return { ok: true, key, taken_at: takenAt, day, snapshots: 0, live: res.liveCount, facts: 0, skipped: 'outside market hours' };

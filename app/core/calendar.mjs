@@ -29,6 +29,15 @@ export function sessionIsToday(now = new Date()) {
   const et = parts('America/New_York', now);
   return marketOpenDay(et) && et.hh >= 4 && et.hh * 60 + et.mm < closeMinute(et.date) + 240;
 }
+// A saved schedule: its time zone (none, or a legacy 'device', is the market's own), "09:45" as a minute of the day,
+// and the minute it is there right now.
+export const zoneOf = (tz) => (!tz || tz === 'device' ? 'America/New_York' : tz);
+export const minutesOf = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+export function minuteIn(timezone, now = new Date()) {
+  let p;
+  try { p = parts(zoneOf(timezone), now); } catch { p = parts('America/New_York', now); }
+  return p.hh * 60 + p.mm;
+}
 // The market days from `day` on: `day` itself and the n after it. Empty when `day` was no market day.
 export function sessionsFrom(day, n) {
   const out = [];
