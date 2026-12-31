@@ -197,20 +197,28 @@ test('other times of a built-in make a screener of the user’s with exactly its
   }
 });
 
-test('one of the user’s own screeners adds finds at its own times only', async (t) => {
-  const saved = (id, kind) => ({ ...mine, owner_id: 'u1', id, kind }), db = personal({ radar_screener: [saved('scr-1', 'custom'), saved('volume-surges', 'builtin')] });
-  let rows = [live('AAA', 5)]; const f = stubFetch((url, body) => ({ json: { totalCount: rows.length, data: body.symbols?.tickers ? [live('AAA', 7)] : rows } })); t.after(f.restore);
-  const scans = () => f.calls.filter((c) => c.body?.filter && !c.body.symbols?.tickers).length, names = (r) => r.stocks.map((s) => [s.t, s.c, s.live]);
-  const look = (utc, page = true, key = 'scr-1') => radar.scan(db, 'u1', key, 50, { page, now: new Date(`${utc}:00Z`) });
-  let r = await look('2026-12-30T14:47'); assert.deepEqual(names(r), [['AAA', 5, true]]); assert.equal(r.note, undefined); assert.equal(scans(), 1);   // 09:47 in New York
-  rows = [live('AAA', 6), live('BBB', 9)];
-  for (const utc of ['2026-12-30T15:01', '2026-12-30T14:44', '2026-12-30T20:30']) {   // 10:01, 09:44, 15:30: the page is opened outside its times
-    r = await look(utc); assert.deepEqual(names(r), [['AAA', 7, false]]); assert.match(r.note, /^Looks only at 09:45–10:00 \(New York time\)\./); assert.equal(scans(), 1, 'no new look');
+test('a screener saves only what it finds at its own times; what matches at other times is shown', async (t) => {
+  const saved = (id, kind) => ({ ...mine, owner_id: 'u1', id, kind });
+  for (const [key, kind] of [['scr-1', 'custom'], ...SCREENERS.map((s) => [s.key, 'builtin'])]) {
+    const db = personal({ radar_screener: [saved(key, kind), { ...saved(key, kind), owner_id: 'u2', windows: from('00:00', '23:59') }] });
+    let rows = [live('AAA', 5)]; const f = stubFetch((url, body) => ({ json: { totalCount: rows.length, data: body.symbols?.tickers ? [live('AAA', 7)] : rows } }));
+    const names = (r) => r.stocks.map((s) => [s.t, s.c, s.live, s.saved ?? true]).sort(), kept = async () => (await radar.register(db, key, 'u1')).stocks.map((s) => s.t).sort();
+    const look = (utc, page = true) => radar.scan(db, 'u1', key, 50, { page, now: new Date(`${utc}:00Z`) });
+    try {
+      let r = await look('2026-12-30T14:47'); assert.deepEqual(names(r), [['AAA', 5, true, true]]); assert.equal(r.note, undefined);   // 09:47 in New York
+      rows = [live('BBB', 9)];
+      for (const utc of ['2026-12-30T15:01', '2026-12-30T14:44', '2026-12-30T20:30']) {   // 10:01, 09:44, 15:30: Radar is opened outside its times
+        r = await look(utc); assert.deepEqual(names(r), [['AAA', 7, false, true], ['BBB', 9, true, false]], key); assert.match(r.note, /^Looks only at 09:45–10:00 \(New York time\)\. Matches at other times are shown, but not saved as finds\.$/);
+        assert.equal(r.stocks.find((s) => s.t === 'BBB').firstSeen, undefined, 'no find, so no time of one'); assert.deepEqual(await kept(), ['AAA']);
+      }
+      rows = [live('AAA', 6)]; assert.deepEqual(names(await look('2026-12-30T20:31')), [['AAA', 6, true, true]], 'a find of today that matches again is still a find');
+      rows = [live('BBB', 9)]; await look('2026-12-30T15:00'); assert.deepEqual(await kept(), ['AAA', 'BBB'], '10:00 is still its time');
+      // the schedule's own look always counts; at night, on a weekend or a holiday the last session is shown as before
+      rows = [live('CCC', 1)]; assert.equal((await look('2026-12-30T15:01', false)).note, undefined); assert.deepEqual(await kept(), ['AAA', 'BBB', 'CCC']);
+      for (const utc of ['2026-12-30T07:00', '2027-01-02T16:00', '2027-01-01T16:00']) assert.equal((await look(utc)).note, undefined, utc);
+    } finally { f.restore(); }
   }
-  assert.deepEqual((await radar.register(db, 'scr-1', 'u1')).stocks.map((s) => s.t), ['AAA']);
-  assert.deepEqual(names(await look('2026-12-30T15:00')).map((x) => x[0]).sort(), ['AAA', 'BBB'], '10:00 is still its time');
-  // the schedule's own look never waits, a built-in looks whenever the page asks, and at night or on a weekend the last session is shown as before
-  assert.equal((await look('2026-12-30T15:01', false)).note, undefined); assert.equal((await look('2026-12-30T20:30', true, 'volume-surges')).note, undefined);
-  for (const utc of ['2026-12-30T07:00', '2027-01-02T16:00', '2027-01-01T16:00']) assert.equal((await look(utc)).note, undefined, utc);
-  assert.equal(scans(), 7);
+  // no times set: there is nothing to be outside of. "Collect snapshot now" says why it saves nothing
+  const f = stubFetch(() => ({ json: { totalCount: 1, data: [live('AAA', 5)] } })); t.after(f.restore);
+  for (const windows of [[], undefined]) { const db = personal({ radar_screener: [{ ...saved('volume-surges', 'builtin'), windows }] }); assert.equal((await radar.scan(db, 'u1', 'volume-surges', 50, { page: true, now: new Date('2026-12-30T20:30:00Z') })).note, undefined); assert.equal(db.tables.radar_register.length, 1); }
 });

@@ -15,7 +15,10 @@ function UsedBy({ screen }) {
 export function Screener({ filters, setFilters, visibleSorted, visibleCount, screeners, sectors, scanInfo, sort, setSort, shortlist, selectedTicker, screen, collapsed, loading, onApply, onReset, onChangePreset, onLoadSaved, onRunScan, onToggleFilters, onToggleStar, onOpen, onNav, onToast }) {
   const current = (screeners || []).find((s) => s.key === filters.preset);
   const matched = scanInfo && Number.isFinite(scanInfo.totalCount) ? scanInfo.totalCount : null;
-  const note = scanInfo?.key === current?.key ? scanInfo?.note : null;   // outside its own times: it adds nothing now
+  const note = scanInfo?.key === current?.key ? scanInfo?.note : null;   // outside its own times
+  // what only matches right now, outside the screener's times, is no find: a group of its own below the finds
+  const found = visibleSorted.filter((s) => s.saved !== false), now = visibleSorted.filter((s) => s.saved === false);
+  const card = (s) => <StockCard key={s.t} s={s} saved={shortlist.has(s.t)} selected={screen === 'analysis' && selectedTicker === s.t} onToggleStar={onToggleStar} onOpen={onOpen} />;
   return (
     <section id="screener" className="screen active">
       <div className="page-head">
@@ -57,15 +60,15 @@ export function Screener({ filters, setFilters, visibleSorted, visibleCount, scr
             </div>
           </div>
           <div className="countline">
-            <span id="resultCount">Results · {visibleSorted.length} stock{visibleSorted.length === 1 ? '' : 's'}{matched != null && matched > visibleSorted.length ? ` · ${matched} matched` : ''}</span>
+            <span id="resultCount">{note ? `Finds today · ${found.length}${now.length ? ` · ${now.length} more match now` : ''}` : <>Results · {visibleSorted.length} stock{visibleSorted.length === 1 ? '' : 's'}{matched != null && matched > visibleSorted.length ? ` · ${matched} matched` : ''}</>}</span>
             <span>Tap a stock to analyze →</span>
           </div>
           <div className="stocklist" id="stocks" aria-live="polite">
-            {visibleSorted.length ? visibleSorted.map((s) => (
-              <StockCard key={s.t} s={s} saved={shortlist.has(s.t)}
-                selected={screen === 'analysis' && selectedTicker === s.t}
-                onToggleStar={onToggleStar} onOpen={onOpen} />
-            )) : loading ? (
+            {visibleSorted.length ? <>
+              {found.map(card)}
+              {now.length ? <h3 className="stock-group">Match right now, not saved as finds</h3> : null}
+              {now.map(card)}
+            </> : loading ? (
               <div className="empty"><b>Scanning the market…</b>Running {current ? current.name : 'the screener'} against the live feed.</div>
             ) : (
               <div className="empty"><b>{note ? 'No finds so far today' : 'No matches right now'}</b>{scanInfo?.error ? scanInfo.error : note ? 'Stocks appear here when it finds them at its own times.' : 'This screener found nothing at the moment — try another screener, or check back when the market is active.'}</div>

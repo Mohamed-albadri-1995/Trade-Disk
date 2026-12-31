@@ -11,7 +11,7 @@ import { conditionsToFilters, CLASSIFICATION } from '../core/screenerTranslate.m
 import { background, cachedNews, warmNews } from '../core/newsFlags.mjs';
 import { allRows } from '../lib/pages.mjs';
 import { runScreener, readRegister, rulesOf, tickerStamps } from '../core/register.mjs';
-import { minuteIn, minutesOf, sessionIsToday, zoneOf } from '../core/calendar.mjs';
+import { inTimes, sessionIsToday, zoneOf } from '../core/calendar.mjs';
 import { collect, collectionStatus } from '../core/collect.mjs';
 import { computeLabels } from '../core/labels.mjs';
 import { activeFor, getMode } from '../core/sources.mjs';
@@ -100,20 +100,19 @@ export function customSpec(cfg) {
   return { filters, anyOf: anyOf || null, sort: same?.sort || { sortBy: 'relative_volume_10d_calc', sortOrder: 'desc' }, unsupported };
 }
 
-// One of the user's own screeners looks at its own times only: "until 30 minutes after the open" must not get finds
-// from the afternoon because the page was opened then. Outside its times the page gets today's finds
-// with fresh prices and this note; nothing is added. The built-in ones still look whenever the page asks.
-const resting = (r, now) => {
-  const at = minuteIn(r.timezone, now), list = r.windows || [];
-  if (!list.length || !sessionIsToday(now) || list.some((w) => at >= minutesOf(w.start) && at <= minutesOf(w.end))) return null;
-  return `Looks only at ${list.map((w) => `${w.start}–${w.end}`).join(', ')} (${zoneOf(r.timezone).split('/').pop().replace(/_/g, ' ')} time). At other times it adds nothing; today’s finds get fresh prices.`;
+// A screener's finds come from its own times only: finds of 13:20 say nothing about a screener that looks at 08:15.
+// The open page may ask at any time. Outside the screener's times it gets this note, today's finds, and what matches
+// right now, which is shown but not saved. (Nothing to keep to: no times set, or no session today to record.)
+const offTime = (r, now) => {
+  if (inTimes(r, now) || !sessionIsToday(now)) return null;
+  return `Looks only at ${r.windows.map((w) => `${w.start}–${w.end}`).join(', ')} (${zoneOf(r.timezone).split('/').pop().replace(/_/g, ' ')} time). Matches at other times are shown, but not saved as finds.`;
 };
 
 // Run one screener (built-in OR saved custom) against the active engine and merge the
 // results into today's register (the sticky list). Personal mode uses TradingView.
 // Running any scan also force-refreshes the market snapshot, so the Market tab and the
 // cards' market context update on every scan.
-// `page`: asked by the open page, not by the schedule (see `resting`).
+// `page`: asked by the open page, not by the schedule (see `offTime`).
 export async function scan(sb, uid, key, limit = 50, { page = false, now = new Date() } = {}) {
   limit = clampLimit(limit);
   if (await getMode(sb) !== 'personal') {
@@ -121,17 +120,17 @@ export async function scan(sb, uid, key, limit = 50, { page = false, now = new D
   }
   const def = getScreener(key);
   let filters, anyOf = null, sort, name, unsupported = [], note = null;
-  if (def) { filters = def.filters; sort = def.sort; name = def.name; }
+  if (def) { filters = def.filters; sort = def.sort; name = def.name; if (page) note = offTime(await savedRow(sb, uid, key, 'builtin'), now); }
   else {
     const cfg = await savedRow(sb, uid, key, 'custom');
     if (!cfg) return { key, error: `unknown screener "${key}"` };
     const t = customSpec(cfg);
     unsupported = t.unsupported;
     if (!t.filters.length && !t.anyOf) return { key, screener: cfg.name, error: 'This screener has no runnable conditions yet.', unsupported };
-    filters = t.filters; anyOf = t.anyOf; sort = t.sort; name = cfg.name; note = page ? resting(cfg, now) : null;
+    filters = t.filters; anyOf = t.anyOf; sort = t.sort; name = cfg.name; if (page) note = offTime(cfg, now);
   }
   let reg;
-  try { reg = await runScreener(sb, uid, { key, filters, anyOf, sort, limit, rest: !!note }); }
+  try { reg = await runScreener(sb, uid, { key, filters, anyOf, sort, limit, keep: !note }); }
   catch (e) {
     // Live scan failed (market closed, provider hiccup/rate-limit). Don't wipe the
     // day's sticky list — fall back to today's saved register so the stocks that
