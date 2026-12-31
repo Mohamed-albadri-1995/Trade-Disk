@@ -12,6 +12,11 @@ const N = METHOD.validation, B = METHOD.bands, T = METHOD.tracks;
 export const MINUTES = [METHOD.entry.openMinute, 720], WANTED = 600;     // 09:35 and noon; at most this many stocks, evenly through the alphabet
 export const sample = (names) => { const l = [...names].sort(), step = Math.max(1, l.length / WANTED); return Array.from({ length: Math.min(l.length, WANTED) }, (_, i) => l[Math.floor(i * step)]); };
 
+// A day is asked only if the stock's stored minutes reach back far enough for a U that is not short (nine tenths of the preferred past, as in
+// movement.mjs): the situation of a find. Nearer to the first stored minute no stock can have a U, however much it trades. That says something
+// about the files and nothing about U
+export const firstAsked = (from, track, h) => from + Math.ceil(0.9 * T[track].lookback) + (track === 'swing' ? h : 0);
+
 // one stock: { 'intraday|60|575': { moves, noU, up, down, far, short } }. Moves of one stock never overlap, and are at least N.every sessions apart
 export function rulerOf(stock, market, until) {
   const end = market.sessions.findIndex((d) => d >= until), before = { ...market, sessions: market.sessions.slice(0, end) }, out = {};     // nothing from the first list on exists here
@@ -19,9 +24,12 @@ export function rulerOf(stock, market, until) {
     if (!r?.due || !['ok', 'baseline-insufficient', 'baseline-no-movement'].includes(r.outcome.status)) return; const x = out[key] ||= { moves: 0, noU: 0, up: 0, down: 0, far: 0, short: 0 }, o = r.outcome; x.moves++;
     if (o.status !== 'ok') { x.noU++; return; } if (o.closing.band === 'up') x.up++; if (o.closing.band === 'down') x.down++; if (o.closing.exceptional) x.far++; if (r.past.short) x.short++;
   };
-  for (const minute of MINUTES) for (const track of ['swing', 'intraday']) for (let i = T[track].minHistory + (track === 'swing' ? 1 : 0), k = 0; i < end; i += N.every, k++) {
-    const entry = { session: market.sessions[i], minute, earliest: secondsAt(market.sessions[i], minute) }, r = track === 'swing' ? result(past, before, entry, { dollarVol: null }).horizons : dayResult(past, before, entry, { dollarVol: null });
-    for (const h of T[track].horizons) if (track === 'intraday' || (i >= T.swing.minHistory + h && k % Math.ceil(h / N.every) === 0)) add(`${track}|${h}|${minute}`, r[h]);
+  for (const minute of MINUTES) for (const track of ['swing', 'intraday']) {
+    const days = new Map(); for (const h of T[track].horizons) for (let i = firstAsked(stock.from, track, h); i < end; i += N.every * (track === 'swing' ? Math.ceil(h / N.every) : 1)) days.set(i, [...(days.get(i) || []), h]);
+    for (const [i, asked] of days) {
+      const entry = { session: market.sessions[i], minute, earliest: secondsAt(market.sessions[i], minute) }, r = track === 'swing' ? result(past, before, entry, { dollarVol: null }).horizons : dayResult(past, before, entry, { dollarVol: null });
+      for (const h of asked) add(`${track}|${h}|${minute}`, r[h]);
+    }
   }
   return out;
 }

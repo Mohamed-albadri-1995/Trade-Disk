@@ -7,10 +7,10 @@ import { closeMinute } from '../core/calendar.mjs';
 import { entryFor, secondsAt } from '../core/evaluation/time.mjs';
 import { sessionsBetween } from '../tools/prices/collect.mjs';
 import { grew } from '../tools/prices/earnings.mjs';
-import { readFinds } from '../tools/prices/finds.mjs';
+import { FEED_LATE, readFinds } from '../tools/prices/finds.mjs';
 import { openMarket, polygonName, splitFactor, splitsOf } from '../tools/prices/market.mjs';
 import { features, openStock, result } from '../tools/prices/measure.mjs';
-import { rulerCheck, rulerOf } from '../tools/prices/ruler.mjs';
+import { firstAsked, rulerCheck, rulerOf } from '../tools/prices/ruler.mjs';
 import { match, wantDetails, wantMinutes } from '../tools/prices/plan.mjs';
 import { openStore, pack } from '../tools/prices/store.mjs';
 
@@ -53,6 +53,10 @@ test('measure: controls come from the same list, sector and scale, and never fro
 test('measure: features use only bars that had ended by the moment of the find', () => {
   const s = openStock(store, market, 'F'), d = S[N - 25], f = (min) => features(s, market, { day: d, min }); near(f(575).relativeVolume, 5 / 30); near(f(575).volumeNow, 1); near(f(600).relativeVolume, 1); near(f(480).relativeVolume, 1); assert.equal(f(480).premarketVolume, 0); near(f(575).sixMonths, wave(N - 25, 0) / wave(N - 25 - 126, 0) - 1);
   const b = s.days.get(d), before = f(575), keep = b.map((y) => ({ ...y })); b.forEach((y) => { if (y.m >= 575) { y.c *= 9; y.v *= 9; } }); assert.deepEqual(f(575), before, 'later bars change nothing'); b.forEach((y, k) => Object.assign(y, keep[k])); assert.equal(f(575).earningsGrowth, null);
+});
+test('measure: what a screener looks for is measured at the minute of its own prices, 15 minutes before the Radar shows the find; the entry comes after', async () => {
+  const { measure, shopping } = await import('../tools/prices/results.mjs'), d = S[N - 25], l = shopping(match(readFinds(`${d},vo,F,${d.slice(5, 7)}${d.slice(8)}095000`), market)).get('F'), [[k, f]] = [...l], x = measure('F', l, { store, market, eps: null })[k], s = openStock(store, market, 'F'), then = (min) => features(s, market, { day: d, min });
+  assert.equal(FEED_LATE, 15); assert.deepEqual(x.features, then(575)); near(x.features.relativeVolume, 5 / 30); near(then(590).relativeVolume, 20 / 30); assert.ok(f.entry.minute >= 590, `bought at ${f.entry.minute}`);
 });
 test('measure: earnings count from the day after they were filed, and the fourth quarter is worked out', () => {
   const q = (start, end, val, filed) => ({ start, end, val, filed }), F = [q('2024-01-01', '2024-12-31', 2, '2025-02-20'), q('2024-01-01', '2024-09-30', 1.5, '2024-11-01'), q('2025-01-01', '2025-12-31', 4, '2026-02-20'), q('2025-01-01', '2025-09-30', 3, '2025-11-01'), q('2025-07-01', '2025-09-30', 0.5, '2025-11-01')];
@@ -126,8 +130,14 @@ test('measure: after the close there is no price for a minute, on a half day or 
   const s = openStock(store, openMarket(store, S, {}), 'HD'); assert.equal(s.priceAt(full, 840), 840); assert.equal(s.priceAt(half, 840), null); assert.equal(s.priceAt(half, 778), 778); assert.equal(s.priceAt(half, 779), null); assert.equal(s.priceAt(full, 957), 957); assert.equal(s.priceAt(full, 958), null);
 });
 test('ruler: U is checked for every holding time, from the time before the first list and nothing after it', () => {
-  const until = S[N - 60], s = openStock(store, market, 'F'), a = rulerOf(s, market, until), later = openStock(store, market, 'F'); assert.equal(a['swing|1|575'].moves, Math.ceil((N - 60 - 1 - 121) / 10)); assert.ok(a['swing|5|575'].up + a['swing|5|575'].down >= 0 && a['swing|20|575'].moves < a['swing|5|575'].moves && a['intraday|15|575'].noU > 0);
+  const end = N - 40, until = S[end], s = openStock(store, market, 'F', 273), a = rulerOf(s, market, until), later = openStock(store, market, 'F', 273); assert.equal(a['swing|1|575'].moves, Math.ceil((end - 1 - 228) / 10)); assert.ok(a['swing|5|575'].up + a['swing|5|575'].down >= 0 && a['swing|20|575'].moves < a['swing|5|575'].moves);
   S.forEach((d, i) => { if (d < until) return; later.daily[i] = { day: d, close: 999, o: 999, h: 999, l: 999 }; later.days.get(d).forEach((b) => { b.o = b.c = b.h = b.l = 999; }); }); assert.deepEqual(rulerOf(later, market, until), a, 'later prices change nothing');
+});
+test('ruler: only days are asked for which the files hold enough past; a stock that is really young still counts as without U', () => {
+  const end = N - 40, until = S[end], first = openStock(store, market, 'F', 273), late = openStock(store, market, 'F', N - 1), young = openStock(store, market, 'F', 273), none = (x) => Object.entries(x).reduce((a, [k, q]) => a + (k.startsWith('swing') ? q.noU : 0), 0);
+  assert.deepEqual([first.from, late.from], [0, N - 274], 'the files begin 273 sessions before the first use'); assert.deepEqual([firstAsked(0, 'intraday', 15), firstAsked(0, 'swing', 5), firstAsked(7, 'swing', 20)], [108, 232, 254]);
+  const a = rulerOf(first, market, until), b = rulerOf(late, market, until); assert.deepEqual([none(a), none(b)], [0, 0], 'a stock that always trades has a U on every day asked'); assert.equal(a['intraday|15|575'].moves, Math.ceil((end - 108) / 10)); assert.equal(b['intraday|15|575'].moves, Math.ceil((end - (N - 274) - 108) / 10));
+  S.slice(0, 200).forEach((d, i) => { young.daily[i] = { day: d, close: null }; young.days.set(d, []); }); const y = rulerOf(young, market, until); assert.ok(y['swing|1|575'].moves === a['swing|1|575'].moves && none(y) === Object.entries(y).reduce((n, [k, q]) => n + (k.startsWith('swing') ? q.moves : 0), 0), 'listed on day 200: too little past, and that is said');
 });
 test('ruler: a holding time passes only with enough moves, few without U, and neither too many nor too few strong moves, at both minutes', () => {
   const list = (n, x) => Array.from({ length: n }, () => ({ 'swing|5|575': { moves: 10, noU: 0, up: 1, down: 1, far: 1, short: 0 }, 'swing|5|720': { moves: 10, noU: 0, up: 1, down: 1, far: 1, short: 0, ...x } })), why = (n, x) => rulerCheck(list(n, x))['swing|5'].at[1].why; assert.equal(rulerCheck(list(100))['swing|5'].ok, true); assert.equal(why(99), 'too-few'); assert.equal(why(100, { moves: 4 }), 'too-few'); assert.equal(why(100, { noU: 2 }), 'no-u'); assert.equal(why(100, { up: 2 }), 'too-short'); assert.equal(why(200, { up: 0, down: 0.9 }), 'too-long'); assert.equal(rulerCheck(list(100, { up: 2 }))['swing|5'].ok, false); assert.equal(rulerCheck(list(100))['intraday|60'].ok, false, 'never shown is not passed');

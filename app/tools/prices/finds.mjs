@@ -4,6 +4,9 @@ import { candidates, secondsAt } from '../../core/evaluation/time.mjs';
 import { polygonName } from './market.mjs';
 
 export const NAMES = { ma: 'ma-stack-breakout', gr: 'growth-pullback', pr: 'premarket-movers', vo: 'volume-surges', tr: 'trend-leaders' };
+// The Radar's free data feed is 15 minutes late ('delayed_streaming_900', core/screeners.mjs). What a screener saw at 10:05 were the prices of 09:50,
+// so what it looks for is measured there. The entry stays after 10:05: nobody can buy a find before the Radar shows it.
+export const FEED_LATE = 15;
 export function readFinds(text) {
   const rows = text.trim().split('\n').map((l) => {
     const [day, s, t, x] = l.split(','); if (!/^\d{4}-\d\d-\d\d$/.test(day) || !NAMES[s] || !t || !/^\d{10}$/.test(x)) throw new Error(`a find that cannot be read: ${l}`);

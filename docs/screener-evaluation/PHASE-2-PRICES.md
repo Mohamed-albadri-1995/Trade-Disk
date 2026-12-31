@@ -8,7 +8,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 - Prices are licensed for individual use. They are kept in a private folder outside every git checkout (the code refuses anything else) and are never committed.
 - The Polygon key is read from a file only its owner can open, sent in a header, and removed from every message.
 - Free plan only: at most five requests a minute. If the plan refuses something, the work stops and says so.
-- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 9. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026 (see *Number 4* below), and what counts for a find that cannot be compared (draft 8) on 30 December 2026 (see *Finds that cannot be compared*). All of it before any result. It stays a draft, so nothing can be called Good.
+- U and its limits are unchanged. The method (`app/core/evaluation`) is draft 10. The owner approved number 4, a stricter rule for Promising (draft 6) and the extra protection against luck (draft 7) on 26 December 2026 (see *Number 4* below), and what counts for a find that cannot be compared (draft 8) on 30 December 2026 (see *Finds that cannot be compared*). All of it before any result. It stays a draft, so nothing can be called Good.
 
 ## What is collected
 
@@ -44,7 +44,7 @@ These fill in what the method leaves open. They may not change after results are
 
 - The rules need 10 separate periods. By 23 December there are 21 for a 1-day hold, 7 for 5 days, 4 for 10 and 2 for 20. **So the main 5-day question must read "not enough evidence yet", whatever the numbers look like.**
 - Trend Leaders has 59 finds; 100 are needed.
-- The check of U does not pass for any holding time as it stands, because it asks too early (see *Is U a fair ruler?*). **So no screener can be called Promising in the first report.** A correction is proposed and not applied.
+- The check of U does not pass for any holding time as it stood then, because it asked too early (see *Is U a fair ruler?*). **So no screener could be called Promising in the first report.** The correction was approved the day after (draft 10).
 - Shorts are price-only: borrowing is not known.
 - All finds come from one two-month market. A promising number is a reason to keep watching, not proof.
 - A stock that changed its ticker keeps its past (see *Names, payouts and takeovers*). A company that came out of a cash shell starts at that day, and has no U at first.
@@ -223,9 +223,9 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 
 **Why U is missing so often.** The check asks too early. It begins 60 sessions (intraday) or about 130 sessions (5 days) after the first stored day, but the minute files begin 7 or more sessions later and need as many days again before a U can exist. On the first day asked 100% of the stocks had no U, the largest ones too; from the 9th day asked on it was under 10%, and on the last days 2% to 4% (60 minutes) and 5% to 7% (5 days). For MA Stack Breakout's own finds U is missing in about 0.5% (intraday) to 3% (days). So this says something about the days the check picks, and nothing against U.
 
-**Proposed correction, NOT applied: the owner decides.** Ask a day only if the stock's own minute files reach back at least nine tenths of the preferred past (227 of 252 moves, 108 of 120 days; the method's own line for a short past). A stock that is young or rarely trades would still count as without U. No limit would change. The exact change is in [`check-of-u-proposal.patch`](check-of-u-proposal.patch), saved here before any result was opened so that no result could shape it. It was tried with counts only:
+**Corrected in draft 10 (approved by the owner on 31 December 2026, after the first report).** The correction was written down and saved before any result was opened, so no result could shape it. Ask a day only if the stock's own minute files reach back at least nine tenths of the preferred past (227 of 252 moves, 108 of 120 days; the method's own line for a short past). A stock that is young or rarely trades would still count as without U. No limit would change. In counts:
 
-| Held | As approved: without U (09:35 / noon) | Strong moves | Passes | With the proposal: without U | Strong moves | Would pass |
+| Held | Before: without U (09:35 / noon) | Strong moves | Passes | Since draft 10: without U | Strong moves | Passes |
 |---|---:|---:|---|---:|---:|---|
 | 15 minutes | 11.5% / 11.9% | 19.7% / 17.4% | no, U often missing | 2.2% / 2.8% | 17.5% / 18.0% | yes |
 | 30 minutes | 11.5% / 11.9% | 18.9% / 19.5% | no, U often missing | 2.2% / 2.8% | 16.8% / 17.4% | yes |
@@ -237,7 +237,7 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 | 10 days | 23.0% / 22.5% | 17.0% / 16.6% | no, U often missing | 3.8% / 4.1% | 15.3% / 14.4% | yes |
 | 20 days | 31.0% / 30.2% | 18.1% / 17.4% | no, U often missing | 4.7% / 3.7% | 12.2% / 11.7% | no, too few moves (301) |
 
-With the proposal applied, 342 tests passed, the second calculator agreed on two invented markets (387,570 numbers, 0 different), and three planted mistakes in it were all found. For 20 days there are too few earlier prices either way.
+The second calculator agreed on two invented markets (387,570 numbers, 0 different) and on the real prices, and three mistakes planted in the correction were all found. For 20 days there are too few earlier prices either way, so 20 days can still not be called Promising.
 
 **Short past.** The specification prefers 252 past moves for swing and 120 for intraday, and accepts 120 and 60. A U between the minimum and nine tenths of the preferred number is used, as before; the page now counts those finds and names them, and also those whose stock lately moved much more or much less than in its past. Refusing them would change the method and drop young companies.
 
@@ -308,11 +308,13 @@ For the four screeners only the number of differences was printed; no result of 
 
 ## The first report (30 December 2026)
 
-Made from the restored archive with draft 9 and the approved check of U, exactly as they stood before any result was opened. The report and its results are private: they are with the owner and not in this public repository.
+Made from the restored archive with draft 9 and the check of U as first approved, exactly as they stood before any result was opened. The report and its results are private: they are with the owner and not in this public repository.
 
-## The screeners' facts are measured 15 minutes too late (found after the first report was opened)
+**Made again on 31 December 2026 with draft 10**, which holds the two corrections described above and below. Everything was measured again from the prices, worked out by the second calculator (3,070,664 numbers, 0 different) and compared with what the screen shows (1,046 pages, 282,389 things, 0 different). Not one number of the first report changed, only labels.
 
-The Radar's free data feed is 15 minutes late (`delayed_streaming_900`; its header says so). `features` in `measure.mjs` measures what a screener looks for at the minute the Radar showed the find. That is 15 minutes after the prices the screener had judged. Slow facts hardly change in that time, a pattern of one-minute averages does:
+## The screeners' facts were measured 15 minutes too late (found after the first report was opened, corrected in draft 10)
+
+The Radar's free data feed is 15 minutes late (`delayed_streaming_900`; its header says so). Until draft 9, what a screener looks for (`features` in `measure.mjs`) was measured at the minute the Radar showed the find. That is 15 minutes after the prices the screener had judged. Slow facts hardly change in that time, a pattern of one-minute averages does:
 
 | Minutes before the Radar showed the find | 1-minute averages in rising order | Price at or above its 1-month high |
 |---:|---:|---:|
@@ -327,9 +329,8 @@ The Radar's free data feed is 15 minutes late (`delayed_streaming_900`; its head
 (4,449 finds of MA Stack Breakout between 09:50 and 15:59. The screener asks for both, so both should be near 100% at the right minute.)
 
 - **What it touches:** one condition for giving an answer, that finds and similar stocks differ in what the screener looks for. No price, entry, U, move, percentage, range or result after costs uses these facts. The entry is right as it is: nobody can buy before the Radar shows the find.
-- **Proposed correction, NOT applied: the owner decides.** Measure these facts, for the find and its similar stocks, at the minute the feed's prices belong to: the feed's own 900 seconds earlier, not the minute that happens to fit best. Limits and conditions stay as they are.
-- Tried on a separate copy: not one number of the report changes, only the labels of one screener.
-- Unlike the proposal for the check of U, this one was found after the result had been opened. That is why it is told here and not simply repaired.
+- **Corrected in draft 10 (approved by the owner on 31 December 2026).** These facts are measured, for the find and its similar stocks, at the minute the feed's prices belong to: the feed's own 900 seconds earlier (`FEED_LATE` in `finds.mjs`), not the minute that happens to fit best. Limits and conditions stay as they were. On an invented market the second calculator agrees (194,507 numbers, 0 different) and finds the mistake when it is put back: no delay, twice the delay, or the wrong way.
+- Unlike the correction of the check of U, this one was found after the result had been opened. That is why it was told and asked, and not simply repaired.
 
 ## The page
 

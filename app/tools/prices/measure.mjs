@@ -47,7 +47,7 @@ export function openStock(store, market, t, first = market.sessions.length - 1, 
   });
   // regular hours only, like every entry: at 14:00 a half day is over, and its after-hours price is no price for that minute
   const priceAt = (day, minute) => days.get(day)?.find((b) => b.m >= minute && b.m < minute + LATE && b.m < closeMinute(day))?.o ?? null;
-  return { t, share: s, days, daily, priceAt, listed: daily.some((d) => d.close > 0), scale: s.scale };
+  return { t, share: s, days, daily, priceAt, listed: daily.some((d) => d.close > 0), from: lo, scale: s.scale };
 }
 
 // what one share of a company that was bought had become by session j: the cash, and the shares received instead at their

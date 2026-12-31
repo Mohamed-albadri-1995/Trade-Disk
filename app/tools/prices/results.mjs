@@ -14,6 +14,7 @@ import { clock } from '../../core/evaluation/time.mjs';
 import { evaluate } from '../../core/evaluation/verdict.mjs';
 import { jobs } from './collect.mjs';
 import { fetchEps, grew } from './earnings.mjs';
+import { FEED_LATE } from './finds.mjs';
 import { openMarket } from './market.mjs';
 import { dayResult, features, openStock, result } from './measure.mjs';
 import { rulerCheck, rulerOf, sample } from './ruler.mjs';
@@ -32,7 +33,7 @@ export function measure(t, moments, { store, market, eps = null }) {
   const out = {}, at = [...moments].map(([k, f]) => ({ k, f, i: market.index.get(f.entry.session) }));
   for (const l of Map.groupBy(at, (x) => market.share(t, x.i)).values()) {       // nearly always one share; two when the name went to another
     const all = l.map((x) => x.i), s = openStock(store, market, t, Math.min(...all), Math.max(...all));
-    for (const { k, f, i } of l) { const seen = clock(f.discovered), { dollarVol } = market.measures(t, market.sessions[i - 1], i), e = eps?.(i); out[k] = { listed: s.listed, ...result(s, market, f.entry, { dollarVol }), intraday: dayResult(s, market, f.entry, { dollarVol }), features: features(s, market, seen, e ? grew(e, seen.day) : null) }; }
+    for (const { k, f, i } of l) { const seen = clock(f.discovered - 60 * FEED_LATE), { dollarVol } = market.measures(t, market.sessions[i - 1], i), e = eps?.(i); out[k] = { listed: s.listed, ...result(s, market, f.entry, { dollarVol }), intraday: dayResult(s, market, f.entry, { dollarVol }), features: features(s, market, seen, e ? grew(e, seen.day) : null) }; }
   }
   return out;
 }

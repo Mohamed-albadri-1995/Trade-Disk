@@ -313,20 +313,18 @@ def grown(filed,day):
     q,y=up(Q),up(Y); return None if q is None or y is None else int(q>=25 and y>=25)
 def seen_(l,number): d={}; [d.__setitem__((day,m),d.get((day,m)) or number(i)) for day,m,i in sorted(l)]; return [(*k,c) for k,c in d.items()]
 def work(job):
-    t,moments,ordinary,seen=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=lambda c:rd('eps/'+c) if c and os.path.exists(f'{D}/eps/{c}.json.gz') else None; sig={(d,m):signals(t,B,d,m,eps(c)) for d,m,c in seen}
+    t,moments,ordinary,seen=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=lambda c:rd('eps/'+c) if c and os.path.exists(f'{D}/eps/{c}.json.gz') else None; sig={(d,m):signals(t,B,d,m-15,eps(c)) for d,m,c in seen}      # the Radar's prices are 15 minutes old when it shows a find
     for i,m in moments:
         x=facts(t,i-1); dv=x['dollarVol'] if x else None
         for track,l in HOURS.items():
             for h in l: out[i,m,h]=look(t,B,i,m,h,track=='intraday',dv,memo,N)
     tally={}
-    if ordinary:      # the check of U: moves before the first list, never overlapping
+    if ordinary is not None:      # the check of U: moves before the first list, never overlapping, and only where the files hold nine tenths of the past that is wanted
         for track,l in HOURS.items():
             for h in l:
                 for m in(575,720):
-                    c=Counter(); k=0
-                    for i in range(60 if track=='intraday' else 121,first,10):
-                        use=track=='intraday' or (i>=120+h and k%math.ceil(h/10)==0); k+=1
-                        if not use: continue
+                    c=Counter()
+                    for i in range(max(0,ordinary-273)+(108 if track=='intraday' else 227+h),first,20 if h==20 else 10):
                         y=look(t,B,i,m,h,track=='intraday',None,memo,first)
                         if y[0] not in('ok','baseline-insufficient','baseline-no-movement'): continue
                         c['moves']+=1
@@ -369,8 +367,9 @@ def main():
     once={}      # the check of U asks each share once, in the order of the names
     for i,u in sorted((i,u) for u in need for i,_ in need[u]): once.setdefault(called(u,i),u)
     all_=list(dict.fromkeys(once[t] for t in sorted(once))); step=max(1,len(all_)/600); sample={all_[int(k*step)] for k in range(min(600,len(all_)))}; MOVE={}; tally=defaultdict(Counter); held=Counter()
+    def opened(u): names=[(called(u,i),i) for i,_ in need[u]]; return min(names)[1]      # its files begin 273 sessions before its first use under its first name
     with multiprocessing.get_context('fork').Pool(int(CPU or 4)) as pool:
-        for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),t in sample,seen_(when[t],lambda i:number(t,i))) for t in sorted(need,key=lambda t:-len(need[t]))],4):
+        for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),opened(t) if t in sample else None,seen_(when[t],lambda i:number(t,i))) for t in sorted(need,key=lambda t:-len(need[t]))],4):
             for k,v in sig.items(): SIG[(t,*k)]=v
             for k,v in out.items(): MOVE[(t,*k)]=v
             for k,v in c.items(): tally[k]+=v; held[k]+=1
