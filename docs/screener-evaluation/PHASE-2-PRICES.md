@@ -396,6 +396,16 @@ The approved page, unchanged, as a tab in Radar. Results made from licensed pric
 - The page itself holds no numbers. It asks for a small summary first and for the stocks behind a card only when it is opened.
 - It has its own address inside the tool (`/radar/evaluation.html`) and is shown in a frame of the same site, so that the approved page stays one file for the tool, for the demo and for sending.
 
+## The History tab instead of Research (31 December 2026)
+
+Asked for by the owner: open a screener, pick a day, and see every stock it found with its chart from the moment it appeared, until the end of that day or 1, 5, 10 or 20 market days later. Whether a screener is any good is now the Evaluation's question alone, so the old Research pages (Overview, Same day, Held longer) are gone. The nightly records behind them stay (`radar_signal_outcome`); the results in the list come from there.
+
+- **One reference point for every chart: the day and the time the stock was found.** The mark says both, what came before is paler, and no view shows anything after the chosen time, the daily one neither. In the old tab the daily chart ran until today, and a 1-minute chart that could not be loaded left nothing else to look at.
+- **No price key needed.** The list uses the 5-minute prices Radar saves every day, and Yahoo's for the days after. Only the 1-minute view asks Polygon.
+- **Prices are those of the day of the find,** also when the stock was split since. The days end on the official closing price, as the results do.
+- **Checked on 11 November and 29 December 2026:** 192 results of 53 finds were worked out a second time from the candles behind the charts. 186 ended the same to within 0.06 points, two were 0.07 off, and four, all of one stock that was split since, up to 0.8. The highest and lowest point can differ a little more, because the candle of the find can begin before it.
+- Code: `app/api/registers.mjs` (`day`, `charts`), `app/ui-radar/src/history.jsx`, `findview.js`, `bigchart.jsx`; tests in `app/test/history.test.mjs`.
+
 ## Keeping the data
 
 **The complete archive was restored and compared on 30 December 2026.** The collection ended at 20:41 UTC with 21,838 files; with the company earnings and the finds it is 22,561 files and 3,718,757,669 bytes. Everything was downloaded from the bucket into an empty folder and compared with the original by a separate script, by name, size and SHA-256: 22,561 files in both, 0 different, none missing. All results are calculated from that restored copy.

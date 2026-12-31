@@ -8,7 +8,7 @@ import { Market } from './market.jsx';
 import { Settings } from './settings.jsx';
 import { Analysis } from './analysis.jsx';
 import { DataView } from './data.jsx';
-import { Research } from './research.jsx';
+import { History } from './history.jsx';
 import { Evaluation } from './evaluation.jsx';
 
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 700;
@@ -169,7 +169,7 @@ export default function App() {
   // holds those same live cards. So the badge reads LIVE throughout — it only falls
   // back to DEMO in Commercial mode before a licensed engine is wired.
   const badge = useMemo(() => {
-    if (screen === 'analysis' || screen === 'data' || screen === 'research' || screen === 'evaluation') return { hide: true };   // these own their own header / need no live badge
+    if (screen === 'analysis' || screen === 'data' || screen === 'history' || screen === 'evaluation') return { hide: true };   // these own their own header / need no live badge
     // the scanner says how far behind the market its data is (15 minutes without a paid TradingView feed)
     const delay = screen !== 'market' && scanInfo?.delayMin ? ` · ${scanInfo.delayMin}-MIN DELAYED` : '';
     // outside trading hours nothing is moving: say so instead of "LIVE"
@@ -210,7 +210,7 @@ export default function App() {
         {screen === 'market' && <Market snapshot={market} onNav={nav} onToast={toast} />}
         {screen === 'settings' && <Settings onToast={toast} onNav={nav} />}
         {screen === 'data' && <DataView onToast={toast} onBack={() => nav('settings')} />}
-        {screen === 'research' && <Research />}
+        {screen === 'history' && <History evaluation={evaluation} />}
         {screen === 'evaluation' && <Evaluation theme={theme} />}
         {screen === 'analysis' && (
           <Analysis stock={selectedStock} saved={!!selectedStock && shortlist.has(selectedStock.t)} onToggleStar={onToggleStar} onNav={nav} onToast={toast} />

@@ -82,7 +82,7 @@ export async function tick(client = admin, now = new Date()) {
   return { fired, done: Promise.all(jobs) };
 }
 
-// what happened after each signal, for the Research screen (needs the day's labels first)
+// what happened after each signal, for the History tab (needs the day's labels first)
 const outcomes = (client, o, now) => updateOutcomes(client, o, { now }).then((r) => console.log('[scheduler] outcomes', JSON.stringify(r))).catch((e) => console.log('[scheduler] outcomes error', e.message));
 
 export function startScheduler() {

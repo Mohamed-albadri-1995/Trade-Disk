@@ -22,7 +22,8 @@ const MIN_BARS = 15;
 // priceOverlays/oscOverlays: [{ color, series (aligned to bars), dashed? }]
 // markers: [{ t, dir:'up'|'down', color }]
 // focus: { index, label } — the bar to centre on and highlight; initialCount: bars shown at first
-export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [], markers = [], height = 420, intraday = false, focus = null, initialCount = 0 }) {
+// intraday: the candles are of one day (hours under the chart); times: the read-out names the minute
+export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [], markers = [], height = 420, intraday = false, times = intraday, focus = null, initialCount = 0 }) {
   const wrap = useRef(null), cv = useRef(null);
   const [w, setW] = useState(900);
   const [hover, setHover] = useState(null);
@@ -193,7 +194,7 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
       <canvas ref={cv} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !pointers.current.size) setHover(null); }}
         style={{ cursor: gesture.current ? 'grabbing' : 'crosshair', touchAction: 'none' }} />
-      {hb && <div className="qpchart-tip"><b>{intraday ? `${etDate(hb.t)} ${etTime(hb.t)}` : etDate(hb.t)}</b><span>O {fmt(hb.o)}</span><span>H {fmt(hb.h)}</span><span>L {fmt(hb.l)}</span><span>C {fmt(hb.c)}</span><span className="muted">V {fmtInt(hb.v)}</span></div>}
+      {hb && <div className="qpchart-tip"><b>{times ? `${etDate(hb.t)} ${etTime(hb.t)}` : etDate(hb.t)}</b><span>O {fmt(hb.o)}</span><span>H {fmt(hb.h)}</span><span>L {fmt(hb.l)}</span><span>C {fmt(hb.c)}</span><span className="muted">V {fmtInt(hb.v)}</span></div>}
       <div className="qpchart-nav">
         {btn('◀', 'Earlier', () => pan(-step), s0 === 0)}
         {btn('−', 'Zoom out', () => zoom(1.5), vCount >= bars.length)}

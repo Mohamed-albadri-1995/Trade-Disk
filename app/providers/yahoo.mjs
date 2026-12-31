@@ -13,8 +13,9 @@ const CHART = 'https://query1.finance.yahoo.com/v8/finance/chart/';
 // Yahoo's own one-letter exchange endings (London .L, Frankfurt .F, Toronto Venture .V) stay.
 export const dashed = (s) => String(s).toUpperCase().replace(/^([A-Z]+)(?:\.([A-EG-KM-UW-Z])|\/([A-Z]{1,2}))$/, (_, a, b, c) => `${a}-${b || c}`);
 
-export async function chart(symbol, { range = '1y', interval = '1d' } = {}) {
-  const u = `${CHART}${encodeURIComponent(dashed(symbol))}?range=${range}&interval=${interval}`;
+// The time is a range up to now ('1y') or, with from and to (seconds), any window Yahoo still keeps.
+export async function chart(symbol, { range = '1y', interval = '1d', from, to } = {}) {
+  const u = `${CHART}${encodeURIComponent(dashed(symbol))}?${from ? `period1=${from}&period2=${to}` : `range=${range}`}&interval=${interval}`;
   const res = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`Yahoo ${symbol}: HTTP ${res.status}`);
   const j = await res.json();

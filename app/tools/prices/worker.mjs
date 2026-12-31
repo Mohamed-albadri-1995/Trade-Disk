@@ -17,7 +17,7 @@ import { newKeys, signed, unseal } from '../../core/sealed.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
 import { clock } from '../../core/evaluation/time.mjs';
 import { KEYS, MANIFEST, PROBE, each, filesIn } from './bucket.mjs';
-import { SHARED, client } from './client.mjs';
+import { client } from './client.mjs';
 import { beside, lastFinished } from './collect.mjs';
 import { NAMES } from './finds.mjs';
 import { CHANGES } from './keeper.mjs';
@@ -74,7 +74,7 @@ export async function takeFinds({ tool, keys, since, fetch = globalThis.fetch, n
 }
 
 // one night. main, copy: what openS3 gives (copy may be missing)
-export async function night({ main, copy = null, tool, folder, minutes = 1300, now = Date.now, log = console.log, fetch = globalThis.fetch, updating = update, api = (key) => client({ key, gap: SHARED }) }) {
+export async function night({ main, copy = null, tool, folder, minutes = 1300, now = Date.now, log = console.log, fetch = globalThis.fetch, updating = update, api = (key) => client({ key }) }) {
   const keys = await keysOf(main); log(`the tool knows this program by: ${keys.open}`); if (!tool) { log('waiting for the address of the tool'); return { status: 'waiting' }; }
   const is = await main.get('current.json.gz'), current = is ? json(is.bytes) : null, last = lastFinished(now()); if (current?.until === last && current.method === METHOD.version) { log(`nothing new since ${last}`); return { status: 'nothing new', until: last }; }
   const root = resolve(folder); if (existsSync(root) && readdirSync(root).length) throw new Error('the working folder must be empty'); const store = openStore(root), to = []; let saving = Promise.resolve(), timer = null, failed = null;

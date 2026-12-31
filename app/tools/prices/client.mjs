@@ -1,8 +1,8 @@
-// Price research — one careful caller for the free Polygon plan: five requests a minute, never more.
+// Price research — one careful caller for the free Polygon plan, which allows five requests a minute.
 // The key travels in a header, never in an address, and is taken out of every message.
 // A refusal by the plan stops the work and is reported; nothing is ever bought or worked around.
-// The tool uses the same key for its charts and strategy tests. The program that runs every night therefore takes only four a minute (SHARED), and after
-// "too many requests" it asks nothing for a whole minute, so that the tool can go first.
+// The tool uses the same key for its charts and strategy tests. So this caller takes only four a minute (SHARED), by night and by hand: one is always
+// left for the tool. After "too many requests" it asks nothing for a whole minute, so that the tool can go first.
 import { readFileSync, statSync } from 'node:fs';
 
 const BASE = 'https://api.polygon.io'; export const SHARED = 15000;
@@ -14,7 +14,7 @@ export function readKey(path) {
   const key = readFileSync(path, 'utf8').trim(); if (key.length < 12) throw new Error('the key file is empty'); return key;
 }
 
-export function client({ key, gap = 12500, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+export function client({ key, gap = SHARED, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   let next = 0, calls = 0; const clean = (s) => String(s ?? '').replaceAll(key, '[key]').slice(0, 300);
   // path: starts with '/'. → the answer, or null when there is no such thing (404)
   async function get(path) {
