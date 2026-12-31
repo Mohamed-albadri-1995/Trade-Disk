@@ -1,9 +1,11 @@
 // Price research — one careful caller for the free Polygon plan: five requests a minute, never more.
 // The key travels in a header, never in an address, and is taken out of every message.
 // A refusal by the plan stops the work and is reported; nothing is ever bought or worked around.
+// The tool uses the same key for its charts and strategy tests. The program that runs every night therefore takes only four a minute (SHARED), and after
+// "too many requests" it asks nothing for a whole minute, so that the tool can go first.
 import { readFileSync, statSync } from 'node:fs';
 
-const BASE = 'https://api.polygon.io';
+const BASE = 'https://api.polygon.io'; export const SHARED = 15000;
 export class Restricted extends Error {}
 
 export function readKey(path) {
@@ -27,7 +29,7 @@ export function client({ key, gap = 12500, fetch = globalThis.fetch, sleep = (ms
       if (res.status === 401 || res.status === 402 || res.status === 403) throw new Restricted(`Polygon refused (${res.status}): ${why}`);
       if (res.status >= 400 && res.status < 500 && res.status !== 429) throw new Error(`Polygon ${res.status}: ${why}`);
       if (tries >= 6) throw new Error(`no answer after ${tries} tries (${res.status}): ${why}`);
-      next = now() + Math.max(gap, Math.min(120000, 15000 * 2 ** (tries - 1)));
+      next = now() + Math.max(gap, res.status === 429 ? 60000 : 0, Math.min(120000, 15000 * 2 ** (tries - 1)));
     }
   }
   // a long list, page by page; the next page's address must be Polygon's own

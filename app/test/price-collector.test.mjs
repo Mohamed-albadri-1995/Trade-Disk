@@ -3,14 +3,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Restricted, client, readKey } from '../tools/prices/client.mjs';
+import { Restricted, SHARED, client, readKey } from '../tools/prices/client.mjs';
 import { collect, jobs, lastFinished, sessionsBetween } from '../tools/prices/collect.mjs';
 import { openStore, pack, safe, unpack } from '../tools/prices/store.mjs';
 
 const KEY = 'secret-key-1234567890', folder = () => mkdtempSync(join(tmpdir(), 'prices-')), NOW = Date.parse('2026-12-24T12:00:00Z');
 const reply = (status, body) => ({ ok: status < 300, status, json: async () => body });
 // a pretend clock and a pretend Polygon: answers = [path → reply], every request is remembered
-function fake(answer) { let t = NOW; const seen = []; return { seen, now: () => t, api: client({ key: KEY, now: () => t, sleep: async (ms) => { t += ms; }, fetch: async (url, o) => { seen.push({ at: t, url: String(url), o }); return answer(String(url), seen.length); } }) }; }
+function fake(answer, o = {}) { let t = NOW; const seen = []; return { seen, now: () => t, api: client({ ...o, key: KEY, now: () => t, sleep: async (ms) => { t += ms; }, fetch: async (url, o) => { seen.push({ at: t, url: String(url), o }); return answer(String(url), seen.length); } }) }; }
 
 test('prices: the folder is private and never inside a git checkout', () => {
   const d = folder(), s = openStore(join(d, 'p')); assert.equal(statSync(s.root).mode & 0o777, 0o700); s.write('days/b', { x: 1 }); assert.deepEqual(s.read('days/b'), { x: 1 }); assert.equal(statSync(join(s.root, 'days/b.json.gz')).mode & 0o777, 0o600);
@@ -28,6 +28,10 @@ test('prices: never more than five requests a minute, also after errors', async 
   const f = fake((u, n) => (n % 3 === 0 ? reply(429, {}) : n % 5 === 0 ? reply(500, {}) : reply(200, {}))); for (let i = 0; i < 12; i++) await f.api.get('/x');
   for (let i = 5; i < f.seen.length; i++) assert.ok(f.seen[i].at - f.seen[i - 5].at >= 60000);
   const g = fake(() => reply(503, {})); await assert.rejects(g.api.get('/x'), /no answer after 6/); assert.equal(await fake(() => reply(404, {})).api.get('/x'), null);
+});
+test('prices: the nightly program leaves room for the tool, which uses the same key', async () => {
+  const f = fake(() => reply(200, {}), { gap: SHARED }); for (let i = 0; i < 9; i++) await f.api.get('/x'); for (let i = 4; i < 9; i++) assert.ok(f.seen[i].at - f.seen[i - 4].at >= 60000);
+  const g = fake((u, n) => (n === 2 ? reply(429, {}) : reply(200, {})), { gap: SHARED }); await g.api.get('/x'); await g.api.get('/x'); assert.ok(g.seen[2].at - g.seen[1].at >= 60000, 'somebody else is asking: a whole minute of silence');
 });
 test('prices: a refusal by the plan stops everything and is reported', async () => {
   const d = folder(), s = openStore(d); s.write('want', { days: ['2026-12-21', '2026-12-22'] }); const f = fake(() => reply(403, { message: 'please upgrade' }));

@@ -39,6 +39,7 @@ def table(what,t,rows):
 def link(k,r): return f"{r['s']} ›|{when(k,r)}"
 for P in said:
     if P['at']=='home':
+        w=V.get('verdict'); eq('up to when',[x for x in P['notes'] if x.startswith('Numbers')],[f"Numbers up to {day(w['numbers'])}, new after every trading day.|Verdicts of {day(w['until'])}, new once a month. The next one comes after {day(w['next'])}."] if w else [])
         for (k,h),t in zip(H,P['holds']): x=max(c['periods'] for c in V['cards'][str(h)]); eq('holding times',t.replace(' main test','').replace('|main test',''),f"{hold(k,h)}|{x} separate time periods, enough|›" if x>=10 else f"{hold(k,h)}|{x} of the 10 separate time periods needed|›")
         continue
     if P['at']=='ruler':
@@ -48,9 +49,9 @@ for P in said:
                 for a in V['ruler'][f"{T['key']}|{h}"]['at']: w.append(['',f"{hold(T['key'],h)}|{a['minute']//60:02d}:{a['minute']%60:02d} · {a['moves']:,} moves",*[pc(a[q]) if a[q] is not None else '–' for q in('up','down')],(pc(a['strong']) if a['strong'] is not None else '–')+'|'+BAD[a['why']]])
             table('check of U',s['tables'][0],w)
         continue
-    k,h=H[P['i']]; C=V['cards'][str(h)]; track='Intraday' if k=='intraday' else 'Swing'
+    k,h=H[P['i']]; C=[c for c in V['cards'][str(h)] if not c.get('gone')]; gone=len(V['cards'][str(h)])-len(C); track='Intraday' if k=='intraday' else 'Swing'
     if P['at']=='cards':
-        eq('title of the cards',P['h1'],f'{track}: {hold(k,h).lower()}'); eq('number of cards',len(P['sections']),len(C))
+        eq('title of the cards',P['h1'],f'{track}: {hold(k,h).lower()}'); eq('number of cards',len(P['sections']),len(C)); eq('deleted screeners are told',[x for x in P['notes'] if 'deleted' in x],[f"{gone} deleted or changed screener{'s are' if gone>1 else ' is'} not shown, but still counted: otherwise the others would look better than they are."] if gone else [])
         for c,s in zip(C,P['sections']):
             eq('card: name and label',(s['h2'][0],s['pill']),(c['name'],c['label'])); eq('card: headline',s['h2'][1],c['headline']); eq('card: text',c['text'] in s['p'],True); eq('card: not on an exchange',[x for x in s['p'] if 'US exchange' in x],[f"Only stocks on a US exchange are judged. Left out: {c['outside']:,} other find{'s' if c['outside']>1 else ''}."] if c['outside'] else [])
             if not c['compared']: eq('card without finds',(s['diffs'],s['res'],s['tris']),([],[],[])); continue

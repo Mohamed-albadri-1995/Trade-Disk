@@ -23,7 +23,7 @@ export const program = (folder, log = console.log) => (file, ...args) => new Pro
 
 // Is U a fair measure? That is asked of the time before the first find (ruler.mjs), so the answer stays the same from day to day. It is asked anew when the method is new
 const newMethod = (store) => { const v = store.list('verdict').at(-1); return !store.has('ruler') || (v && store.read(`verdict/${v}`).method !== METHOD.version); };
-export async function update({ store, api, run, minutes, csv = null, screeners = [], now = Date.now, log = console.log, collecting = collect, workers = Math.min(4, availableParallelism()), saved = async () => {} }) {
+export async function update({ store, api, run, minutes, csv = null, screeners = [], now = Date.now, log = console.log, collecting = collect, workers = Math.min(4, availableParallelism()), saved = async () => {}, whole = async () => {} }) {
   const end = now() + minutes * 60000, step = async (name) => { log(`${new Date(now()).toISOString().slice(11, 16)} ${name}`); await run('nightly.mjs', name); };
   // everything planned so far; what failed is asked once more. Stops the update if something stays missing
   const gather = async () => {
@@ -35,6 +35,7 @@ export async function update({ store, api, run, minutes, csv = null, screeners =
   };
   if (csv != null) log(`${addFinds(store, csv, day(now()), screeners)} new sightings`);
   await step('open'); await gather(); await step('names'); await step('details'); await gather(); await step('industries'); await step('match'); await step('records'); await gather(); await step('minutes'); await gather(); await step('earnings'); await saved();
+  await whole();      // from here on the minutes of all stocks are read (worker.mjs brings them only now)
   // the numbers of the last update are thrown away and worked out again
   const all = (what) => { rmSync(join(store.root, what), { recursive: true, force: true }); return Promise.all(Array.from({ length: workers }, (_, i) => run('results.mjs', { measured: 'measure', ruler: 'ruler' }[what], `${i}/${workers}`))); };
   await all('measured'); if (newMethod(store)) { await all('ruler'); await run('results.mjs', 'ruler'); } await run('results.mjs', 'report'); await saved(); return { until: store.read('want').days.at(-1) };

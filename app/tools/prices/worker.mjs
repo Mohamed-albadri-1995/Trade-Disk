@@ -17,7 +17,7 @@ import { newKeys, signed, unseal } from '../../core/sealed.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
 import { clock } from '../../core/evaluation/time.mjs';
 import { KEYS, MANIFEST, PROBE, each, filesIn } from './bucket.mjs';
-import { client } from './client.mjs';
+import { SHARED, client } from './client.mjs';
 import { beside, lastFinished } from './collect.mjs';
 import { NAMES } from './finds.mjs';
 import { CHANGES } from './keeper.mjs';
@@ -35,9 +35,13 @@ export async function see(s3) { const m = await s3.get(MANIFEST), there = await 
 // What can be worked out again is never kept in a bucket. Of the report's old pages only the names are needed here, and the summaries give those;
 // the parts of a page without its summary come too, so that a half-saved page is not made a second time under the same name
 const AGAIN = /^(measured|ruler)\//, version = (n) => n.replace(/_(summary|[a-z0-9]+_\d+)\.json\.gz$/, '');
-export async function bring(root, { s3, known, there }) {
+// The minutes themselves (parts/) are nearly the whole archive, and only the calculation at the end reads them. Without `all` they stay away, so that the
+// hours of collecting need little room; only those of a stock that is not complete come at once, because the collector goes on from them.
+// What is in the folder already is not brought again: it may be newer
+export async function bring(root, { s3, known, there }, { all = true } = {}) {
+  const later = (n) => !all && n.startsWith('parts/') && there.has(`minutes/${n.split('/')[1]}.json.gz`);
   for (const n of Object.keys(known)) if (!there.has(n)) throw new Error(`${n} was saved and is gone`);
-  const whole = new Set([...there.keys()].filter((n) => n.endsWith('_summary.json.gz')).map(version)), names = [...there.keys()].filter((n) => n.endsWith('.json.gz') && n !== MANIFEST && n !== PROBE && !AGAIN.test(n) && !(n.startsWith('page/') && !n.endsWith('_summary.json.gz') && whole.has(version(n)))); let bytes = 0;
+  const whole = new Set([...there.keys()].filter((n) => n.endsWith('_summary.json.gz')).map(version)), names = [...there.keys()].filter((n) => n.endsWith('.json.gz') && n !== MANIFEST && n !== PROBE && !AGAIN.test(n) && !(n.startsWith('page/') && !n.endsWith('_summary.json.gz') && whole.has(version(n))) && !later(n) && !existsSync(resolve(root, n))); let bytes = 0;
   await each(names, async (n) => {
     const p = resolve(root, n), b = (await s3.get(n))?.bytes; if (!p.startsWith(`${root}/`)) throw new Error('a name may not leave the folder'); if (!b) throw new Error(`${n} is gone`);
     if (known[n] && !CHANGES.has(n)) { if (b.length !== known[n][0] || sha(b) !== known[n][1]) throw new Error(`${n} is not as it was saved`); } else json(b);       // saved, but the program was stopped before it could note it: whole if it can be read
@@ -48,7 +52,7 @@ export async function bring(root, { s3, known, there }) {
 // Saves what is new. The files that change are read first and written last, `current` after all others: it never names a page that is not there yet
 export async function keep(root, to) {
   const read = (n) => readFileSync(join(root, n)), order = (n) => (n === 'current.json.gz' ? 1 : 0), changing = [...CHANGES].filter((n) => n !== MANIFEST && n !== PROBE && existsSync(join(root, n))).sort((a, b) => order(a) - order(b)).map((n) => [n, read(n)]); let sent = 0;
-  const put = async (n, b, tag) => { const now = await to.s3.put(n, b, tag); if (!now) throw new Error(`${n}: the bucket holds another file under this name, and nothing was replaced`); to.known[n] = [b.length, sha(b)]; sent++; return now; };
+  const put = async (n, b, tag) => { const now = await to.s3.put(n, b, tag); if (!now) throw new Error(`${n}: the bucket holds another file under this name, and nothing was replaced`); to.known[n] = [b.length, sha(b)]; to.there.set(n, { size: b.length, tag: now }); sent++; return now; };
   await each(filesIn(root).filter((n) => !CHANGES.has(n) && !AGAIN.test(n) && !to.known[n]), async (n) => { await put(n, read(n), null); }, AT_ONCE);
   for (const [n, b] of changing) if (to.known[n]?.[1] !== sha(b)) to.tags.set(n, await put(n, b, to.tags.get(n) ?? null));
   if (sent) { const b = gzipSync(JSON.stringify(to.known)), now = await to.s3.put(MANIFEST, b, to.tags.get(MANIFEST) ?? null); if (!now) throw new Error('another program saved into this bucket at the same time'); to.tags.set(MANIFEST, now); } return sent;
@@ -70,15 +74,15 @@ export async function takeFinds({ tool, keys, since, fetch = globalThis.fetch, n
 }
 
 // one night. main, copy: what openS3 gives (copy may be missing)
-export async function night({ main, copy = null, tool, folder, minutes = 1300, now = Date.now, log = console.log, fetch = globalThis.fetch, updating = update, api = (key) => client({ key }) }) {
+export async function night({ main, copy = null, tool, folder, minutes = 1300, now = Date.now, log = console.log, fetch = globalThis.fetch, updating = update, api = (key) => client({ key, gap: SHARED }) }) {
   const keys = await keysOf(main); log(`the tool knows this program by: ${keys.open}`); if (!tool) { log('waiting for the address of the tool'); return { status: 'waiting' }; }
   const is = await main.get('current.json.gz'), current = is ? json(is.bytes) : null, last = lastFinished(now()); if (current?.until === last && current.method === METHOD.version) { log(`nothing new since ${last}`); return { status: 'nothing new', until: last }; }
   const root = resolve(folder); if (existsSync(root) && readdirSync(root).length) throw new Error('the working folder must be empty'); const store = openStore(root), to = []; let saving = Promise.resolve(), timer = null, failed = null;
   const save = () => { const p = saving.then(async () => { for (const x of to) { const n = await keep(root, x); if (n) log(`${new Date(now()).toISOString().slice(11, 16)} ${n} files saved`); } }); saving = p.catch(() => {}); return p; };
   try {
-    to.push(await see(main)); const had = await bring(root, to[0]); log(`${had.files} files, ${Math.round(had.bytes / 1e6)} MB`); if (copy) to.push(await see(copy)); if (!store.has('want')) throw new Error('the archive has no plan yet');
+    to.push(await see(main)); const fetchAll = async (all) => { const had = await bring(root, to[0], { all }); log(`${had.files} files, ${Math.round(had.bytes / 1e6)} MB`); }; await fetchAll(false); if (copy) to.push(await see(copy)); if (!store.has('want')) throw new Error('the archive has no plan yet');
     const handed = store.list('finds').at(-1)?.slice(0, 10) ?? store.read('want').lists[0], { csv, left, screeners, key } = await takeFinds({ tool, keys, since: beside(handed, -10), fetch, now }); if (Object.keys(left).length) log('finds not used', JSON.stringify(left));
-    timer = setInterval(() => { save().catch((e) => log(`not saved: ${e.message}`)); }, EVERY); const r = await updating({ store, api: api(key), run: program(root, log), minutes, csv, screeners, now, log }); clearInterval(timer); await save(); log(`done up to ${r.until}`); return { status: 'done', until: r.until };
+    timer = setInterval(() => { save().catch((e) => log(`not saved: ${e.message}`)); }, EVERY); const r = await updating({ store, api: api(key), run: program(root, log), minutes, csv, screeners, now, log, whole: () => fetchAll(true) }); clearInterval(timer); await save(); log(`done up to ${r.until}`); return { status: 'done', until: r.until };
   } catch (e) { failed = e; } finally { clearInterval(timer); }
   // the page has to say that its numbers are not the newest. The next report starts a new page, without this
   if (!failed.paused && store.has('current')) store.write('current', { ...store.read('current'), problem: { at: new Date(now()).toISOString(), why: String(failed.message).slice(0, 300) } });
@@ -87,5 +91,6 @@ export async function night({ main, copy = null, tool, folder, minutes = 1300, n
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   process.umask(0o077); const e = process.env, of = (p) => (e[`${p}_BUCKET`] ? openS3({ endpoint: e[`${p}_ENDPOINT`], bucket: e[`${p}_BUCKET`], region: e[`${p}_REGION`], id: e[`${p}_ID`], secret: e[`${p}_SECRET`] }) : null);
-  night({ main: of('S3') ?? (() => { throw new Error('the bucket is not set up'); })(), copy: of('COPY'), tool: e.TOOL_URL, folder: e.FOLDER || join(tmpdir(), 'prices'), minutes: Number(e.MINUTES) || 1300 }).then(() => process.exit(0), (x) => { console.error(x.message); process.exit(1); });
+  const start = async () => { const main = of('S3'); if (!main) throw new Error('the bucket is not set up'); return night({ main, copy: of('COPY'), tool: e.TOOL_URL, folder: e.FOLDER || join(tmpdir(), 'prices'), minutes: Number(e.MINUTES) || 1300 }); };
+  start().then(() => process.exit(0), (x) => { console.error(x.message); process.exit(1); });
 }

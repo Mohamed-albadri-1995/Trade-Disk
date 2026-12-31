@@ -105,7 +105,7 @@ band=lambda x,U:(lambda z:1 if z>=1.5 else -1 if z<=-1.5 else 0)(math.log(1+x)/U
 
 # ---- the raw files
 D,FINDS,CPU=(sys.argv+[None]*4)[1:4]; NY=ZoneInfo('America/New_York'); rd=lambda n:json.load(gzip.open(f'{D}/{n}.json.gz')); safe=lambda t:re.sub('[^A-Z0-9]',lambda m:'_%x'%ord(m[0]),t)
-HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24','2027-11-26'}; cl=lambda d:780 if d in HALF else 960
+HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24','2027-11-26','2028-07-03','2028-11-24'}; cl=lambda d:780 if d in HALF else 960
 def load(more=()):
     """every day file as tables: [day, share]; a share that did not trade is empty. A share is followed through its names, day by day"""
     global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,PAID,END,RECORDS,NUMBER,CODES,listed,want
@@ -275,6 +275,7 @@ def look(k,B,i,m,h,intra,dv,memo,until):
     return ('ok',g,U,n,max(0,math.log(hi/p))/U,max(0,-math.log(lo/p))/U,up,dn)
 # ---- what the screeners look for, at the moment a stock was seen, from bars that had ended by then. Before the open the day's own figures are those of the session before
 SIGNALS={'trend-leaders':(('trend','relativeVolume'),('trendNow','volumeNow')),'premarket-movers':(('premarketVolume',),('relativeVolume',)),'volume-surges':(('relativeVolume',),()),'ma-stack-breakout':(('monthHigh','stackNow'),()),'growth-pullback':(('earningsGrowth','pullback'),('sixMonths',))}      # (the idea itself, supporting rules)
+MINE=re.compile(r'[^~|,]{1,80}~[0-9a-f]{10}')      # a screener built by the owner: a number and the fingerprint of its rules. All that is known: that day it picked the find, and it did not pick the similar stocks
 def plain(x,n): return sum(x[-n:])/n if len(x)>=n else None
 def smooth(x,n):
     if len(x)<3*n: return None
@@ -348,7 +349,7 @@ SEEN={}      # (screener, share, entry day) -> the day and minute of the first s
 def sightings():
     rows=[]
     for l in open(FINDS).read().strip().split('\n'):
-        d,c,t,x=l.split(','); t=re.sub(r'/P([A-Z]?)$',r'p\1',t); t=re.sub(r'/(WS|W)$','.WS',t); t=re.sub(r'/U$','.U',t).replace('/','.'); rows.append((int(d[:4])+(x[:2]=='01' and d[5:7]=='12'),x,d,CODE[c],t))
+        d,c,t,x=l.split(','); t=re.sub(r'/P([A-Z]?)$',r'p\1',t); t=re.sub(r'/(WS|W)$','.WS',t); t=re.sub(r'/U$','.U',t).replace('/','.'); rows.append((int(d[:4])+(x[:2]=='01' and d[5:7]=='12'),x,d,CODE.get(c) or MINE.fullmatch(c)[0],t))
     return [r[1:] for r in sorted(rows)]
 def finds_(rows):
     seen={}      # a stock is who has, on the entry day, the name that the seen one goes by then: a shell's old name means the company
@@ -373,9 +374,10 @@ def main():
         x=record(u,i-1); return (x[1].get('cik') if x else None) or (NUMBER[i-1].get(called(u,i-1)) if NAME[i-1,u]>=0 else None)
     for s,t,i,m in finds:
         for u in [t]+own[s,t,i]+others[s,t,i]: need[u].add((i,m)); when[u].add((*SEEN[s,t,i],i))
-    once={}      # the check of U asks each share once, in the order of the names
-    for i,u in sorted((i,u) for u in need for i,_ in need[u]): once.setdefault(called(u,i),u)
-    all_=list(dict.fromkeys(once[t] for t in sorted(once))); step=max(1,len(all_)/600); sample={all_[int(k*step)] for k in range(min(600,len(all_)))}; MOVE={}; tally=defaultdict(Counter); held=Counter()
+    V=page.get('verdict'); kept=[rd('verdict/'+f[:-8]) for f in sorted(os.listdir(D+'/verdict'))] if V else []; first=min([v['until'] for v in kept if v['method']==next(x for x in kept if x['until']==V['until'])['method']],default=days[-1]); frozen=next(v for v in kept if v['until']==V['until'])['cards'] if V and V['until']!=V['numbers'] else None
+    once={}      # the check of U asks each share once, in the order of the names. It is made with the first report of a method and stays
+    for i,u in sorted((i,u) for u in need for i,_ in need[u] if days[i]<=first): once.setdefault(called(u,i),u)
+    all_=list(dict.fromkeys(once[t] for t in sorted(once))); step=max(1,len(all_)/1500); sample={all_[int(k*step)] for k in range(min(1500,len(all_)))}; MOVE={}; tally=defaultdict(Counter); held=Counter()
     def opened(u): names=[(called(u,i),i) for i,_ in need[u]]; return min(names)[1]      # its files begin 273 sessions before its first use under its first name
     with multiprocessing.get_context('fork').Pool(int(CPU or 4)) as pool:
         for t,out,c,sig in pool.imap_unordered(work,[(t,sorted(need[t]),opened(t) if t in sample else None,seen_(when[t],lambda i:number(t,i))) for t in sorted(need,key=lambda t:-len(need[t]))],4):
@@ -428,11 +430,12 @@ def main():
         """how often a find beats its own similar stocks in what the screener looks for: half = no different. True: they do not differ in the idea itself"""
         groups=defaultdict(list); same=False
         for t,i,u,*_ in P: groups[t,i].append(u)
-        for main,names in zip((True,False),SIGNALS[s]):
+        mine=MINE.fullmatch(s)
+        for main,names in zip((True,False),(('picked',),()) if mine else SIGNALS[s]):
             for w in names:
                 b=[]
                 for (t,i),l in groups.items():
-                    x=SIG[(t,*SEEN[s,t,i])].get(w); y=[v for v in (SIG[(u,*SEEN[s,t,i])].get(w) for u in l) if v is not None]
+                    x=1 if mine else SIG[(t,*SEEN[s,t,i])].get(w); y=[0]*len(l) if mine else [v for v in (SIG[(u,*SEEN[s,t,i])].get(w) for u in l) if v is not None]
                     if x is not None and y: b.append(sum(1 if x>v else .5 if x==v else 0 for v in y)/len(y))
                 known=len(b)/max(1,len(groups)); beats=sum(b)/len(b) if b else None; state='unknown' if beats is None or known<.8 else 'differs' if abs(beats-.5)>=.2-1e-12 else 'matched-away'; f=said[w]
                 eq('what the screener looks for: known|'+tag+w,f['known'],known); eq('what the screener looks for: how often above its similar stocks|'+tag+w,f['above'],beats); eq('what the screener looks for: does it differ|'+tag+w,(f['main'],f['state']),(main,state)); same|=main and state=='matched-away'
@@ -454,8 +457,9 @@ def main():
                     if op: eq('held to the end: as a total loss|'+tag+k,c[k]['lost'],worst)
                     eq('counted over all finds|'+tag+k,c[k]['over'],whole(q[k][3])); asked.append((c,k,h,fair,len(op),worst,dict(base,lift=q[k][2],lean=q['space'][2] if k=='up' else turn(q['space'][2]),hold=hold,whole=(whole(q[k][3]),whole([x if k=='up' else -x for x in q['space'][3]])))))
                 s=c['space']; eq('counted over all finds|'+tag+'space',s['over'],whole(q['space'][3])); eq('space above: finds|'+tag,s['rate'],q['space'][0]); eq('space above: similar stocks|'+tag,s['normal'],q['space'][1]); eq('space above: range|'+tag,s['low'],q['space'][2][1],1e-6); eq('space above: range|'+tag,s['high'],q['space'][2][2],1e-6)
-                side=winner(q['space'][2]) if P else None; eq('which side wins|'+tag,s['side'],side)
-                if P: more=lambda k:c[k]['rate']-c[k]['normal']>=LEAST; said=c['headline'].lower().replace('so far: ','').replace(' without more strong moves up',' without more strong moves').replace(' without more strong moves down',' without more strong moves'); eq('words: the headline|'+tag,said,headline(side,more('up'),more('down')).lower())
+                side=winner(q['space'][2]) if P else None; was=frozen and (frozen.get(str(h),{}).get(c['key']) or dict(label='Insufficient data',headline='No verdict yet',side=None,up={},down={})); eq('which side wins|'+tag,s['side'],was['side'] if was else side)
+                if was: eq('words: the headline of the month|'+tag,(c['label'],c['headline']),(was['label'],was['headline']))
+                if P and not was: more=lambda k:c[k]['rate']-c[k]['normal']>=LEAST; said=c['headline'].lower().replace('so far: ','').replace(' without more strong moves up',' without more strong moves').replace(' without more strong moves down',' without more strong moves'); eq('words: the headline|'+tag,said,headline(side,more('up'),more('down')).lower())
                 # apart: finds without enough similar stocks of their own industry, against other industries
                 x=c.get('other') or dict(rows=[],compared=0,similar=0); eq('other industries: a find in both|'+tag,len({(r_['s'],r_['d']) for r_ in x['rows']}&{(r_['s'],r_['d']) for r_ in c['rows']}),0); P,_,pairs=rows(x,others,h,intra,'other industries '+tag,c['key'])
                 if P:
@@ -468,7 +472,8 @@ def main():
             if why: eq('words: the reasons|'+tag,r['why'],why)
             if k=='up': eq('chance of luck, all questions together|'+tag,r['q'],p,1e-6)
             eq('chance of luck, strong moves and direction together|'+tag,r['both'],b,1e-6)
-            eq('words: the label|'+tag,c[k]['label'],word(key,1-q['done']/q['all'] if q['all'] else 0,open_,worst,fair))
+            if frozen: was=(frozen.get(str(h),{}).get(c['key']) or {}).get(k,{}); eq('words: the label of the month|'+tag,(c[k]['label'],c[k]['why']),(was.get('label','Insufficient data'),was.get('why',[])))
+            else: eq('words: the label|'+tag,c[k]['label'],word(key,1-q['done']/q['all'] if q['all'] else 0,open_,worst,fair))
     for key,x in (page['ruler'] or {}).items():
         for a in x['at']:
             c=tally[key,a['minute']]; q=c['moves']-c['noU']; eq('check of U: moves|'+key,(a['moves'],a['noU'],a['stocks'],a['short']),(c['moves'],c['noU'],held[key,a['minute']],c['short']))

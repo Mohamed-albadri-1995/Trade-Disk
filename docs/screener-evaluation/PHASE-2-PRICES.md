@@ -4,7 +4,7 @@ Written on 24 December 2026, before any result was calculated. Development and p
 
 ## Boundaries
 
-- Nothing here is used by the live app. No database is read or written; the finds come from one private file.
+- The live app uses nothing of this until its server is told the address of the private service (see *The Evaluation tab*). No result and no price is ever written to its database.
 - Prices are licensed for individual use. They are kept in a private folder outside every git checkout (the code refuses anything else) and are never committed.
 - The Polygon key is read from a file only its owner can open, sent in a header, and removed from every message.
 - Free plan only: at most five requests a minute. If the plan refuses something, the work stops and says so.
@@ -214,7 +214,7 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 
 `ruler.mjs` asks this on the collected prices, for all nine holding times, intraday included, bought at 09:35 and at noon. It must be run before `report`, and is read first.
 
-- Only days before the first market list are used. No find, and nothing after a find, is looked at. Moves of one stock never overlap. At most 600 stocks, evenly through the alphabet.
+- Only days before the first market list are used. No find, and nothing after a find, is looked at. Moves of one stock never overlap. At most 1,500 stocks, evenly through the alphabet (600 until 31 December 2026, see below).
 - The numbers to be shown are the method's own `validation`, unchanged: 100 stocks and 500 moves at each minute, at most 10% without U, and 10% to 25% of ordinary moves beyond 1.5 U. The share beyond 2 U is printed beside it.
 - A holding time that does not pass can never be called Promising. The check can only take that word away; it changes no number.
 - It is weaker than `calibration.mjs`, which stays swing-only and is still the only way to a frozen method. These stocks were collected because a screener picked them, or something like them, later. So passing means nothing was found against U; it does not certify U, nor 1.5 or 2 as the best limits.
@@ -237,7 +237,23 @@ In the first five sessions only 45% of the finds had 3 similar stocks of their o
 | 10 days | 23.0% / 22.5% | 17.0% / 16.6% | no, U often missing | 3.8% / 4.1% | 15.3% / 14.4% | yes |
 | 20 days | 31.0% / 30.2% | 18.1% / 17.4% | no, U often missing | 4.7% / 3.7% | 12.2% / 11.7% | no, too few moves (301) |
 
-The second calculator agreed on two invented markets (387,570 numbers, 0 different) and on the real prices, and three mistakes planted in the correction were all found. For 20 days there are too few earlier prices either way, so 20 days can still not be called Promising.
+The second calculator agreed on two invented markets (387,570 numbers, 0 different) and on the real prices, and three mistakes planted in the correction were all found. With at most 600 stocks there are too few moves of 20 days either way.
+
+**More stocks since 31 December 2026.** The check looks only at days before the first market list, so waiting never gives it more moves; only more stocks do. A hold of 20 days has one move for every second stock. The number of stocks was a limit on computing time, not a rule of the method, and is 1,500 now. Rules and limits are the same. All nine holding times pass:
+
+| Held | Moves (09:35 / noon) | Without U | Strong moves |
+|---|---:|---:|---:|
+| 15 minutes | 21,001 / 20,795 | 2.3% / 2.9% | 17.7% / 17.6% |
+| 30 minutes | 21,001 / 20,795 | 2.3% / 2.9% | 16.6% / 17.1% |
+| 60 minutes | 21,001 / 20,795 | 2.3% / 2.9% | 16.5% / 16.9% |
+| 120 minutes | 21,001 / 20,795 | 2.3% / 2.9% | 16.1% / 17.1% |
+| until the close | 21,001 / 20,795 | 2.3% / 2.9% | 15.6% / 16.0% |
+| 1 day | 5,326 / 5,337 | 4.8% / 5.4% | 12.8% / 13.8% |
+| 5 days | 4,385 / 4,356 | 4.9% / 5.6% | 13.3% / 13.1% |
+| 10 days | 3,094 / 3,090 | 4.5% / 5.1% | 16.1% / 15.9% |
+| 20 days | 791 / 789 | 4.2% / 4.3% | 12.4% / 13.0% |
+
+This was changed after the first report was opened. It changes no label of that report; from now on a hold of 20 days can be judged like the others.
 
 **Short past.** The specification prefers 252 past moves for swing and 120 for intraday, and accepts 120 and 60. A U between the minimum and nine tenths of the preferred number is used, as before; the page now counts those finds and names them, and also those whose stock lately moved much more or much less than in its past. Refusing them would change the method and drop young companies.
 
@@ -345,6 +361,40 @@ The Radar's free data feed is 15 minutes late (`delayed_streaming_900`; its head
 5. Tap a find: its similar stocks, and the facts they were matched on.
 
 "Strong" always means up or down; one direction is always named. `view.mjs` counts every percentage again from the stocks on the page and refuses to make it if they do not give the engine's number. What is said overall uses the engine's smallest advantage (5 points) and says "So far" until the label is Promising.
+
+## Updates by itself (31 December 2026)
+
+After every trading day `update.mjs` does the whole work again, in the same order as the first report. In the private project `worker.mjs` runs it every night.
+
+1. **The day:** the whole market's prices, the dated stock list, new splits and payouts, and what the screeners found.
+2. **Names** (`names.mjs`): until 23 December every change of name was looked up by hand. Now it is taken from public records: the share codes in the dated lists, the company's own record at the SEC, and Polygon's record of ticker changes. As before, a line is used only if the prices fit it. In doubt nothing is joined, and that is told. Tried on the 44 changes found by hand: 39 the same, 5 not joined, none wrong.
+3. **Company facts** for new stocks. Old facts are asked again after 30 days for a find's own, after 90 for the others, at most 100 a night.
+4. **Similar stocks** for the new finds: picked once, by the unchanged rule, and never again.
+5. **Minutes.** A hold is asked for on the day it ends, so after 0, 1, 5, 10 and 20 sessions.
+6. **Every number is worked out anew** from the prices as recorded, old finds included. So a split or a name that becomes known later puts right what it touches, and nothing old is mixed with something new. The check of U belongs to the time before the first find; it is made again only when the method is new.
+7. **A new report** appears only if nothing planned is missing. Until then the last one stays, and after a failure the page says that it is not the newest.
+
+- **Numbers daily, verdict monthly.** Looking for a yes every day finds one by luck sooner or later. The words (label, reasons, headline, which side wins) are taken once, after a month's last trading day, stored, and shown unchanged until the next one (`monthly.mjs`). A new method needs a new verdict at once.
+- **Screeners the owner builds** come in by themselves, one for each version of their rules: changed rules are another screener that starts from nothing. Only one thing is known about what they look for: they picked the find that day, and not the similar stocks. A deleted one is not shown but stays in the count of questions, because otherwise the survivors would look better than they are.
+- **It may stop at any moment.** The next update does what is left first. On an invented market an update that was stopped again and again ends with exactly the same numbers as one that ran through.
+- **What cannot be had.** A fact, an old name or a stock's minutes that failed on three different days, while the market's own files could be had, is written down as missing with the reason. Otherwise one dead stock would stop every later report. A day of the whole market is never given up.
+- **Both checks know all this.** `recheck.py` holds today's numbers against the raw files, today's answer against the engine's, and the words on the page against the stored verdict. On an invented market with two own screeners, one of them deleted: 176,311 numbers, 0 different, with a fresh verdict and with one of the month before; `screen.py`: 28,319 things on the screen, 0 different. Two changed words were both found.
+
+**In the private project** (`worker.mjs`, `Dockerfile`):
+
+- It brings the archive from the bucket to an empty disk and checks every file against the list of what was saved. The minutes, nearly the whole archive, come only when the calculation needs them. It saves what is new every 20 minutes and at the end, in the bucket and in a second one. A saved price file is never replaced; the name of the newest report is written last. With nothing new it ends at once.
+- It gets the owner's finds from the tool's own server, not from the database. The request is signed with a key that the program makes at its first start; its private half never leaves the bucket, under a name that no service gives out. The answer holds the finds, the owner's screeners and the price key, locked so that only this program can open it.
+- The tool uses the same price key for charts and strategy tests, and the free plan gives five requests a minute. The program takes four, and after "too many requests" asks nothing for a whole minute. A usual night needs about 1,800 requests, seven to eight hours.
+- To do every year: the market's holidays in `app/core/calendar.mjs` end with 2028 (from the exchange's own page, nyse.com/markets/hours-calendars, 31 December 2026).
+
+## The Evaluation tab
+
+The approved page, unchanged, as a tab in Radar. Results made from licensed prices may not be shown to others, so the tab exists for one account only.
+
+- `app/api/evaluation.mjs` passes a request on to the private service with the owner's own login, and the service (`keeper.mjs`, the reader) checks that login again with Supabase. It gives out the parts of a report and nothing else: no price files, no plan, no keys. For every other account, and as long as nothing is set up, the server answers "not found" and the tab is not there.
+- `EVALUATION_URL` (the service), `EVALUATION_OWNER` (the account) and `EVALUATION_WORKER` (public halves of the nightly program's keys) are set on the tool's server; `OWNER`, `LOGIN_URL` and `LOGIN_KEY` on the reader.
+- The page itself holds no numbers. It asks for a small summary first and for the stocks behind a card only when it is opened.
+- It has its own address inside the tool (`/radar/evaluation.html`) and is shown in a frame of the same site, so that the approved page stays one file for the tool, for the demo and for sending.
 
 ## Keeping the data
 

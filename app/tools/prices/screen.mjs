@@ -9,7 +9,7 @@ import pw from '/opt/node-tools/node_modules/playwright/index.js';
 const [file, out, each = 4] = process.argv.slice(2), AT_ONCE = 4, said = [], errors = []; if (!out) throw new Error('say which page, and where to write');
 const read = () => {
   const text = (e) => (e ? e.innerText.replace(/\s*\n\s*/g, '|').trim() : null), all = (box, what) => [...box.querySelectorAll(what)].map(text);
-  return { h1: text(document.querySelector('h1')), sub: text(document.querySelector('h1 + p')), sections: [...document.querySelectorAll('section.card')].map((s) => ({
+  return { h1: text(document.querySelector('h1')), sub: text(document.querySelector('h1 + p')), notes: [...document.querySelectorAll('main > p')].map(text), sections: [...document.querySelectorAll('section.card')].map((s) => ({
     h2: all(s, 'h2'), h3: all(s, 'h3'), pill: text(s.querySelector('.top > .pill')), taps: all(s, '.tap'), diffs: all(s, '.diff'), res: all(s, '.res'), calcs: all(s, '.calc'), lines: all(s, '.line'), p: all(s, 'p'),
     tris: [...s.querySelectorAll('.tri')].map((e) => [e.getAttribute('aria-label'), ...[...e.querySelectorAll('polygon')].map((q) => q.getAttribute('points'))]),
     tables: [...s.querySelectorAll('table')].map((t) => [...t.rows].map((r) => ({ cls: r.className, cells: [...r.cells].map(text) }))) })) };
@@ -18,7 +18,7 @@ const browser = await pw.chromium.launch();
 async function reader(w) {      // one of a few windows, each with its own share of the holding times
   const p = await browser.newPage({ viewport: { width: 390, height: 800 } }); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`file://${resolve(file)}`); await p.waitForSelector('.hz');
   const note = async (at) => said.push({ ...at, ...await p.evaluate(read) }), more = async () => { while (await p.$('.more')) await p.$eval('.more', (e) => e.click()); }, ruler = await p.$('text=Is U a fair measure?'), holds = (await p.$$('.hz')).length - (ruler ? 1 : 0);
-  if (w === 0) { said.push({ at: 'home', holds: await p.$$eval('.hz', (l) => l.map((e) => e.innerText.replace(/\s*\n\s*/g, '|'))) }); if (ruler) { await ruler.click(); await note({ at: 'ruler' }); await p.click('.back'); } }
+  if (w === 0) { said.push({ at: 'home', notes: await p.$$eval('main > p', (l) => l.map((e) => e.innerText.replace(/\s*\n\s*/g, '|').trim())), holds: await p.$$eval('.hz', (l) => l.map((e) => e.innerText.replace(/\s*\n\s*/g, '|'))) }); if (ruler) { await ruler.click(); await note({ at: 'ruler' }); await p.click('.back'); } }
   for (let i = w; i < holds; i += AT_ONCE) {
     await p.click(`.hz >> nth=${i}`); await note({ at: 'cards', i }); const cards = (await p.$$('section.card')).length;
     for (let c = 0; c < cards; c++) {
