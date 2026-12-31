@@ -1,15 +1,8 @@
 import React, { useState } from 'react';
 import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram, slippage, booksIn } from './lib.js';
+import { Tradovate } from './tradovate.jsx';
 import { parseCsvTrades } from './csv.js';
 import { Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
-
-const CONNECTORS = [
-  { kind: 'Alpaca', auth: 'Read-only API key + secret', transport: 'Poll the activities & orders API', cadence: 'T+1', note: 'Built today — the first connector' },
-  { kind: 'Interactive Brokers', auth: 'Read-only Flex token + Query ID', transport: 'Poll the Flex Web Service', cadence: 'T+1', note: 'Reporting only; cannot place trades' },
-  { kind: 'Tastytrade', auth: 'OAuth (refresh + 15-min access tokens)', transport: 'Poll the read-only endpoints', cadence: 'T+1', note: 'Per-account read-only scope' },
-  { kind: 'MetaTrader 4/5', auth: 'Server + investor (read-only) password', transport: 'MetaApi or FTP export', cadence: 'Near real-time', note: 'Forex / CFD' },
-  { kind: 'Tradovate / NinjaTrader', auth: '—', transport: 'A local file the desk watches', cadence: 'Near real-time', note: 'Futures / prop platforms' },
-];
 
 const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} books={booksIn(ctx.data.trades)} />;
 
@@ -336,24 +329,18 @@ export function Import({ ctx }) {
     };
     r.readAsText(file); e.target.value = '';
   };
+  const examples = ctx.data.trades.filter(t => t.batch === 'seed').length;
   return (
     <>
-      <Head title="Get your trades in." desc="Upload a CSV or add trades by hand — they save straight to your account. Read-only broker connectors are shown below but aren't live yet."
-        actions={<Btn cls="ghost" onClick={() => ctx.onNewTrade()}>＋ Manual entry</Btn>} />
-      <div className="notice"><b>What works today:</b> CSV upload and manual entry. A CSV needs the columns symbol, side, qty, entry, exit and date; trades already in your journal are skipped. Broker connectors are planned and cannot be connected yet.</div>
-      <AccountsPanel accounts={ctx.data.accounts} onNav={ctx.onNav} />
-      <div className="doors">
-        <div className="door feature"><div className="dk">Door 1</div><h3>Broker connector</h3><p>A read-only broker feed is planned. It is not available yet.</p><button className="btn" disabled>Not available yet</button></div>
-        <div className="door"><div className="dk">Door 2</div><h3>File upload</h3><p>Upload a CSV with one row per trade. Uploading the same file twice adds nothing.</p><label className="btn ghost" style={{ cursor: 'pointer' }}>Choose a CSV…<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} /></label></div>
-        <div className="door"><div className="dk">Door 3</div><h3>Manual entry</h3><p>Log a trade by hand with full control over setup, risk and notes.</p><button className="btn ghost" onClick={() => ctx.onNewTrade()}>Add a trade</button></div>
+      <Head title="Get your trades in." desc="From Tradovate, from another file, or by hand. The Journal only reads: it can never place an order." />
+      {examples > 0 && <div className="notice"><b>{examples} example trades are still in your Journal.</b> They are made up, and they are mixed into your totals. <button className="inline-link" onClick={() => { if (window.confirm(`Remove the ${examples} example trades? Your own trades and notes stay.`)) ctx.onRemoveExamples(); }}>Remove the examples</button></div>}
+      <Tradovate ctx={ctx} />
+      <div className="doors two">
+        <div className="door"><h3>Another file</h3><p>A CSV with one line per trade and the columns symbol, side, qty, entry, exit and date. The same file twice adds nothing.</p><label className="btn ghost" style={{ cursor: 'pointer' }}>Choose a CSV…<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} /></label></div>
+        <div className="door"><h3>By hand</h3><p>Write down one trade, with your setup, stop and notes.</p><button className="btn ghost" onClick={() => ctx.onNewTrade()}>Add a trade</button></div>
       </div>
       {msg && <div className={'notice ' + (msg.warn ? '' : 'info')}><b>{msg.warn ? 'Nothing imported.' : 'Imported.'}</b> {msg.text}</div>}
-      <Panel title="Broker connectors" desc="Read-only direct APIs — no third-party aggregator. Each is illustrated here; connecting needs the production journal.">
-        <div className="tablewrap"><table className="table">
-          <thead><tr><th>Broker</th><th>Auth</th><th>Transport</th><th>Cadence</th><th>Notes</th></tr></thead>
-          <tbody>{CONNECTORS.map(c => <tr key={c.kind}><td><b>{c.kind}</b></td><td>{c.auth}</td><td>{c.transport}</td><td><span className="tag info">{c.cadence}</span></td><td className="muted">{c.note}</td></tr>)}</tbody>
-        </table></div>
-      </Panel>
+      <AccountsPanel accounts={ctx.data.accounts} />
     </>
   );
 }

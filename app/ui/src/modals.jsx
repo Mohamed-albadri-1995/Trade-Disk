@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { fmt, money, signed, fmtDate, ASSETS, slippage } from './lib.js';
 
+const nyTime = sec => new Date(sec * 1000).toLocaleString('en-GB', { timeZone: 'America/New_York', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const px = (v, lt = 2) => '$' + fmt(v, v < 10 ? 4 : lt);
 
 const REASONS = ['', 'Stop', 'Target', 'Exit conditions', 'End of day', 'My own decision', 'News', 'Mistake'];
@@ -33,7 +34,7 @@ export function TradeDetailModal({ trade: t, setups, books = [], onClose, onSave
             <div className="muted" style={{ fontSize: 'var(--fs-sm)' }}>{t.account} · {t.source}</div></div>
           <div style={{ textAlign: 'right' }}>
             <div className={'bigpnl ' + (open ? 'neutral' : t.net >= 0 ? 'positive' : 'negative')}>{open ? 'Open' : money(t.net)}</div>
-            <div className="stat-f">{open ? 'Quote unavailable' : 'Net after ' + money(t.fees) + ' fees · ' + (t.movePct === null ? '' : signed(t.movePct, v => fmt(v, 2) + '% move'))}</div></div>
+            <div className="stat-f">{open ? 'Quote unavailable' : (t.tags.includes('fees missing') ? 'Before fees: not known yet · ' : 'Net after ' + money(t.fees) + ' fees · ') + (t.movePct === null ? '' : signed(t.movePct, v => fmt(v, 2) + '% move'))}</div></div>
         </div>
         <div className="detailstats">
           <div className="detailstat"><small>Gross P&L</small><b className={t.gross >= 0 ? 'positive' : 'negative'}>{open ? '—' : money(t.gross)}</b></div>
@@ -59,7 +60,7 @@ export function TradeDetailModal({ trade: t, setups, books = [], onClose, onSave
               <div><small>Stop loss</small><b className="n">{t.stop ? px(t.stop) : '—'}</b></div>
               <div><small>Target</small><b className="n">{t.target ? px(t.target) : '—'}</b></div>
               <div><small>Planned reward:risk</small><b className="n">{t.plannedRR ? t.plannedRR.toFixed(1) + ':1' : '—'}</b></div>
-              <div><small>Fees</small><b className="n">{money(t.fees)}</b></div>
+              <div><small>Fees</small><b className="n">{t.tags.includes('fees missing') ? 'Not known' : money(t.fees)}</b></div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}><a className="btn ghost small" href={`/lab/?symbol=${encodeURIComponent(t.symbol)}`} target="_blank" rel="noreferrer">📈 Open {t.symbol} in the Lab</a><span className="roflag">qp chart</span></div>
             <div className="notice" style={{ marginTop: 14 }}><b>Provenance:</b> source — {t.source || 'manual'}. An entry-time snapshot and MAE/MFE need verified intraday bars and aren't captured yet — they show as unknown, never inferred.</div>
@@ -84,7 +85,8 @@ export function TradeDetailModal({ trade: t, setups, books = [], onClose, onSave
             <button className="btn primary" style={{ marginTop: 12 }} onClick={() => onSave(t.id, f)}>Save changes</button>
           </>)}
           {tab === 'Entry snapshot' && <div className="empty"><b>No entry-time snapshot yet</b>Capturing the price structure and market state as known at the entry minute needs verified intraday bars, which aren't wired in yet. When they are, MAE and MFE are measured between entry and exit — never inferred.</div>}
-          {tab === 'Executions' && <div className="empty"><b>No execution ledger yet</b>Individual fills and events aren't captured yet; each trade is stored as a single round trip. A future import engine will carry executions and pair them flat-to-flat, FIFO.</div>}
+          {tab === 'Executions' && t.fills && <div className="tablewrap"><table className="table"><thead><tr><th>Bought (New York)</th><th>Price</th><th>Sold (New York)</th><th>Price</th><th>Contracts</th><th>Result</th></tr></thead><tbody>{t.fills.map(([key, qty, buy, sell, tb, ts, pnl]) => <tr key={key}><td className="n">{nyTime(tb)}</td><td className="n">{px(buy)}</td><td className="n">{nyTime(ts)}</td><td className="n">{px(sell)}</td><td className="n">{qty}</td><td className={'n ' + (pnl >= 0 ? 'positive' : 'negative')}>{money(pnl)}</td></tr>)}</tbody></table></div>}
+          {tab === 'Executions' && !t.fills && <div className="empty"><b>One buy, one sell</b>The single fills are kept only for trades that came from Tradovate’s file.</div>}
           {tab === 'History' && (<><div className="kv">
             <div><small>Created</small><b className="n">{t.createdAt}</b></div>
             <div><small>Updated</small><b className="n">{t.updatedAt}</b></div>

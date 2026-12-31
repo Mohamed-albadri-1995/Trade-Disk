@@ -126,6 +126,8 @@ export default function App() {
     onAddReview: r => api.addReview(r).then(reload),
     onDeleteReview: id => api.deleteReview(id).then(reload),
     onImport: rows => api.importTrades(rows).then(res => { reload(); return res; }),
+    onTradovate: body => api.tradovate(body).then(async res => { if (res.saved) await reload(); return res; }),
+    onRemoveExamples: () => api.removeExamples().then(reload),
     onClear: () => api.clearWorkspace().then(reload),
     onLoadSamples: () => api.loadSamples().then(reload),
   };

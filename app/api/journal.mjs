@@ -6,6 +6,8 @@
 // accounts (named apart from the auth account).
 
 import { deriveTrade, SETUPS, SEED_ROWS } from '../db/seed-data.mjs';
+import { newYork, placeFees, readFiles, tradesOf } from '../core/tradovate.mjs';
+import { pointValue } from '../core/futures.mjs';
 import { allRows } from '../lib/pages.mjs';
 
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
@@ -13,6 +15,7 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 
 function mapTrade(r) {
+  const { fills = null, ...links } = r.links || {};
   return {
     id: r.id, symbol: r.symbol, side: r.side, setup: r.setup, assetType: r.asset_type,
     qty: r.qty, entry: r.entry, exit: r.exit, risk: r.risk, date: r.date, status: r.status,
@@ -21,10 +24,11 @@ function mapTrade(r) {
     tags: Array.isArray(r.tags) ? r.tags : [], thesis: r.thesis, notes: r.notes, stop: r.stop, target: r.target,
     plannedRR: r.planned_rr, initialRisk: r.initial_risk, emotions: r.emotions, batch: r.batch,
     createdAt: r.created_at, updatedAt: r.updated_at, entrySnapshot: null,
-    links: r.links || null, entryTime: r.entry_time || null, exitDate: r.exit_date || null, exitTime: r.exit_time || null, exitReason: r.exit_reason || null,
+    links: Object.keys(links).length ? links : null, fills, entryTime: r.entry_time || null, exitDate: r.exit_date || null, exitTime: r.exit_time || null, exitReason: r.exit_reason || null,
   };
 }
 
+const linksOf = (t) => (t.fills ? { ...(t.links || {}), fills: t.fills } : t.links || null);
 // app-shape trade → DB row (snake_case + owner_id). jsonb columns take JS values.
 const toRow = (t, uid) => ({
   owner_id: uid, id: t.id, symbol: t.symbol, side: t.side, setup: t.setup, asset_type: t.assetType,
@@ -34,7 +38,7 @@ const toRow = (t, uid) => ({
   tags: t.tags || [], thesis: t.thesis, notes: t.notes, stop: t.stop, target: t.target,
   planned_rr: t.plannedRR, initial_risk: t.initialRisk, emotions: t.emotions, batch: t.batch,
   created_at: t.createdAt, updated_at: t.updatedAt,
-  links: t.links || null, entry_time: t.entryTime || null, exit_date: t.exitDate || null, exit_time: t.exitTime || null, exit_reason: t.exitReason || null,
+  links: linksOf(t), entry_time: t.entryTime || null, exit_date: t.exitDate || null, exit_time: t.exitTime || null, exit_reason: t.exitReason || null,
 });
 
 // What the trade was based on. The plan's prices are kept apart from the trade's own prices:
@@ -135,7 +139,7 @@ export async function updateTrade(sb, id, patch) {
   if (patch.notes !== undefined) t.notes = patch.notes;
   if (patch.stop !== undefined) t.stop = patch.stop === '' || patch.stop == null ? null : Number(patch.stop);
   if (patch.target !== undefined) t.target = patch.target === '' || patch.target == null ? null : Number(patch.target);
-  if (patch.fees !== undefined && patch.fees !== '' && patch.fees != null) t.fees = Number(patch.fees);
+  if (patch.fees !== undefined && patch.fees !== '' && patch.fees != null && Number(patch.fees) !== t.fees) { t.fees = Number(patch.fees); t.tags = t.tags.filter((x) => x !== NO_FEES); }
   // closing an open trade (or correcting an exit); a blank exit re-opens it
   if (patch.exit !== undefined) {
     const x = patch.exit === '' || patch.exit == null ? null : Number(patch.exit);
@@ -148,7 +152,8 @@ export async function updateTrade(sb, id, patch) {
   const dir = t.side === 'Long' ? 1 : -1, mult = t.mult || 1;
   t.movePct = t.status === 'Closed' ? round(((t.exit - t.entry) / t.entry) * 100 * dir, 4) : null;
   if (t.status === 'Open') { t.gross = null; t.net = null; }
-  if (t.status === 'Closed') { t.gross = round((t.exit - t.entry) * t.qty * mult * dir); t.net = round(t.gross - t.fees); }
+  // the broker's own dollars stay as long as the exit does; for all other trades they come from the prices
+  if (t.status === 'Closed') { if (!t.fills || t.exit !== Number(cur.exit)) t.gross = round((t.exit - t.entry) * t.qty * mult * dir); t.net = round(t.gross - t.fees); }
   t.initialRisk = t.stop != null ? round(Math.abs(t.entry - t.stop) * t.qty * mult) : null;
   t.r = t.initialRisk && t.status === 'Closed' ? round(t.net / t.initialRisk, 4) : null;
   if (patch.stop !== undefined || patch.target !== undefined) t.plannedRR = rr(t.entry, t.stop, t.target);
@@ -156,7 +161,7 @@ export async function updateTrade(sb, id, patch) {
   const upd = {
     setup: t.setup, adherence: t.adherence, emotions: t.emotions, notes: t.notes, stop: t.stop, target: t.target,
     exit: t.exit, status: t.status, move_pct: t.movePct, fees: t.fees, net: t.net, gross: t.gross, initial_risk: t.initialRisk, r: t.r, updated_at: t.updatedAt, duration: t.duration, planned_rr: t.plannedRR,
-    links: t.links, entry_time: t.entryTime, exit_date: t.exitDate, exit_time: t.exitTime, exit_reason: t.exitReason,
+    links: linksOf(t), tags: t.tags, entry_time: t.entryTime, exit_date: t.exitDate, exit_time: t.exitTime, exit_reason: t.exitReason,
   };
   return mapTrade(chk(await sb.from('trade').update(upd).eq('id', id).select().single()));
 }
@@ -237,6 +242,48 @@ export async function reset(sb, uid) { return { ok: true, trades: await seedDemo
 // just the setup categories and a single manual account, so the journal holds only
 // what the trader adds or imports. (Loading the sample trades is a separate, explicit
 // action.) This is how the Journal becomes the trader's own data, not a demo.
+// The example trades, with their note and their two made-up accounts; nothing the user wrote is touched.
+export async function removeExamples(sb, uid) {
+  const all = await trades(sb), n = all.filter((t) => t.batch === 'seed').length, used = new Set(all.filter((t) => t.batch !== 'seed').map((t) => t.account));
+  chk(await sb.from('trade').delete().eq('owner_id', uid).eq('batch', 'seed'));
+  chk(await sb.from('day_note').delete().eq('owner_id', uid).eq('note', 'Chop; sized down and respected stops. Demo note.'));
+  for (const [id, name] of [['acc-alpaca', 'Alpaca — Paper'], ['acc-ibkr', 'Interactive Brokers']]) if (!used.has(name)) chk(await sb.from('journal_account').delete().eq('owner_id', uid).eq('id', id).eq('name', name));
+  return { removed: n };
+}
+
+/* ---------- Tradovate's files (core/tradovate.mjs) ---------- */
+const TRADOVATE = 'Tradovate', NO_FEES = 'fees missing', packed = (p) => [p.key, p.qty, p.buy, p.sell, Math.round(p.tb / 1000), Math.round(p.ts / 1000), p.pnl];
+const unpacked = (t) => t.fills.map(([key, qty, buy, sell, tb, ts, pnl]) => ({ key, symbol: t.symbol, qty, buy, sell, tb: tb * 1000, ts: ts * 1000, pnl }));
+const SHOWN = ['side', 'qty', 'entry', 'exit', 'gross', 'fees', 'net', 'date', 'entryTime', 'exitDate', 'exitTime'];
+
+// Without `save` it only says what would happen. The lines kept with earlier trades and the lines of these files are put
+// together first, so the same file twice changes nothing, a trade that the dates of one file cut in two is completed by
+// the next, and the fees can come later. What the user wrote (setup, stop, notes, Playbook) always stays.
+export async function importTradovate(sb, uid, { files, zone = null, zones, perContract = null, save = false } = {}) {
+  const texts = (Array.isArray(files) ? files : []).filter((x) => typeof x === 'string').slice(0, 10); if (!texts.length) throw new Error('choose a file first');
+  for (const z of [zone, ...(zones || [])].filter(Boolean)) try { new Intl.DateTimeFormat('en', { timeZone: z }); } catch { throw new Error('that time zone is not known'); }
+  const each = perContract === '' || perContract == null ? null : Number(perContract); if (each != null && !(each >= 0 && each < 1000)) throw new Error('the fees per contract must be a number');
+  const read = readFiles(texts, { zone, ...(zones?.length ? { zones } : {}) }); if (read.accounts.length > 1) throw new Error(`these files hold ${read.accounts.length} accounts: download them one account at a time`);
+  const all = await trades(sb), mine = all.filter((t) => t.account === TRADOVATE && t.fills), inFile = new Set(read.pairs.map((p) => p.key)), pool = new Map([...mine.flatMap(unpacked), ...read.pairs].map((p) => [p.key, p]));
+  const made = tradesOf([...pool.values()]), feesLeft = placeFees(made, read.fees), holder = new Map(mine.flatMap((t) => t.fills.map((f) => [f[0], t]))), used = new Set(), now = new Date().toISOString(), batch = 'tdv-' + Date.now().toString(36), out = [];
+  for (const g of made) {
+    const olds = [...new Set(g.pairs.map((p) => holder.get(p.key)).filter((t) => t && !used.has(t.id)))], old = olds[0] || null; olds.forEach((t) => used.add(t.id));
+    const a = newYork(g.from), b = newYork(g.to), mult = read.worth.get(g.symbol) ?? old?.mult ?? pointValue(g.symbol) ?? 1, known = old && !old.tags.includes(NO_FEES) && old.fills.length === g.pairs.length, fees = g.fees ?? (known ? old.fees : each != null ? round(each * g.qty) : 0), missing = g.fees == null && !known && each == null;
+    const t = { ...(old || { setup: null, adherence: 'Unknown', emotions: 'Unknown', thesis: '', notes: '', stop: null, target: null, plannedRR: null, risk: null, links: null, exitReason: null, tags: [], batch, createdAt: now }), symbol: g.symbol, side: g.side, assetType: 'future', status: 'Closed', account: TRADOVATE, source: 'Tradovate file',
+      qty: g.qty, entry: g.entry, exit: g.exit, gross: g.gross, mult, fees, net: round(g.gross - fees), date: a.date, entryTime: a.time, exitDate: b.date, exitTime: b.time, duration: Math.round((g.to - g.from) / 60000), movePct: round((g.exit - g.entry) / g.entry * 100 * (g.side === 'Long' ? 1 : -1), 4), fills: g.pairs.map(packed) };
+    t.tags = [...(old?.tags || []).filter((x) => x !== NO_FEES), ...(missing ? [NO_FEES] : [])]; t.notes = olds.map((x) => x.notes).filter(Boolean).join('\n'); t.initialRisk = t.stop != null ? round(Math.abs(t.entry - t.stop) * t.qty * mult) : null; t.r = t.initialRisk ? round(t.net / t.initialRisk, 4) : null;
+    const same = olds.length === 1 && SHOWN.every((k) => old[k] === t[k]) && JSON.stringify([old.tags, old.fills]) === JSON.stringify([t.tags, t.fills]); out.push({ t, old, drop: olds.slice(1), state: same ? 'same' : old ? 'changed' : 'new', file: g.pairs.some((p) => inFile.has(p.key)), missing, from: g.from });
+  }
+  const write = out.filter((x) => x.state !== 'same'), here = out.filter((x) => x.file || x.state !== 'same'), total = (k) => round(here.reduce((s, x) => s + x.t[k], 0)), count = (s) => here.filter((x) => x.state === s).length;
+  if (save && write.length) {
+    let n = await nextNumber(sb); const fresh = write.filter((x) => !x.old).map(({ t }) => toRow({ ...t, id: tradeId(n++), updatedAt: now }, uid)); for (let i = 0; i < fresh.length; i += 500) chk(await sb.from('trade').insert(fresh.slice(i, i + 500)));
+    for (const { t, old, drop } of write.filter((x) => x.old)) { const { owner_id, id, created_at, ...row } = toRow({ ...t, updatedAt: now }, uid); chk(await sb.from('trade').update(row).eq('id', old.id)); for (const d of drop) chk(await sb.from('trade').delete().eq('id', d.id)); }
+    const last = `${out.length} trades, the newest of ${out.at(-1).t.date}`, acc = chk(await sb.from('journal_account').select('id,name')).find((x) => x.name === TRADOVATE); chk(acc ? await sb.from('journal_account').update({ last }).eq('id', acc.id) : await sb.from('journal_account').insert({ owner_id: uid, id: 'acc-tradovate', name: TRADOVATE, door: 'File', kind: 'File', status: 'file', last, note: 'its Performance and Cash History files', sort: -1 }));
+  }
+  return { saved: Boolean(save), zone: read.zone, odd: read.odd, lines: read.pairs.length, bad: read.bad.slice(0, 20), badLines: read.bad.length, unknown: read.unknown, hasFees: read.hasFees, feesLeft, added: count('new'), changed: count('changed'), same: count('same'), trades: here.length, contracts: total('qty'), gross: total('gross'), fees: total('fees'), net: total('net'), noFees: here.filter((x) => x.missing).length,
+    list: here.sort((a, b) => b.from - a.from).slice(0, 300).map(({ t, state, from, missing }) => ({ state, at: from, symbol: t.symbol, missing, ...Object.fromEntries(SHOWN.map((k) => [k, t[k]])) })) };
+}
+
 export async function clearWorkspace(sb, uid) {
   for (const tbl of ['trade', 'day_note', 'review_note', 'journal_account', 'setup']) {
     chk(await sb.from(tbl).delete().eq('owner_id', uid));

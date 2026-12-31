@@ -1,24 +1,7 @@
 // Trade-Disk — read a trades CSV. Handles quoted fields ("1,200"), $ and thousands
 // separators, US dates (12/23/2026 → 2026-12-23) and the common column names.
-export function csvRows(text) {
-  const rows = []; let row = [], cell = '', q = false;
-  const s = String(text).replace(/^\uFEFF/, '');
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) { if (c === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
-    else if (c === '"') q = true;
-    else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
-    else cell += c;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter((r) => r.some((c) => c.trim()));
-}
-// null when blank or not a number — never 0 by accident
-export function num(v) {
-  const s = String(v ?? '').replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');
-  return s === '' || !Number.isFinite(+s) ? null : +s;
-}
+import { csvRows, num } from '../../core/csv.mjs';
+export { csvRows, num };
 export function isoDate(v) {
   const s = String(v || '').trim();
   let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(s);
