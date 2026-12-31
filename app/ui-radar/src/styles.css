@@ -276,7 +276,7 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .hi-days{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px;margin-bottom:12px;max-width:640px}.hi-days .ghost{font-size:22px;padding:0}
 .hi-ask{margin:0 0 6px;font-size:12px;color:var(--muted)}
 .hi-until{display:flex;gap:2px;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--surface2);margin-bottom:14px;max-width:640px}
-.hi-until button{flex:1 1 auto;border:0;border-radius:8px;background:none;color:var(--muted);font-weight:650;font-size:13px;padding:10px 4px;white-space:nowrap}.hi-until button[aria-pressed=true]{background:var(--blue);color:#fff}
+.hi-until button{flex:1 1 auto;border:0;border-radius:8px;background:none;color:var(--muted);font-weight:650;font-size:13px;padding:10px 4px;white-space:nowrap}.hi-until button[aria-pressed=true]{background:var(--blue);color:#fff}.hi-until button:disabled{opacity:.35}
 .hi-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;margin-bottom:14px}
 .hi-card{display:block;width:100%;min-width:0;text-align:left;padding:12px}.hi-card:hover{border-color:var(--cyan)}
 .hi-top{display:flex;align-items:baseline;gap:8px}.hi-top b{font-size:17px}.hi-top h1{font-size:26px;margin:0}
@@ -290,9 +290,7 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .hi-next{width:100%;max-width:640px;margin-bottom:14px;padding:12px}.hi-steps{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}.hi-steps span{display:flex;gap:6px}.hi-steps .ghost{padding:9px 12px;margin:0}
 /* its large chart */
 .reg-chartwrap{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:var(--radius);padding:12px;background:var(--surface);box-shadow:var(--shadow)}
-.ranges{display:flex;gap:2px;background:#071725;border:1px solid var(--line);border-radius:9px;padding:2px}
 .range{background:transparent;border:0;border-radius:7px;padding:6px 11px;color:#9fb6c9;font-size:12px;font-weight:700}
-.range.on{background:var(--blue);color:#fff}
 .reg-indbar{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
 .reg-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:20px;padding:4px 7px 4px 9px;font-size:11px;font-weight:650;background:#071725;color:#e4eef7}
 .reg-chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
@@ -330,7 +328,7 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .dt-part{margin-top:20px}.dt-part h3{font-size:14px;margin:0 0 6px}.dt-part .dt-part{margin-left:10px;padding-left:12px;border-left:1px solid var(--line)}.dt-scroll{overflow-x:auto}.dt-mini{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.dt-mini th,.dt-mini td{padding:6px 14px 6px 0;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}.dt-mini th{color:var(--muted);font-weight:650}.dt-more{padding:7px 11px;margin-top:8px;font-size:12px}
 /* one stock on one day */.sd-top{display:flex;align-items:baseline;gap:10px;margin:8px 0 14px}.sd-top strong{font-size:30px;letter-spacing:-.6px}.sd-top b{font-size:17px}.sd-top span{color:var(--muted);font-size:13px}.sd-part{padding:16px;margin-bottom:12px}.sd-part h2{font-size:16px;margin:0 0 6px}.sd-part h3{font-size:13px;margin:16px 0 6px}.sd-part p{color:var(--muted);font-size:12px;margin:0 0 6px}.sd-news a{color:var(--text)}.dt-mini td.positive{color:var(--green)}.dt-fields dd.positive{color:var(--green)}
 
-[data-theme=light] .ranges,[data-theme=light] .reg-chip,[data-theme=light] .reg-add select,[data-theme=light] .reg-add input,[data-theme=light] .reg-add button{background:var(--surface2);color:var(--text)}[data-theme=light] .range:not(.on){color:var(--muted)}[data-theme=light] .reg-chart-empty{background:var(--surface2)}
+[data-theme=light] .reg-chip,[data-theme=light] .reg-add select,[data-theme=light] .reg-add input,[data-theme=light] .reg-add button{background:var(--surface2);color:var(--text)}[data-theme=light] .range{color:var(--muted)}[data-theme=light] .reg-chart-empty{background:var(--surface2)}
 [data-theme=light] .qpchart{background:var(--surface)}[data-theme=light] .qpchart-tip,[data-theme=light] .qpchart-btn{background:#f4f7fbee;color:var(--text);border-color:var(--line2)}
 /* the candles' own date and prices */.reg-facts{font-size:12px;margin:0 0 8px;color:var(--muted)}.reg-facts b{color:var(--text)}
 /* the database grid */

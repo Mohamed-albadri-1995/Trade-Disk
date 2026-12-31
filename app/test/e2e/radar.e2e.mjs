@@ -114,8 +114,10 @@ await step('history + database', async () => {
   await go('history'); await page.waitForSelector('.hi-pick');
   await page.locator('.hi-pick select').first().selectOption('mine-1'); await page.waitForTimeout(500); await page.locator('.hi-days select').selectOption('2026-12-01');
   for (const n of [0, 5, 20]) { await page.locator(`[data-follow="${n}"]`).click(); await page.waitForSelector('.hi-svg'); await page.waitForTimeout(1500); out(`history · ${n} days later`, `${await page.locator('.hi-svg').count()} charts || ${await text('.hi-list', 500)}`); await shot('6-history-' + n); }
+  await page.locator('[data-follow="0"]').click();
+  for (const n of [15, 60, 1, 5]) { await page.locator(`[data-tf="${n}"]:visible`).click(); await page.waitForTimeout(n === 1 ? 1500 : 400); out(`history · candles of ${n} minutes`, `${await page.locator('.hi-svg').count()} charts || ${await text('.hi-list', 260)}`); }
   await page.locator('[data-ticker="AAPL"]').click(); await page.waitForSelector('.qpchart canvas'); await page.waitForTimeout(800); out('history · one stock', await text('.hi-big', 600)); await shot('6-history-one');
-  await page.locator('[data-tf="D"]').click(); await page.waitForTimeout(1800); out('history · its daily chart ends with the chosen time', await text('.reg-facts', 200)); await page.locator('.dt-back').click();
+  await page.locator('[data-tf="D"]:visible').click(); await page.waitForTimeout(1800); out('history · its daily chart ends with the chosen time', await text('.reg-facts', 200)); await page.locator('.dt-back').click();
   await go('settings'); await page.locator('button', { hasText: 'Open the database' }).click(); await page.waitForTimeout(1500);
   out('database', await text('main', 300));
   await page.locator('[data-table="radar_signal_outcome"]').click(); await page.waitForTimeout(1200); out('database · after each find', await text('.gr-main', 500)); await shot('7-database');
