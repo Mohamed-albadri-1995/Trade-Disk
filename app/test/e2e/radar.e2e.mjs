@@ -109,14 +109,13 @@ await step('settings · builder', async () => {
   await shot('5-builder');
 });
 
-await step('research + database', async () => {
+await step('history + database', async () => {
   out('menu', await page.locator('.topnav button').allInnerTexts());
-  await go('research'); await page.waitForSelector('.sc-card');
-  for (const v of ['overview', 'day', 'held', 'history']) { await page.locator(`[data-view="${v}"]`).click(); await page.waitForTimeout(700); out('research · ' + v, await text('.rs', 700)); await shot('6-research-' + v); }
-  await page.locator('.rs-pick select').first().selectOption('volume-surges'); await page.locator('.reg-card').first().click({ timeout: 8000 }); await page.waitForTimeout(1500); await shot('6-research-chart');
-  await page.locator('[data-view="overview"]').click();
-  await page.locator('.rs-pick select').first().selectOption('trend-leaders'); await page.locator('.rs-pick select').nth(1).selectOption('30'); await page.waitForTimeout(900);
-  out('research · one screener, 30 days', await text('.rs', 500));
+  await go('history'); await page.waitForSelector('.hi-pick');
+  await page.locator('.hi-pick select').first().selectOption('mine-1'); await page.waitForTimeout(500); await page.locator('.hi-days select').selectOption('2026-12-01');
+  for (const n of [0, 5, 20]) { await page.locator(`[data-follow="${n}"]`).click(); await page.waitForSelector('.hi-svg'); await page.waitForTimeout(1500); out(`history · ${n} days later`, `${await page.locator('.hi-svg').count()} charts || ${await text('.hi-list', 500)}`); await shot('6-history-' + n); }
+  await page.locator('[data-ticker="AAPL"]').click(); await page.waitForSelector('.qpchart canvas'); await page.waitForTimeout(800); out('history · one stock', await text('.hi-big', 600)); await shot('6-history-one');
+  await page.locator('[data-tf="D"]').click(); await page.waitForTimeout(1800); out('history · its daily chart ends with the chosen time', await text('.reg-facts', 200)); await page.locator('.dt-back').click();
   await go('settings'); await page.locator('button', { hasText: 'Open the database' }).click(); await page.waitForTimeout(1500);
   out('database', await text('main', 300));
   await page.locator('[data-table="radar_signal_outcome"]').click(); await page.waitForTimeout(1200); out('database · after each find', await text('.gr-main', 500)); await shot('7-database');

@@ -1,4 +1,4 @@
-// Trade-Disk — the nightly job behind the Research screen: for every stock a screener found,
+// Trade-Disk — the nightly job behind the results in the History tab: for every stock a screener found,
 // work out what happened next (core/research.mjs) and keep it in radar_signal_outcome. A
 // signal is worked out again each session until 20 sessions have passed, then left alone.
 import * as yahoo from '../providers/yahoo.mjs';
