@@ -19,25 +19,17 @@ import { admin } from '../lib/supabase.mjs';
 import { collect } from './collect.mjs';
 import { updateOutcomes } from './outcomes.mjs';
 import { computeLabels, backfillLabels } from './labels.mjs';
-import { MARKET_HOLIDAYS, marketOpenDay, parts } from './calendar.mjs';
-export { MARKET_HOLIDAYS, marketOpenDay, parts };
+import { MARKET_HOLIDAYS, marketOpenDay, minuteIn, minutesOf, parts } from './calendar.mjs';
+export { MARKET_HOLIDAYS, marketOpenDay, minuteIn, parts };
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 let timer = null;
 const firedThisMinute = new Set();   // `${owner}|${key}|${minuteStamp}`
 let lastLabelRun = null;             // `${ET date}|close` or `${ET date}|late`
 
-const minutesOf = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 export function windowDue(nowMin, w) {
   const start = minutesOf(w.start), end = minutesOf(w.end), every = Math.max(1, +w.every || 5);
   return nowMin >= start && nowMin <= end && (nowMin - start) % every === 0;
-}
-// Minute-of-day right now in a schedule's time zone (see the header for the fallbacks).
-export function minuteIn(timezone, now = new Date()) {
-  const zone = !timezone || timezone === 'device' ? 'America/New_York' : timezone;
-  let p;
-  try { p = parts(zone, now); } catch { p = parts('America/New_York', now); }
-  return p.hh * 60 + p.mm;
 }
 
 // One pass: fire every schedule window due this minute. `client` and `now` default to

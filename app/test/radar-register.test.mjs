@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeDb, stubFetch, tvRow } from './helpers.mjs';
 import * as tv from '../providers/tradingview.mjs';
-import { COLUMNS } from '../core/screeners.mjs';
-import { runScreener, readRegister, tickerStamps, etDay } from '../core/register.mjs';
+import { COLUMNS, SCREENERS } from '../core/screeners.mjs';
+import { runScreener, readRegister, rulesOf, tickerStamps, etDay } from '../core/register.mjs';
 import * as radar from '../api/radar.mjs';
 
 const spec = { key: 'volume-surges', filters: [{ left: 'close', operation: 'greater', right: 1 }], sort: { sortBy: 'change', sortOrder: 'desc' } };
@@ -153,4 +153,64 @@ test('screener config: a custom screener cannot take a built-in’s id', async (
   await radar.saveSchedule(db, 'u1', 'volume-surges', { windows: [{ start: '09:30', end: '09:45', every: 5 }] });
   await assert.rejects(radar.saveScreenerConfig(db, 'u1', { id: 'volume-surges', name: 'Clash' }), /built-in screener/);
   assert.equal((await radar.screenerConfigs(db)).schedules['volume-surges']?.windows.length, 1);
+});
+
+// ── old and new finds never in one list ──
+const cond = (value) => [{ metric: 'Close', operator: '>', mode: 'value', timeframe: 'Daily', value }];
+const from = (start, end = '10:00', more = {}) => [{ id: 'w' + start, session: 'Regular session', start, end, every: 5, ...more }];
+const mine = { id: 'scr-1', name: 'Mine', description: 'd', conditions: cond('20'), windows: from('09:45'), timezone: 'America/New_York' };
+const aFind = (screener, owner_id = 'u1') => ({ owner_id, day: '2026-12-30', screener, ticker: 'AAA', first_seen: '2026-12-30T14:46:20Z' });
+
+test('an edit of the rules or the times makes a new screener, the old one stays as it was', async () => {
+  const db = fakeDb(), save = (x) => radar.saveScreenerConfig(db, 'u1', { ...mine, ...x }), row = (id) => db.tables.radar_screener.find((r) => r.id === id);
+  await save({});
+  // nothing found yet, so nothing can mix: saved in place (another account's finds do not count)
+  db.tables.radar_register = [aFind('scr-1', 'u2'), aFind('other')];
+  let r = await save({ conditions: cond('30'), windows: from('09:50') });
+  assert.equal(r.made, undefined); assert.deepEqual([r.custom.length, row('scr-1').conditions[0].value, row('scr-1').windows[0].start], [1, '30', '09:50']);
+  // it found something. A new name, and the same rules and times written another way: still in place
+  db.tables.radar_register.push(aFind('scr-1'));
+  r = await save({ name: 'Mine now', conditions: [{ ...cond(30)[0], id: 'c9' }], windows: from('09:50', '10:00', { id: 'x', session: 'Custom window' }), timezone: 'device' });
+  assert.equal(r.made, undefined); assert.deepEqual(r.custom.map((c) => c.name), ['Mine now']);
+  // other rules, times, interval, time zone, or one window more: each is a new screener
+  const before = structuredClone(row('scr-1')), base = { name: 'Mine now', conditions: cond('30'), windows: from('09:50') }, made = [];
+  for (const e of [{ conditions: cond('40') }, { windows: from('09:45') }, { windows: from('09:50', '10:00', { every: 10 }) }, { timezone: 'UTC' }, { windows: [...from('09:50'), ...from('15:00', '15:30')] }]) made.push((await save({ ...base, ...e })).made);
+  assert.deepEqual(made.map((m) => [m.name, m.from]), [2, 3, 4, 5, 6].map((n) => [`Mine now (${n})`, 'Mine now']));
+  assert.deepEqual(row('scr-1'), before); assert.equal(new Set(db.tables.radar_screener.map((x) => x.id)).size, 6); assert.ok(db.tables.radar_screener.every((x) => x.owner_id === 'u1' && x.kind === 'custom'));
+  assert.deepEqual(made.map((m) => row(m.id)).map((x, i) => [x.conditions[0].value, x.windows[0].start, x.windows[0].every, x.timezone, x.windows.length][i]), ['40', '09:45', 10, 'UTC', 2]);
+  // an edit of an edit counts on; a name of the user's own is kept, unless it is taken
+  db.tables.radar_register.push(aFind(made[0].id));
+  assert.equal((await save({ ...base, id: made[0].id, name: 'Mine now (2)', conditions: cond('50') })).made.name, 'Mine now (7)');
+  assert.equal((await save({ ...base, name: 'Above 60', conditions: cond('60') })).made.name, 'Above 60');
+  assert.equal((await save({ ...base, name: 'Volume Surges', conditions: cond('70') })).made.name, 'Volume Surges (2)');
+});
+
+test('other times of a built-in make a screener of the user’s with exactly its rules', async () => {
+  for (const s of SCREENERS) {
+    const db = fakeDb({ radar_register: [aFind(s.key)] }), set = (windows, timezone = 'America/New_York') => radar.saveSchedule(db, 'u1', s.key, { windows, timezone });
+    assert.equal((await set(from('09:00', '16:00'))).made, undefined, 'its first times are its own');
+    assert.equal((await set(from('09:00', '16:00', { id: 'y' }), 'device')).made, undefined, 'the same times');
+    const r = await set(from('15:00', '15:30')), [c] = r.custom;
+    assert.deepEqual([r.made.name, r.made.from, c.name, c.description, c.windows[0].start, r.custom.length], [`${s.name} (2)`, s.name, `${s.name} (2)`, `The rules of ${s.name}, at other times.`, '15:00', 1]);
+    assert.equal(r.schedules[s.key].windows[0].start, '09:00'); assert.equal(rulesOf(radar.customSpec(c)), rulesOf(s), `${s.key}: the same rules in the same order`);
+    db.tables.radar_register = []; assert.equal((await set(from('15:00', '15:30'))).made, undefined, 'without finds nothing can mix'); assert.equal((await radar.screenerConfigs(db)).schedules[s.key].windows[0].start, '15:00');
+  }
+});
+
+test('one of the user’s own screeners adds finds at its own times only', async (t) => {
+  const saved = (id, kind) => ({ ...mine, owner_id: 'u1', id, kind }), db = personal({ radar_screener: [saved('scr-1', 'custom'), saved('volume-surges', 'builtin')] });
+  let rows = [live('AAA', 5)]; const f = stubFetch((url, body) => ({ json: { totalCount: rows.length, data: body.symbols?.tickers ? [live('AAA', 7)] : rows } })); t.after(f.restore);
+  const scans = () => f.calls.filter((c) => c.body?.filter && !c.body.symbols?.tickers).length, names = (r) => r.stocks.map((s) => [s.t, s.c, s.live]);
+  const look = (utc, page = true, key = 'scr-1') => radar.scan(db, 'u1', key, 50, { page, now: new Date(`${utc}:00Z`) });
+  let r = await look('2026-12-30T14:47'); assert.deepEqual(names(r), [['AAA', 5, true]]); assert.equal(r.note, undefined); assert.equal(scans(), 1);   // 09:47 in New York
+  rows = [live('AAA', 6), live('BBB', 9)];
+  for (const utc of ['2026-12-30T15:01', '2026-12-30T14:44', '2026-12-30T20:30']) {   // 10:01, 09:44, 15:30: the page is opened outside its times
+    r = await look(utc); assert.deepEqual(names(r), [['AAA', 7, false]]); assert.match(r.note, /^Looks only at 09:45–10:00 \(New York time\)\./); assert.equal(scans(), 1, 'no new look');
+  }
+  assert.deepEqual((await radar.register(db, 'scr-1', 'u1')).stocks.map((s) => s.t), ['AAA']);
+  assert.deepEqual(names(await look('2026-12-30T15:00')).map((x) => x[0]).sort(), ['AAA', 'BBB'], '10:00 is still its time');
+  // the schedule's own look never waits, a built-in looks whenever the page asks, and at night or on a weekend the last session is shown as before
+  assert.equal((await look('2026-12-30T15:01', false)).note, undefined); assert.equal((await look('2026-12-30T20:30', true, 'volume-surges')).note, undefined);
+  for (const utc of ['2026-12-30T07:00', '2027-01-02T16:00', '2027-01-01T16:00']) assert.equal((await look(utc)).note, undefined, utc);
+  assert.equal(scans(), 7);
 });

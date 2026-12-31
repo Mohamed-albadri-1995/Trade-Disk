@@ -241,6 +241,9 @@ function DataCollection({ screeners, onToast }) {
   );
 }
 
+// The server saved an edit as a new screener (api/radar.mjs, asNew): say so.
+const madeText = (made) => (made ? `New screener “${made.name}” saved. “${made.from}” stays as it is.` : null);
+
 // The Settings screen: the built-in screeners' schedules, the custom-screener
 // overview, and the on-demand editor. All server-persisted.
 export function Settings({ onToast, onNav }) {
@@ -253,6 +256,7 @@ export function Settings({ onToast, onNav }) {
   const [form, setForm] = useState({ name: '', description: '', conditions: [], windows: [], timezone: 'device' });
   const [preview, setPreview] = useState(null);
   const [previewing, setPreviewing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const editorRef = useRef(null);
 
   useEffect(() => {
@@ -315,9 +319,10 @@ export function Settings({ onToast, onNav }) {
     if (!form.windows.length) { onToast('Add at least one running window.'); return; }
     if (form.windows.some((w) => !w.start || !w.end || w.start >= w.end)) { onToast('Each running window needs a valid start and end time.'); return; }
     const cfg = { id: editingId || undefined, name, description: form.description.trim(), conditions, windows: form.windows, timezone: tzToSave(form.timezone) };
+    setSaving(true);
     api.saveConfig(cfg)
-      .then(({ custom }) => { setConfigs(custom || []); setEditorOpen(false); onToast('Screener saved to your workspace.'); })
-      .catch((e) => onToast(String(e.message)));
+      .then(({ custom, made }) => { setConfigs(custom || []); setEditorOpen(false); onToast(madeText(made) || 'Screener saved to your workspace.'); })
+      .catch((e) => onToast(String(e.message))).finally(() => setSaving(false));
   };
 
   const del = (id) => {
@@ -327,7 +332,7 @@ export function Settings({ onToast, onNav }) {
   };
 
   const saveSchedule = (key, body) => api.saveSchedule(key, body)
-    .then(({ schedules }) => { setSchedules(schedules || {}); onToast('Scan schedule saved.'); })
+    .then(({ custom, schedules, made }) => { setConfigs(custom || []); setSchedules(schedules || {}); onToast(madeText(made) || 'Scan schedule saved.'); })
     .catch((e) => { onToast(String(e.message)); throw e; });
 
   return (
@@ -346,7 +351,7 @@ export function Settings({ onToast, onNav }) {
 
       <section className="panel settings-overview">
         <div className="settings-overview-head">
-          <div><h2>Built-in screeners</h2><p className="subtitle">The five live screeners. Set when each one should scan — its rules are fixed.</p></div>
+          <div><h2>Built-in screeners</h2><p className="subtitle">The five live screeners. Their rules are fixed. Changed times are saved as a new screener with the same rules, and the old one stays as it is: old and new finds never mix.</p></div>
         </div>
         <div id="builtinScheduleList">
           {builtins.length ? builtins.map((s) => (
@@ -373,6 +378,7 @@ export function Settings({ onToast, onNav }) {
             <div><div className="eyebrow">Screener configuration</div><h2>{editingId ? 'Edit screener' : 'Create a screener'}</h2><p className="subtitle">Choose the conditions and the times this screener should run.</p></div>
             <button className="iconbtn" aria-label="Close editor" onClick={close}>✕</button>
           </div>
+          {editingId ? <div className="settings-note"><span><strong>An edit makes a new screener.</strong> With changed rules or times, “{configs.find((x) => x.id === editingId)?.name}” stays as it is with its own finds, and the new one starts from zero. Old and new finds never mix.</span></div> : null}
           <div className="settings-form-grid">
             <div className="field"><label htmlFor="scrName">SCREENER NAME</label><input className="input" id="scrName" maxLength={60} placeholder="e.g. My Breakout Watch" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
             <div className="field"><label htmlFor="scrDescription">DESCRIPTION (OPTIONAL)</label><input className="input" id="scrDescription" maxLength={120} placeholder="What should this screener find?" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
@@ -417,7 +423,7 @@ export function Settings({ onToast, onNav }) {
           )}
           <div className="settings-actions">
             <button className="secondary-btn" onClick={runPreview} disabled={previewing}>{previewing ? 'Running…' : '▶ Run / preview'}</button>
-            <button className="primary" onClick={save}>Save screener</button>
+            <button className="primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save screener'}</button>
             <button className="secondary-btn" onClick={close}>Cancel</button>
           </div>
         </section>
