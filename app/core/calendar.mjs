@@ -29,3 +29,12 @@ export function sessionIsToday(now = new Date()) {
   const et = parts('America/New_York', now);
   return marketOpenDay(et) && et.hh >= 4 && et.hh * 60 + et.mm < closeMinute(et.date) + 240;
 }
+// The market days from `day` on: `day` itself and the n after it. Empty when `day` was no market day.
+export function sessionsFrom(day, n) {
+  const out = [];
+  for (let t = Date.parse(day + 'T12:00:00Z'); out.length <= n; t += 86400e3) {
+    const d = new Date(t), date = d.toISOString().slice(0, 10);
+    if (marketOpenDay({ date, weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] })) out.push(date); else if (!out.length) return [];
+  }
+  return out;
+}

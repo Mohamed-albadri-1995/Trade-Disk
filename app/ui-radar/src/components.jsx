@@ -32,7 +32,7 @@ export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen,
 }
 
 // Radar's own pages on a phone: a row under the header (the bottom belongs to the main menu).
-const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Watchlist'], ['market', '◉', 'Market'], ['research', '✓', 'Research'], ['settings', '⚙', 'Settings']];
+const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Watchlist'], ['market', '◉', 'Market'], ['history', '◷', 'History'], ['settings', '⚙', 'Settings']];
 // a page opened from another one keeps that one lit in the menu
 const home = (screen) => ({ data: 'settings', analysis: 'screener' })[screen] || screen;
 export function BottomNav({ screen, onNav }) {

@@ -270,69 +270,26 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .small{font-size:11px}
 .err{color:var(--red)}
 
-/* ── Registers browser ── */
-.regview{max-width:1100px}
-.reg-head h2{font-size:22px;margin:0 0 2px}
-.reg-head p{margin:0 0 14px}
-.reg-controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:16px}
-.reg-controls label{display:grid;gap:5px;font-size:11px;color:var(--muted)}
-.reg-controls .select{min-width:220px}
-.reg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.reg-card{display:grid;gap:3px;text-align:left;padding:12px 13px;border:1px solid var(--line);border-radius:11px;background:linear-gradient(110deg,#0a1d2d,#071624);transition:border-color .15s,transform .15s}
-.reg-card:hover{border-color:var(--cyan);transform:translateY(-1px)}
-.reg-tk{font-size:16px;font-weight:850;letter-spacing:.2px}
-.reg-nm{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reg-seen{font-size:10px}
-.reg-chart{font-size:10px;color:var(--cyan);margin-top:4px;font-weight:700}
-
-/* ── interactive chart (ChartLab) modal ── */
-.cl-backdrop{position:fixed;inset:0;z-index:60;background:#030a12cc;backdrop-filter:blur(3px);display:grid;place-items:center;padding:16px}
-.cl-modal{width:min(980px,96vw);max-height:90vh;overflow:auto;background:var(--surface,#081624);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 70px #0009;padding:14px 16px}
-.cl-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
-.cl-title{font-size:17px}.cl-title b{font-size:19px;letter-spacing:.2px}
-.cl-tfs{display:flex;gap:2px;background:#071725;border:1px solid var(--line);border-radius:9px;padding:2px;margin-left:auto}
-.cl-tf{background:transparent;border:0;border-radius:7px;padding:6px 11px;color:var(--muted);font-size:12px;font-weight:700}
-.cl-tf.on{background:var(--blue);color:#fff}
-.cl-x{width:34px;height:34px;border:1px solid var(--line);background:#071725;border-radius:8px;color:var(--muted);font-size:14px}
-.cl-indbar{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:8px}
-.cl-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:20px;padding:4px 7px 4px 9px;font-size:11px;font-weight:700;background:#071725}
-.cl-chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
-.cl-chip button{border:0;background:transparent;color:var(--muted);font-size:12px;padding:0 1px}
-.cl-chip button:hover{color:var(--red)}
-.cl-add{display:inline-flex;gap:5px;align-items:center;margin-left:4px}
-.cl-add select,.cl-add input{background:#071725;border:1px solid var(--line);border-radius:7px;padding:6px 7px;font-size:11px}
-.cl-add input{width:62px}
-.cl-add button{border:1px dashed #285b7b;background:#0b2a40;color:#9bd9ff;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700}
-.cl-chart{position:relative;width:100%;border:1px solid var(--line);border-radius:10px;background:#061320;overflow:hidden}
-.cl-chart canvas{display:block;width:100%;cursor:crosshair}
-.cl-tip{position:absolute;top:8px;left:8px;display:flex;gap:9px;flex-wrap:wrap;background:#0a1f30ee;border:1px solid var(--line2);border-radius:8px;padding:5px 9px;font-size:11px;pointer-events:none}
-.cl-tip b{color:var(--text)}
-.cl-foot{margin-top:8px;font-size:11px}
-@media(max-width:700px){.cl-modal{width:100vw;max-height:94vh;border-radius:10px;padding:10px}.cl-tfs{margin-left:0}.reg-controls .select{min-width:0;width:100%}.reg-controls label{width:100%}}
-
-/* real interactive chart (lightweight-charts) in the register modal */
-.cl-modal .tvchart{width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#061320}
-.cl-chart-empty{display:grid;place-items:center;height:430px;border:1px solid var(--line);border-radius:10px;background:#061320}
-
-/* ── qp Register (restored) + qp chart ── */
-.reg{display:flex;flex-direction:column;gap:12px;max-width:1100px}
-.reg .sel{width:100%;background:#071725;border:1px solid var(--line);border-radius:8px;padding:9px;font-size:12px;color:#eaf3ff}
-.reg-controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
-.reg-controls label{display:grid;gap:5px;font-size:11px;color:var(--muted);font-weight:650;min-width:220px}
-.reg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:9px}
-.reg-card{display:grid;gap:3px;text-align:left;padding:11px 12px;border:1px solid var(--line);border-radius:11px;background:linear-gradient(110deg,#0a1d2d,#071624)}
-.reg-card:hover{border-color:var(--cyan)}
-.reg-card.on{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
-/* the card is always dark navy (both themes), so its text is always light — otherwise
-   the ticker inherits the page's dark text in light mode and vanishes on the card. */
-.reg-tk{font-size:16px;font-weight:800;letter-spacing:.2px;color:#eaf3ff}
-.reg-card .muted{color:#9fb6c9}
-.reg-nm{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reg-seen{font-size:10px}
+/* ── History: a screener's finds of one day, each with its chart from the moment it was found ── */
+.hi{max-width:1180px}.hi .select{width:100%;height:46px;font-size:16px}
+.hi-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px;max-width:640px}.hi-pick label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.hi-days{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px;margin-bottom:12px;max-width:640px}.hi-days .ghost{font-size:22px;padding:0}
+.hi-ask{margin:0 0 6px;font-size:12px;color:var(--muted)}
+.hi-until{display:flex;gap:2px;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--surface2);margin-bottom:14px;max-width:640px}
+.hi-until button{flex:1 1 auto;border:0;border-radius:8px;background:none;color:var(--muted);font-weight:650;font-size:13px;padding:10px 4px;white-space:nowrap}.hi-until button[aria-pressed=true]{background:var(--blue);color:#fff}
+.hi-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;margin-bottom:14px}
+.hi-card{display:block;width:100%;min-width:0;text-align:left;padding:12px}.hi-card:hover{border-color:var(--cyan)}
+.hi-top{display:flex;align-items:baseline;gap:8px}.hi-top b{font-size:17px}.hi-top h1{font-size:26px;margin:0}
+.hi-top i{flex:1 1 0;min-width:0;font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hi-res{margin-left:auto;text-align:right}.hi-res strong{font-size:17px;font-variant-numeric:tabular-nums}.hi-res .positive{color:var(--green)}.hi-res .negative{color:var(--red)}.hi-res small{display:block;font-size:11px;color:var(--muted)}
+.hi-facts{display:block;font-size:12px;color:var(--muted);margin:2px 0 6px}.hi-facts b{color:var(--text)}.hi-big .hi-facts{font-size:13px;margin:4px 0}
+.hi-reach{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:4px}.hi-big .hi-until{margin-top:12px}
+.hi-svg{display:block;font-size:11px}.hi-day{stroke:var(--line)}.hi-base{stroke:var(--text);stroke-dasharray:4 3;opacity:.75}.hi-mark{stroke:var(--yellow);stroke-width:1.5}
+.hi-found{fill:var(--text);font-weight:650}.hi-price,.hi-tick{fill:var(--muted)}.hi-last{fill:var(--text);font-weight:700}
+.hi-none{display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}.hi-note{font-size:12px;color:var(--muted);max-width:75ch;margin:0 0 12px}
+.hi-next{width:100%;max-width:640px;margin-bottom:14px;padding:12px}.hi-steps{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}.hi-steps span{display:flex;gap:6px}.hi-steps .ghost{padding:9px 12px;margin:0}
+/* its large chart */
 .reg-chartwrap{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:var(--radius);padding:12px;background:var(--surface);box-shadow:var(--shadow)}
-.reg-charthead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.reg-charttitle{font-size:15px}.reg-charttitle b{font-size:18px}
-.reg-charthead .ranges{margin-left:auto}
 .ranges{display:flex;gap:2px;background:#071725;border:1px solid var(--line);border-radius:9px;padding:2px}
 .range{background:transparent;border:0;border-radius:7px;padding:6px 11px;color:#9fb6c9;font-size:12px;font-weight:700}
 .range.on{background:var(--blue);color:#fff}
@@ -351,7 +308,6 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .qpchart canvas{display:block;width:100%}
 .qpchart-tip{position:absolute;top:8px;left:8px;display:flex;gap:9px;flex-wrap:wrap;background:#0a1f30ee;border:1px solid var(--line2);border-radius:8px;padding:5px 9px;font-size:11px;pointer-events:none}
 .qpchart-tip b{color:var(--text)}
-@media(max-width:700px){.reg-controls label{min-width:0;width:100%}.reg-charthead .ranges{margin-left:0}}
 
 /* ── Database viewer: folder tree + table/record view (theme-aware via tokens) ── */
 .db{max-width:1000px}
@@ -361,11 +317,6 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 
 /* chart navigation buttons (zoom / move / back to the register day) — usable on a phone */.qpchart-nav{position:absolute;right:62px;bottom:26px;display:flex;gap:4px}.qpchart-btn{min-width:32px;height:30px;border-radius:7px;border:1px solid #3a5a74;background:#0a1f30e6;color:#e8f2fb;font-weight:700;font-size:14px;line-height:1;padding:0 8px}.qpchart-btn:disabled{opacity:.35}
 
-/* results: does each screener work? */
-.sc-note{max-width:75ch;margin:0 0 14px}.sc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;margin-bottom:16px}.sc-card{padding:16px;display:grid;gap:11px;align-content:start}.sc-card header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.sc-card h2{font-size:16px;margin:0}.sc-card p{margin:0;color:var(--muted);font-size:12px}
-.sc-pill{border-radius:99px;padding:4px 9px;font-size:11px;font-weight:750;border:1px solid var(--line2);color:var(--text)}.sc-edge{background:#0c302a;border-color:#1a6555;color:#5df0b7}.sc-hint{background:#352c16;border-color:#715d26;color:#ffe08a}.sc-avoid{background:#3a1520;border-color:#7d2f42;color:#ffb3c0}
-.sc-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.sc-main strong{font-size:26px;letter-spacing:-.5px}.sc-main strong.positive{color:var(--green)}.sc-main span{color:var(--muted);font-size:12px}.sc-days{width:100%;height:54px;display:block}
-.sc-card dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin:0}.sc-card dl div{display:flex;justify-content:space-between;gap:8px;font-size:12px}.sc-card dt{color:var(--muted)}.sc-card dd{margin:0;font-weight:750;font-variant-numeric:tabular-nums}.sc-card dd.positive{color:var(--green)}
 @media(max-width:700px){.bottomnav button{padding:2px 3px}}
 
 /* database space gauge */.storage{margin:0 0 12px;font-size:12px}.storage>div:first-child{display:flex;justify-content:space-between;gap:8px;color:var(--muted)}.storage b{color:var(--text)}.storage-bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:5px}.storage-bar i{display:block;height:100%;background:var(--green)}.storage[data-warn] .storage-bar i{background:var(--yellow)}.storage p{margin:6px 0 0;color:var(--muted)}
@@ -379,6 +330,8 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .dt-part{margin-top:20px}.dt-part h3{font-size:14px;margin:0 0 6px}.dt-part .dt-part{margin-left:10px;padding-left:12px;border-left:1px solid var(--line)}.dt-scroll{overflow-x:auto}.dt-mini{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.dt-mini th,.dt-mini td{padding:6px 14px 6px 0;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}.dt-mini th{color:var(--muted);font-weight:650}.dt-more{padding:7px 11px;margin-top:8px;font-size:12px}
 /* one stock on one day */.sd-top{display:flex;align-items:baseline;gap:10px;margin:8px 0 14px}.sd-top strong{font-size:30px;letter-spacing:-.6px}.sd-top b{font-size:17px}.sd-top span{color:var(--muted);font-size:13px}.sd-part{padding:16px;margin-bottom:12px}.sd-part h2{font-size:16px;margin:0 0 6px}.sd-part h3{font-size:13px;margin:16px 0 6px}.sd-part p{color:var(--muted);font-size:12px;margin:0 0 6px}.sd-news a{color:var(--text)}.dt-mini td.positive{color:var(--green)}.dt-fields dd.positive{color:var(--green)}
 
+[data-theme=light] .ranges,[data-theme=light] .reg-chip,[data-theme=light] .reg-add select,[data-theme=light] .reg-add input,[data-theme=light] .reg-add button{background:var(--surface2);color:var(--text)}[data-theme=light] .range:not(.on){color:var(--muted)}[data-theme=light] .reg-chart-empty{background:var(--surface2)}
+[data-theme=light] .qpchart{background:var(--surface)}[data-theme=light] .qpchart-tip,[data-theme=light] .qpchart-btn{background:#f4f7fbee;color:var(--text);border-color:var(--line2)}
 /* the candles' own date and prices */.reg-facts{font-size:12px;margin:0 0 8px;color:var(--muted)}.reg-facts b{color:var(--text)}
 /* the database grid */
 .gr-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:22px}.gr-main{min-width:0}.gr-side{align-self:start;position:sticky;top:76px;max-height:calc(100vh - 90px);overflow:auto}.gr-side h2{font-size:12px;color:var(--muted);font-weight:650;margin:16px 8px 5px}.gr-side h2:first-child{margin-top:4px}
@@ -393,12 +346,8 @@ a.news-item:hover{border-color:var(--blue);transform:translateY(-1px)}
 .gr th:first-child,.gr td:first-child{position:sticky;left:0;z-index:1;border-right:2px solid var(--line2)}.gr th:first-child{z-index:3}.gr td:first-child .dt-open{font-size:13px;color:var(--cyan);text-decoration:underline;text-underline-offset:3px}
 @media(max-width:900px){.gr-layout{grid-template-columns:minmax(0,1fr)}.gr-side{display:none}.gr-select{display:grid;gap:4px;font-size:12px;color:var(--muted);margin:6px 0 8px}.gr-select .select{font-size:16px;height:46px;color:var(--text)}.gr-box{max-height:calc(100dvh - 215px)}.gr td.gr-long{min-width:190px;max-width:240px}.gr-bar .input{max-width:none;flex-basis:100%}}
 @media(max-width:900px){.gr-bar{gap:6px}.gr-bar .ghost{padding:0 10px}.gr-about{margin-bottom:8px}}
-.sc-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr))}.sc-card{min-width:0}.sc-card summary{cursor:pointer;font-size:13px;padding:8px 0}.sc-card .dt-mini td.negative{color:var(--red)}.sc-card dl.sc-one{grid-template-columns:1fr}
 .topnav{display:flex;gap:2px;margin:0 auto 0 26px}.topnav button{background:none;border:0;border-radius:8px;padding:8px 12px;color:var(--muted);font-weight:650;font-size:13px}.topnav button:hover{color:var(--text)}.topnav button[aria-current]{color:var(--cyan)}@media(max-width:700px){.topnav{display:none}}
-.rs-pick{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.rs-pick label{display:grid;gap:4px;font-size:12px;color:var(--muted);flex:1 1 150px;max-width:280px;min-width:0}.rs-pick .select,.rs-pick .input{color:var(--text);width:100%;min-width:0}
-.rs-views{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}.rs-views button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;color:var(--muted);font-weight:650;font-size:14px;white-space:nowrap}.rs-views button[aria-selected=true]{color:var(--text);border-bottom-color:var(--cyan)}@media(max-width:700px){.rs-views button{flex:1;padding:12px 4px;font-size:13px}.rs-pick .select,.rs-pick .input{font-size:16px;height:46px}}
 .set-adv{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:16px;margin-top:16px}.set-adv h2{font-size:16px;margin:0}.gr-back{margin-bottom:8px}
-[data-theme=light] .sc-hint{background:#fdf3d6;border-color:#e4c766;color:#7a5b10}[data-theme=light] .sc-edge{background:#dcf6ea;border-color:#8fd4b5;color:#0b6b46}[data-theme=light] .sc-avoid{background:#fde4e8;border-color:#eba9b5;color:#a01f37}
 .sc-test{color:var(--cyan);font-weight:650;font-size:13px;text-decoration:none;padding:6px 0}
 
 /* the main menu (ui-shared/mainnav.js) owns the bottom of a phone; Radar's pages sit under the header */

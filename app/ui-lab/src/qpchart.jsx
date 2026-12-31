@@ -5,7 +5,7 @@
 // markers, and can open centred on one bar it highlights (`focus`: the day a stock showed
 // up on a register, or the minute it was first seen). The parent computes the series.
 // This file is shared by Radar and Lab (ui-radar/src and ui-lab/src hold the same copy).
-import React, { useRef, useEffect, useState, useLayoutEffect } from 'react';
+import React, { useRef, useEffect, useMemo, useState, useLayoutEffect } from 'react';
 import { initialView, etMinOf } from './chartview.js';
 
 const PAD = { l: 8, r: 56, t: 10, b: 20 };
@@ -22,11 +22,13 @@ const MIN_BARS = 15;
 // priceOverlays/oscOverlays: [{ color, series (aligned to bars), dashed? }]
 // markers: [{ t, dir:'up'|'down', color }]
 // focus: { index, label } — the bar to centre on and highlight; initialCount: bars shown at first
-export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [], markers = [], height = 420, intraday = false, focus = null, initialCount = 0 }) {
+// intraday: the candles are of one day (hours under the chart); times: the read-out names the minute
+export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [], markers = [], height = 420, intraday = false, times = intraday, focus = null, initialCount = 0 }) {
   const wrap = useRef(null), cv = useRef(null);
   const [w, setW] = useState(900);
   const [hover, setHover] = useState(null);
   const [view, setView] = useState({ start: 0, count: 0 });   // visible window into bars
+  const dayOf = useMemo(() => (times && !intraday ? bars.map((b) => etDate(b.t)) : null), [bars, times, intraday]);
   const pointers = useRef(new Map());                          // active pointers (mouse / fingers)
   const gesture = useRef(null);                                // { kind:'pan'|'pinch', ... }
   const hasOsc = oscOverlays.length > 0;
@@ -114,8 +116,13 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
     g.strokeStyle = line; g.fillStyle = muted; g.font = '10px Inter, sans-serif'; g.textBaseline = 'middle';
     for (let k = 0; k <= 4; k++) { const p = G.lo + (G.hi - G.lo) * (k / 4), yy = y(p); g.globalAlpha = 0.3; g.beginPath(); g.moveTo(PAD.l, yy); g.lineTo(w - PAD.r, yy); g.stroke(); g.globalAlpha = 1; g.fillText(fmt(p, p > 500 ? 0 : 2), w - PAD.r + 4, yy); }
     g.textBaseline = 'alphabetic'; g.textAlign = 'center';
-    const step = Math.max(1, Math.floor(n / 7));
-    for (let i = 0; i < n; i += step) g.fillText(intraday ? etTime(viewBars[i].t) : etDate(viewBars[i].t), x(i), height - 6);
+    // under the chart: the hours of one day, or the days; of several days in short candles each day once, where it begins
+    const step = Math.max(1, Math.floor(n / 7)); let last = -99;
+    for (let i = 0; i < n; i += dayOf ? 1 : step) {
+      if (dayOf && i && dayOf[s0 + i] === dayOf[s0 + i - 1]) continue;
+      const lx = Math.max(x(i), PAD.l + 12); if (lx - last < 36) continue;
+      g.fillText(dayOf ? dayOf[s0 + i] : intraday ? etTime(viewBars[i].t) : etDate(viewBars[i].t), lx, height - 6); last = lx;
+    }
     g.textAlign = 'left';
     // volume
     for (let i = 0; i < n; i++) { const b = viewBars[i]; g.fillStyle = b.c >= b.o ? green : red; g.globalAlpha = 0.24; g.fillRect(x(i) - bw * 0.3, vy(b.v), bw * 0.6, Math.max(0.5, G.volBot - vy(b.v))); }
@@ -193,7 +200,7 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
       <canvas ref={cv} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !pointers.current.size) setHover(null); }}
         style={{ cursor: gesture.current ? 'grabbing' : 'crosshair', touchAction: 'none' }} />
-      {hb && <div className="qpchart-tip"><b>{intraday ? `${etDate(hb.t)} ${etTime(hb.t)}` : etDate(hb.t)}</b><span>O {fmt(hb.o)}</span><span>H {fmt(hb.h)}</span><span>L {fmt(hb.l)}</span><span>C {fmt(hb.c)}</span><span className="muted">V {fmtInt(hb.v)}</span></div>}
+      {hb && <div className="qpchart-tip"><b>{times ? `${etDate(hb.t)} ${etTime(hb.t)}` : etDate(hb.t)}</b><span>O {fmt(hb.o)}</span><span>H {fmt(hb.h)}</span><span>L {fmt(hb.l)}</span><span>C {fmt(hb.c)}</span><span className="muted">V {fmtInt(hb.v)}</span></div>}
       <div className="qpchart-nav">
         {btn('◀', 'Earlier', () => pan(-step), s0 === 0)}
         {btn('−', 'Zoom out', () => zoom(1.5), vCount >= bars.length)}

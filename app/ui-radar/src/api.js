@@ -48,8 +48,6 @@ export const api = {
 
   // ── data collection (the feature store for model-building) ──
   // What the scheduler (or a manual run) has frozen today: snapshot rows, facts, labels, times.
-  // Does each screener work? Outcomes of every stock it found, against SPY, after costs.
-  research: ({ from = '', to = '' } = {}) => j(`/api/radar/scorecard?from=${from}&to=${to}`),
   collectStatus: () => j('/api/radar/collection'),
   // Manually freeze a snapshot for one screener right now (what the scheduler does each window).
   collectNow: (key) => j(`/api/radar/collect/${encodeURIComponent(key)}`, { method: 'POST' }),
@@ -65,12 +63,14 @@ export const api = {
   dataRecord: (table, key) => j(`/api/data/record/${encodeURIComponent(table)}?key=${encodeURIComponent(JSON.stringify(key))}`),
   dataExport: (table, format, f = {}) => j(`/api/data/export/${encodeURIComponent(table)}?${new URLSearchParams({ format, ...f })}`),
 
-  // ── Registers (a screener's picks by day, charted on that exact day) ──
+  // ── History (a screener's finds by day, each with its chart from the moment it was found) ──
   // the real qp library (Python qp-compute, via the token-guarded proxy)
   primitives: () => j('/api/lab/primitives'),
   compute: (bars, overlays) => j('/api/lab/compute', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bars, overlays }) }),
   registerScreens: () => j('/api/radar/register-screens'),
   registerDays: (screen) => j(`/api/radar/register-days?screen=${encodeURIComponent(screen)}`),
   registerDay: (screen, day) => j(`/api/radar/register-day?screen=${encodeURIComponent(screen)}&day=${encodeURIComponent(day)}`),
+  // the candles of some of a day's stocks, from that day until `follow` market days later
+  registerCharts: (day, follow, tickers) => j(`/api/radar/register-charts?day=${encodeURIComponent(day)}&follow=${follow}&tickers=${encodeURIComponent(tickers.join(','))}`),
   intradayBars: (ticker, day, interval) => j(`/api/radar/intraday-bars?ticker=${encodeURIComponent(ticker)}&day=${encodeURIComponent(day)}&interval=${encodeURIComponent(interval || '1')}`),
 };
