@@ -40,6 +40,8 @@ async function run(name, options, first) {
   const feesSay = (re) => p.waitForFunction((s) => new RegExp(s).test(document.querySelectorAll('.tdv-sums dd')[2]?.innerText || ''), re);
   try {
     await p.goto(`${base}/journal/?page=import`, { waitUntil: 'domcontentloaded' }); await card.waitFor(); await look('1-steps');
+    const samples = () => p.evaluate((t) => fetch('/api/journal/samples', { method: 'POST', headers: { authorization: `Bearer ${t}` } }).then((r) => r.status), jwt);
+    if (first) { must(await samples() === 200, 'the examples did not load'); await p.goto(`${base}/journal/?page=import`, { waitUntil: 'domcontentloaded' }); await card.waitFor(); }
     await choose(file('x.csv', 'hello,world\n1,2')); await card.locator('[role=alert]').waitFor(); out(`${name} · another file`, flat(await card.locator('[role=alert]').innerText()));
     await choose(file('Performance.csv', perf)); await p.waitForSelector('.tdv-list'); out(`${name} · only Performance`, await sums()); await look('2-no-fees');
     if (first) {
@@ -52,6 +54,9 @@ async function run(name, options, first) {
       await save.click(); await p.waitForSelector('.tdv .notice.info'); out(`${name} · saved`, flat(await p.locator('.tdv .notice.info').innerText()));
       await p.locator('.tdv .inline-link').click(); await p.waitForSelector('.table tbody tr'); await p.waitForTimeout(500);
       const n = await p.locator('.table tbody tr').count(); must(n === 7, `trades in the list: ${n}`); out(`${name} · the list`, flat(await p.locator('.table tbody').innerText()).replace(/\t/g, ' ').slice(0, 700)); await look('4-list');
+      await p.goto(`${base}/journal/?page=import`, { waitUntil: 'domcontentloaded' }); await card.waitFor(); const say = p.locator('.notice', { hasText: 'example trades are still' }); out(`${name} · examples`, flat(await say.innerText())); await look('6-examples'); p.once('dialog', (d) => d.accept()); await say.locator('button').click(); await say.waitFor({ state: 'detached' });
+      const left = await p.evaluate((t) => fetch('/api/journal/trades', { headers: { authorization: `Bearer ${t}` } }).then((r) => r.json()), jwt); must(left.length === 7 && left.every((t) => t.account === 'Tradovate'), `after removing the examples: ${left.length} trades`);
+      await p.goto(`${base}/journal/?page=trades`, { waitUntil: 'domcontentloaded' }); await p.waitForSelector('.table tbody tr');
       await p.locator('.table tbody tr').nth(1).click(); await p.locator('.tabs button', { hasText: 'Executions' }).click(); await p.waitForTimeout(200); out(`${name} · its fills`, flat(await p.locator('.modalbody').innerText()).replace(/\t/g, ' ')); await look('5-fills');
     } else { must(!(await save.count()), 'the same files can be saved twice'); out(`${name} · the second time`, await card.locator('.tdv-ok').innerText()); }
   } catch (e) { problems.push(`${name}: ${String(e.message).split('\n')[0].slice(0, 250)}`); await look('error').catch(() => {}); }

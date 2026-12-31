@@ -31,7 +31,7 @@ export function Trades({ ctx }) {
   const s = stats(list);
   return (
     <>
-      <Head title="Every trade has a story." desc="Search, filter and inspect each trade from entry plan to realized result. The accounts and connectors panel sits above the ledger."
+      <Head title="Every trade has a story." desc="Search, filter and inspect each trade from entry plan to realized result."
         actions={<Btn cls="primary" onClick={() => ctx.onNav('import')}>＋ Add / import</Btn>} />
       <Filters ctx={ctx} />
       <AccountsPanel accounts={ctx.data.accounts} onNav={ctx.onNav} />
@@ -41,7 +41,7 @@ export function Trades({ ctx }) {
           { k: 'Net P&L', v: money(s.sum), f: 'Closed only', cls: s.sum >= 0 ? 'positive' : 'negative' },
           { k: 'Win rate', v: pct(s.winRate), f: 'Closed denominator' },
           { k: 'Open', v: list.filter(t => t.status === 'Open').length, f: 'Unrealized separate' },
-          { k: 'Needs review', v: list.filter(t => t.adherence === 'Poor' || t.adherence === 'Unknown').length, f: 'Markers illustrative' },
+          { k: 'Needs review', v: list.filter(t => t.adherence === 'Poor' || t.adherence === 'Unknown').length, f: 'Plan check missing or poor' },
         ]} />
       </div>
       <section className="panel widepanel">
@@ -393,7 +393,7 @@ export function Settings({ ctx }) {
         <Panel title="Workspace" desc="Your account">
           <div className="panelbody">
             <div className="minirow"><div className="minimain"><b>Clear workspace</b><small>Remove ALL your trades, notes and reviews — start from an empty journal</small></div><button className="btn ghost small" onClick={() => { if (window.confirm('Remove ALL your trades, notes and reviews? This cannot be undone.')) ctx.onClear(); }}>Clear</button></div>
-            <div className="minirow"><div className="minimain"><b>Load sample trades</b><small>Replace your workspace with clearly-labelled example trades, to explore the interface</small></div><button className="btn ghost small" onClick={() => { if (window.confirm('Replace your workspace with sample example trades?')) ctx.onLoadSamples(); }}>Load samples</button></div>
+            {ctx.data.trades.every(t => t.batch === 'seed') && <div className="minirow"><div className="minimain"><b>Load sample trades</b><small>Replace your workspace with clearly-labelled example trades, to explore the interface</small></div><button className="btn ghost small" onClick={() => { if (window.confirm('Replace your workspace with sample example trades?')) ctx.onLoadSamples(); }}>Load samples</button></div>}
             <div className="minirow"><div className="minimain"><b>Storage</b><small>Saved to your account (Supabase / Postgres) — journaling only, not a broker</small></div><span className="roflag">Per account</span></div>
           </div>
         </Panel>
