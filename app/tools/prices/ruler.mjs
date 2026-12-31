@@ -9,7 +9,7 @@ import { secondsAt } from '../../core/evaluation/time.mjs';
 import { dayResult, result } from './measure.mjs';
 
 const N = METHOD.validation, B = METHOD.bands, T = METHOD.tracks;
-export const MINUTES = [METHOD.entry.openMinute, 720], WANTED = 600;     // 09:35 and noon; at most this many stocks, evenly through the alphabet
+export const MINUTES = [METHOD.entry.openMinute, 720], WANTED = 1500;    // 09:35 and noon; at most this many stocks, evenly through the alphabet. A hold of 20 days has one move of every second stock: 600 stocks were too few for it
 export const sample = (names) => { const l = [...names].sort(), step = Math.max(1, l.length / WANTED); return Array.from({ length: Math.min(l.length, WANTED) }, (_, i) => l[Math.floor(i * step)]); };
 
 // A day is asked only if the stock's stored minutes reach back far enough for a U that is not short (nine tenths of the preferred past, as in

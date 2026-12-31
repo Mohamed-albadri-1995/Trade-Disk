@@ -105,7 +105,7 @@ band=lambda x,U:(lambda z:1 if z>=1.5 else -1 if z<=-1.5 else 0)(math.log(1+x)/U
 
 # ---- the raw files
 D,FINDS,CPU=(sys.argv+[None]*4)[1:4]; NY=ZoneInfo('America/New_York'); rd=lambda n:json.load(gzip.open(f'{D}/{n}.json.gz')); safe=lambda t:re.sub('[^A-Z0-9]',lambda m:'_%x'%ord(m[0]),t)
-HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24'}; cl=lambda d:780 if d in HALF else 960
+HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24','2027-11-26'}; cl=lambda d:780 if d in HALF else 960
 def load(more=()):
     """every day file as tables: [day, share]; a share that did not trade is empty. A share is followed through its names, day by day"""
     global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,PAID,END,RECORDS,NUMBER,CODES,listed,want
@@ -114,7 +114,14 @@ def load(more=()):
     for i,x in enumerate(raw):
         k=np.array([col[t] for t in x['T']],int); q=np.array([x[f] for f in 'ohlcv'],float); on=(q[3]>0)&(q[4]>0); Q[:,i,k[on]]=q[:,on]
     # who has which name on which day: NAME[day, share] = the name, HAS[name] = [(since, share)]. At first every name is a share of its own; on the day of a change the names move
-    ev=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'events.json'))); n=len(names); change=defaultdict(list); NAME=np.full((N,n+len(ev['shells'])+len(ev['reused'])),-1); NAME[:,:n]=np.arange(n); HAS=[[(0,k)] for k in range(n)]; new=n
+    ev=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'events.json')))
+    # what the nightly updates found is added, and what a later one took back is left out
+    off=set(); day=lambda kind,x:(kind,x['t'],x['day' if kind=='payouts' else 'last']) if isinstance(x,dict) else (kind,x[0],x[1])
+    for f in sorted(os.listdir(D+'/changes')) if os.path.isdir(D+'/changes') else []:
+        x=rd('changes/'+f[:-8]); off|={tuple(l[:3]) for l in x['drop']}
+        for kind in('names','shells','reused','notSplits'): ev[kind]=ev[kind]+x[kind]
+    for kind in('names','shells','reused','notSplits','payouts','ends'): ev[kind]=[x for x in ev[kind] if day(kind,x) not in off]
+    n=len(names); change=defaultdict(list); NAME=np.full((N,n+len(ev['shells'])+len(ev['reused'])),-1); NAME[:,:n]=np.arange(n); HAS=[[(0,k)] for k in range(n)]; new=n
     for kind in('names','shells','reused'):
         for x in ev[kind]:
             a,b=x[0],x[0] if kind=='reused' else x[2]
@@ -144,7 +151,8 @@ def load(more=()):
         for s in np.flatnonzero(NAME[k-1]==c): KEEP[:k,s]*=1-got/eve; PAID[s].append((k,got*CNT[k-1,s]))
     # the list of cash payouts: in dollars, from 5% of the last price on for all of one day together, and only if the opening price shows it. What events.json tells is not counted again
     told=defaultdict(float); known={(s,k) for s,l in PAID.items() for k,_ in l}
-    for x in {tuple(x) for f in os.listdir(D+'/payouts') for x in rd('payouts/'+f[:-8])}:
+    month={f[:7]:f for f in sorted(os.listdir(D+'/payouts'))}      # a month that was asked again counts as it was last told
+    for x in {tuple(x) for f in month.values() for x in rd('payouts/'+f[:-8])}:
         if x[3]=='USD' and x[0] in col and 0<at(x[1])<N: told[x[0],at(x[1])]+=x[2]
     for (t,k),cash in told.items():
         s,now,c=who(t,k-1),who(t,k),col[t]; eve=Q[3,max(0,k-9):k,c]
@@ -176,6 +184,7 @@ def became(s,j):
         if x!=x: return None
         v+=q*x
     return v
+FILED={c:l for f in(sorted(os.listdir(D+'/eps')) if D and os.path.isdir(D+'/eps') else []) if '-' in f for c,l in rd('eps/'+f[:-8])['facts'].items()}      # what the updates asked again: the newest answer counts
 FACTS={}
 def table(i):
     """the facts of every share on day i, from that day and the 20 before it"""
@@ -313,7 +322,7 @@ def grown(filed,day):
     q,y=up(Q),up(Y); return None if q is None or y is None else int(q>=25 and y>=25)
 def seen_(l,number): d={}; [d.__setitem__((day,m),d.get((day,m)) or number(i)) for day,m,i in sorted(l)]; return [(*k,c) for k,c in d.items()]
 def work(job):
-    t,moments,ordinary,seen=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=lambda c:rd('eps/'+c) if c and os.path.exists(f'{D}/eps/{c}.json.gz') else None; sig={(d,m):signals(t,B,d,m-15,eps(c)) for d,m,c in seen}      # the Radar's prices are 15 minutes old when it shows a find
+    t,moments,ordinary,seen=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=lambda c:FILED[c] if c in FILED else rd('eps/'+c) if c and os.path.exists(f'{D}/eps/{c}.json.gz') else None; sig={(d,m):signals(t,B,d,m-15,eps(c)) for d,m,c in seen}      # the Radar's prices are 15 minutes old when it shows a find
     for i,m in moments:
         x=facts(t,i-1); dv=x['dollarVol'] if x else None
         for track,l in HOURS.items():
@@ -339,12 +348,12 @@ SEEN={}      # (screener, share, entry day) -> the day and minute of the first s
 def sightings():
     rows=[]
     for l in open(FINDS).read().strip().split('\n'):
-        d,c,t,x=l.split(','); t=re.sub(r'/P([A-Z]?)$',r'p\1',t); t=re.sub(r'/(WS|W)$','.WS',t); t=re.sub(r'/U$','.U',t).replace('/','.'); rows.append((x,d,CODE[c],t))
-    return sorted(rows)
+        d,c,t,x=l.split(','); t=re.sub(r'/P([A-Z]?)$',r'p\1',t); t=re.sub(r'/(WS|W)$','.WS',t); t=re.sub(r'/U$','.U',t).replace('/','.'); rows.append((int(d[:4])+(x[:2]=='01' and d[5:7]=='12'),x,d,CODE[c],t))
+    return [r[1:] for r in sorted(rows)]
 def finds_(rows):
     seen={}      # a stock is who has, on the entry day, the name that the seen one goes by then: a shell's old name means the company
     for x,d,s,t in rows:
-        m=int(x[4:6])*60+int(x[6:8]); day=f'2026-{x[:2]}-{x[2:4]}'; i=next((k for k in range(N) if days[k]>=day),N)
+        m=int(x[4:6])*60+int(x[6:8]); day=f"{int(d[:4])+(x[:2]=='01' and d[5:7]=='12')}-{x[:2]}-{x[2:4]}"; i=next((k for k in range(N) if days[k]>=day),N)
         if i<N and days[i]==day and m>=570: e=(i,max(575,m+1)) if m+1<CL[i] else (i+1,575)
         else: e=(i,575)
         if e[0]>=N: continue

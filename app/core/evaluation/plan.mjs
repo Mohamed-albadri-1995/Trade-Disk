@@ -5,6 +5,7 @@
 // Swing and Intraday are two separate plans, each corrected on its own, so running one without the
 // other changes nothing.
 import { checkTests } from './controls.mjs';
+import { deepFreeze } from './fixed.mjs';
 import { TESTS } from './tests.mjs';
 
 export const SIDES = Object.freeze(['long', 'short']);
@@ -15,6 +16,13 @@ export function planOf(method, track) {
   if (new Set(names).size < names.length) throw new Error('a screener is in the plan twice');
   for (const p of plan) testsOf(p); return plan;
 }
+// A screener you built yourself comes in without a line in the plan, as soon as it has finds, and is counted like the others. It is known
+// as name~fingerprint of its rules: changed rules make it another screener, which starts from nothing. What it looks for is known from its
+// own record alone: that day it picked the find, and it did not pick the similar stocks. The report has to hold every one there ever was, a
+// deleted one too: the losers must stay in the count, or a survivor would look better than it is (tools/prices/nightly.mjs keeps that list)
+const OWN = /^[^~|,]{1,80}~[0-9a-f]{10}$/, OWN_TESTS = deepFreeze({ drop: [], features: [{ key: 'picked', name: 'Passed all its rules that day', main: true, value: 'met' }], eligibility: [] });
+export const isOwn = (screener) => OWN.test(screener);
+export const testsFor = (screener) => (Object.hasOwn(TESTS, screener) ? TESTS[screener] : isOwn(screener) ? OWN_TESTS : null);
 // What a screener tests: for a built-in one always tests.mjs, for your own what the plan says. Never what
 // the caller says at the moment of asking.
 export function testsOf(p) {
@@ -28,10 +36,10 @@ export const plannedQuestions = (method, track) => planOf(method, track).length 
 export function checkPlan(groups, method) {
   if (!groups.length) throw new Error('there is nothing to evaluate');
   for (const [track, l] of Map.groupBy(groups, (g) => g.track)) {
-    const plan = planOf(method, track), have = new Set(l.map((g) => g.screener)), missing = plan.filter((p) => !have.has(p.screener)).map((p) => p.screener), extra = [...have].filter((k) => !plan.some((p) => p.screener === k));
+    const plan = planOf(method, track), have = new Set(l.map((g) => g.screener)), missing = plan.filter((p) => !have.has(p.screener)).map((p) => p.screener), extra = [...have].filter((k) => !isOwn(k) && !plan.some((p) => p.screener === k));
     if (missing.length) throw new Error(`the ${track} report is incomplete; missing: ${missing.join(', ')}. A screener without finds goes in empty`);
     if (extra.length) throw new Error(`not in the ${track} plan: ${extra.join(', ')}`);
-    if (method.status === 'frozen') for (const g of l) if ((g.rules || null) !== plan.find((p) => p.screener === g.screener).rules) throw new Error(`${g.screener}: only the planned rule version may be evaluated`);
+    if (method.status === 'frozen') for (const g of l) if (!isOwn(g.screener) && (g.rules || null) !== plan.find((p) => p.screener === g.screener).rules) throw new Error(`${g.screener}: only the planned rule version may be evaluated`);
     for (const [k, v] of Map.groupBy(l, (g) => `${g.screener}|${g.rules || null}`)) { const h = v.map((g) => g.horizon), all = method.tracks[track].horizons; if (h.length !== all.length || !all.every((x) => h.includes(x))) throw new Error(`${k}: every holding time must be there once`); }
   }
   if (groups.some((g) => g.tests || g.drop)) throw new Error('what a screener tests is said in the plan, not in the report');

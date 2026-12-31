@@ -9,6 +9,7 @@ import { Settings } from './settings.jsx';
 import { Analysis } from './analysis.jsx';
 import { DataView } from './data.jsx';
 import { Research } from './research.jsx';
+import { Evaluation } from './evaluation.jsx';
 
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 700;
 
@@ -29,6 +30,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
+  const [evaluation, setEvaluation] = useState(false);     // is there an evaluation for this user? (the owner only)
   const [shortCards, setShortCards] = useState([]);       // the shortlist as freshly quoted cards
   const appliedRef = useRef(false);                        // are the sidebar filters applied to the list?
   const liveRef = useRef({});                              // what the once-a-minute refresh needs, always current
@@ -51,6 +53,7 @@ export default function App() {
       }
     }).catch(() => setLoaded(true));
     api.market().then(setMarket).catch(() => {});
+    api.evaluation('current').then(() => setEvaluation(true)).catch(() => {});
     // Keep the Market tab (and the cards' market context) current while the page is
     // open: re-read the snapshot every minute when the tab is visible. The server
     // rebuilds it at most every two minutes during the session, so this is cheap.
@@ -166,7 +169,7 @@ export default function App() {
   // holds those same live cards. So the badge reads LIVE throughout — it only falls
   // back to DEMO in Commercial mode before a licensed engine is wired.
   const badge = useMemo(() => {
-    if (screen === 'analysis' || screen === 'data' || screen === 'research') return { hide: true };   // these own their own header / need no live badge
+    if (screen === 'analysis' || screen === 'data' || screen === 'research' || screen === 'evaluation') return { hide: true };   // these own their own header / need no live badge
     // the scanner says how far behind the market its data is (15 minutes without a paid TradingView feed)
     const delay = screen !== 'market' && scanInfo?.delayMin ? ` · ${scanInfo.delayMin}-MIN DELAYED` : '';
     // outside trading hours nothing is moving: say so instead of "LIVE"
@@ -188,8 +191,8 @@ export default function App() {
 
   return (
     <>
-      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} />
-      <BottomNav screen={screen} onNav={nav} />
+      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} evaluation={evaluation} />
+      <BottomNav screen={screen} onNav={nav} evaluation={evaluation} />
       <main>
         {screen === 'screener' && (
           <Screener
@@ -208,6 +211,7 @@ export default function App() {
         {screen === 'settings' && <Settings onToast={toast} onNav={nav} />}
         {screen === 'data' && <DataView onToast={toast} onBack={() => nav('settings')} />}
         {screen === 'research' && <Research />}
+        {screen === 'evaluation' && <Evaluation theme={theme} />}
         {screen === 'analysis' && (
           <Analysis stock={selectedStock} saved={!!selectedStock && shortlist.has(selectedStock.t)} onToggleStar={onToggleStar} onNav={nav} onToast={toast} />
         )}

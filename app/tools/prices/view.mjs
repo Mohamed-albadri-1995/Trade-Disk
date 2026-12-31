@@ -3,7 +3,7 @@
 // finds and similar stocks behind every percentage, counts them again, and refuses to make a page if the
 // stocks on the page do not give the engine's number.
 import { METHOD } from '../../core/evaluation/method.mjs';
-import { TESTS } from '../../core/evaluation/tests.mjs';
+import { testsFor } from '../../core/evaluation/plan.mjs';
 import { reaches } from '../../core/evaluation/stats.mjs';
 import { assess } from '../../core/evaluation/verdict.mjs';
 import { moneyOf, summary } from './results.mjs';
@@ -49,7 +49,8 @@ function spaceOf(rows, lean, where) {
 }
 
 // groups: rowsFor(...); evaluated: evaluate(groups); planned: every find of the plan, so a hold that is not over is named too
-export function viewOf(groups, evaluated, { names = {}, planned = [], other = [], ruler = null, demo = false } = {}) {
+// gone: own screeners that were deleted or changed since. They stay in the count and off the page
+export function viewOf(groups, evaluated, { names = {}, gone = [], planned = [], other = [], ruler = null, demo = false } = {}) {
   const facts = {}, said = summary(groups, evaluated, ruler), cards = {}, band = (o) => (o.closing.band === 'up' ? 1 : o.closing.band === 'down' ? -1 : 0), past = (r) => ({ n: r.past?.n ?? null, ...(r.past?.short ? { q: 1 } : {}), ...(r.regime === 'more-volatile' ? { g: 1 } : r.regime === 'calmer' ? { g: -1 } : {}) }), move = (s, o, r) => ({ ...past(r), s, m: cut(o.closing.ret, 5), u: cut(o.U, 5), z: cut(o.closing.z, 6), b: band(o), hi: cut(Math.max(0, o.excursion.highU), 5), lo: cut(Math.max(0, -o.excursion.lowU), 5) }), days = [...groups.flatMap((g) => g.rows.map((r) => r.session)), ...planned.map((f) => f.entry.session)].sort();
   const keep = (symbol, m, asOf) => { const k = `${symbol}|${asOf}`, f = [cut(m.price, 6), cut(m.dollarVol, 4), cut(m.volatility, 4), cut(m.marketCap, 4), m.sector ?? null]; if (facts[k] && facts[k].some((x, i) => x !== f[i])) throw new Error(`${symbol}, ${asOf}: two different sets of facts for one stock on one day`); facts[k] = f; };
   for (const g of groups) {
@@ -61,7 +62,7 @@ export function viewOf(groups, evaluated, { names = {}, planned = [], other = []
     }
     for (const f of planned) if (f.screener === g.screener && !seen.has(`${f.symbol}|${f.entry.session}`)) left.push({ s: f.symbol, d: f.entry.session, e: f.entry.minute, why: outside.has(`${f.symbol}|${f.entry.session}`) ? 'not-on-an-exchange' : g.track === 'intraday' ? 'day-too-short' : 'unfinished' });
     rows.sort((a, b) => ((x, y) => x - y)([1, -1, 0].indexOf(a.b), [1, -1, 0].indexOf(b.b)) || Math.abs(b.z) - Math.abs(a.z)); left.sort((a, b) => (a.why === b.why ? (a.d < b.d ? -1 : 1) : a.why < b.why ? -1 : 1));
-    const card = { key: g.screener, name: names[g.screener] || g.screener, compared: rows.length, total: g.rows.length, outside: outside.size, similar: rows.reduce((a, r) => a + r.c.length, 0), periods: of('long').evidence.all.blocks, rows, left, short: rows.filter((r) => r.q).length, changed: rows.filter((r) => r.g).length };
+    const card = { key: g.screener, name: names[g.screener] || g.screener, ...(gone.includes(g.screener) ? { gone: 1 } : {}), compared: rows.length, total: g.rows.length, outside: outside.size, similar: rows.reduce((a, r) => a + r.c.length, 0), periods: of('long').evidence.all.blocks, rows, left, short: rows.filter((r) => r.q).length, changed: rows.filter((r) => r.g).length };
     for (const [k, side, b] of [['up', 'long', 1], ['down', 'short', -1]]) {
       const x = of(side), p = x.evidence.all, n = rows.filter((r) => r.b === b).length, own = (r) => r.c.filter((y) => y.b === b).length, rate = rows.length ? n / rows.length : null, normal = rows.length ? rows.reduce((a, r) => a + own(r) / r.c.length, 0) / rows.length : null;
       if (rows.length !== p.match.matched || (rows.length && !(near(rate, p.matchedRate) && near(normal, p.controlRate) && near(rate - normal, p.lift.mean)))) throw new Error(`${g.screener}, ${g.track} ${g.horizon}, ${k}: the stocks on the page do not give the engine's number`);
@@ -84,7 +85,7 @@ export function viewOf(groups, evaluated, { names = {}, planned = [], other = []
     }
     rows.sort((a, b) => ((x, y) => x - y)([1, -1, 0].indexOf(a.b), [1, -1, 0].indexOf(b.b)) || Math.abs(b.z) - Math.abs(a.z)); const x = { compared: rows.length, similar: rows.reduce((a, r) => a + r.c.length, 0), rows };
     for (const [k, side, b] of [['up', 'long', 1], ['down', 'short', -1]]) {
-      const p = assess(g.rows, side, { track: g.track, horizon: g.horizon, tests: TESTS[g.screener] }).all, n = rows.filter((r) => r.b === b).length, own = (r) => r.c.filter((y) => y.b === b).length; if (p.match.matched !== rows.length || !near(n / rows.length, p.matchedRate) || !near(rows.reduce((a, r) => a + own(r) / r.c.length, 0) / rows.length, p.controlRate)) throw new Error(`${g.screener}, ${g.track} ${g.horizon}, ${k}, other industries: the stocks on the page do not give the engine's number`);
+      const p = assess(g.rows, side, { track: g.track, horizon: g.horizon, tests: testsFor(g.screener) }).all, n = rows.filter((r) => r.b === b).length, own = (r) => r.c.filter((y) => y.b === b).length; if (p.match.matched !== rows.length || !near(n / rows.length, p.matchedRate) || !near(rows.reduce((a, r) => a + own(r) / r.c.length, 0) / rows.length, p.controlRate)) throw new Error(`${g.screener}, ${g.track} ${g.horizon}, ${k}, other industries: the stocks on the page do not give the engine's number`);
       x[k] = { n, rate: p.matchedRate, normal: p.controlRate, similar: rows.reduce((a, r) => a + own(r), 0), low: p.lift.low, high: p.lift.high }; if (k === 'up') x.space = spaceOf(rows, p.lean, `${g.screener}, ${g.track} ${g.horizon}, other industries`); x.balance = p.match.balance; x.gaps = Object.fromEntries(Object.entries(p.match.measures).map(([q, v]) => [q, v.gap == null || !Number.isFinite(v.gap) ? null : cut(v.gap, 3)])); x.features = p.match.features.map((f) => ({ name: f.name, main: f.main, above: cut(f.above, 3), state: f.state }));
     }
     card.other = x;

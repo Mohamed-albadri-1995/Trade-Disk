@@ -92,6 +92,12 @@ export async function bundle(sb) {
 
 export const screeners = () => listScreeners();
 
+// What a screener the user built asks for. Its rules are fingerprinted from exactly this (core/register.mjs, rulesOf).
+export function customSpec(cfg) {
+  const { filters, anyOf = null, unsupported } = conditionsToFilters(cfg.conditions || []);
+  return { filters, anyOf: anyOf || null, sort: { sortBy: 'relative_volume_10d_calc', sortOrder: 'desc' }, unsupported };
+}
+
 // Run one screener (built-in OR saved custom) against the active engine and merge the
 // results into today's register (the sticky list). Personal mode uses TradingView.
 // Running any scan also force-refreshes the market snapshot, so the Market tab and the
@@ -107,10 +113,10 @@ export async function scan(sb, uid, key, limit = 50) {
   else {
     const cfg = chk(await sb.from('radar_screener').select('*').eq('owner_id', uid).eq('id', key).eq('kind', 'custom').limit(1))[0];
     if (!cfg) return { key, error: `unknown screener "${key}"` };
-    const t = conditionsToFilters(cfg.conditions || []);
+    const t = customSpec(cfg);
     unsupported = t.unsupported;
     if (!t.filters.length && !t.anyOf) return { key, screener: cfg.name, error: 'This screener has no runnable conditions yet.', unsupported };
-    filters = t.filters; anyOf = t.anyOf || null; sort = { sortBy: 'relative_volume_10d_calc', sortOrder: 'desc' }; name = cfg.name;
+    filters = t.filters; anyOf = t.anyOf; sort = t.sort; name = cfg.name;
   }
   let reg;
   try { reg = await runScreener(sb, uid, { key, filters, anyOf, sort, limit }); }

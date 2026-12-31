@@ -13,11 +13,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { CHANGES } from './keeper.mjs';
 import { openStore } from './store.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-// these change while collecting; everything else is written once
-const CHANGES = new Set(['want.json.gz', 'state.json.gz', 'matched.json.gz', 'proceeds.json.gz', 'report.json.gz']), MANIFEST = 'manifest.json.gz', PROBE = 'probe.json.gz';        // the probe holds no prices
+export const MANIFEST = 'manifest.json.gz', PROBE = 'probe.json.gz', KEYS = 'worker/keys';        // the probe holds no prices; KEYS is of the nightly program (worker.mjs), and neither service here can read it
 
 export function readAccess(path) {
   if (!path) throw new Error('KEEPER_FILE must name the file with the addresses and the signing key'); if (statSync(path).mode & 0o077) throw new Error('the keeper file must be readable by its owner only (chmod 600)');
@@ -45,8 +45,8 @@ export function openBucket({ saver, reader, key }, { fetch = globalThis.fetch, n
   };
 }
 
-const filesIn = (root, dir = '') => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((f) => { const n = dir ? `${dir}/${f.name}` : f.name; return f.isDirectory() ? filesIn(root, n) : f.name.endsWith('.json.gz') ? [n] : []; }).sort();
-const each = async (l, f, n = 8) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < l.length) await f(l[i++]); })); };
+export const filesIn = (root, dir = '') => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((f) => { const n = dir ? `${dir}/${f.name}` : f.name; return f.isDirectory() ? filesIn(root, n) : f.name.endsWith('.json.gz') ? [n] : []; }).sort();
+export const each = async (l, f, n = 8) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < l.length) await f(l[i++]); })); };
 const manifestOf = async (b) => { const m = await b.get(MANIFEST); return m ? JSON.parse(gunzipSync(m)) : {}; };       // name → [bytes, sha256]
 
 export async function save(folder, bucket) {
@@ -59,7 +59,7 @@ export async function save(folder, bucket) {
 }
 async function goThrough(bucket, one) {
   const known = await manifestOf(bucket), there = await bucket.list(), names = Object.keys(known), bad = []; if (!names.length) throw new Error('there is nothing saved');
-  for (const n of there.keys()) if (n !== MANIFEST && n !== PROBE && !known[n]) bad.push(`${n}: not in the list`);
+  for (const n of there.keys()) if (n !== MANIFEST && n !== PROBE && n !== KEYS && !known[n]) bad.push(`${n}: not in the list`);
   await each(names, async (n) => { if (there.get(n) !== known[n][0] || !(await one(n, known[n]))) bad.push(`${n}: missing or changed`); });
   return { files: names.length, bytes: names.reduce((a, n) => a + known[n][0], 0), bad };
 }

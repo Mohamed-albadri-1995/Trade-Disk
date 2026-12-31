@@ -14,12 +14,12 @@ export function Spark({ points }) {
 // The top bar: brand (also the way back to the Station), theme toggle, the live/demo
 // badge, search, bell. The brand is a link home, so no separate Station button.
 const LIVE_BADGE = { color: '#5df0b7', borderColor: '#1a6555', background: '#0c302a' };
-export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen, onNav }) {
+export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen, onNav, evaluation }) {
   const live = !!badge?.live;
   return (
     <header className="appbar">
       <a className="brand" href="/" title="Back to the Trading Station" aria-label="Back to the Trading Station" style={{ textDecoration: 'none', color: 'inherit' }}><span className="logo">↗</span><span>Trade-Disk <em>· Radar</em></span></a>
-      <nav className="topnav" aria-label="Main">{NAV.map(([id, , label]) => <button key={id} data-screen={id} aria-current={home(screen) === id ? 'page' : undefined} onClick={() => onNav(id)}>{label}</button>)}</nav>
+      <nav className="topnav" aria-label="Main">{pages(evaluation).map(([id, , label]) => <button key={id} data-screen={id} aria-current={home(screen) === id ? 'page' : undefined} onClick={() => onNav(id)}>{label}</button>)}</nav>
       <div className="app-actions">
         <button className="iconbtn" id="themeBtn" aria-label="Toggle light or dark theme" title="Toggle light or dark theme" onClick={onToggleTheme}>{theme === 'dark' ? '☾' : '☀'}</button>
         {!badge?.hide && (live
@@ -32,13 +32,15 @@ export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen,
 }
 
 // Radar's own pages on a phone: a row under the header (the bottom belongs to the main menu).
-const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Watchlist'], ['market', '◉', 'Market'], ['research', '✓', 'Research'], ['settings', '⚙', 'Settings']];
+const NAV = [['screener', '⌕', 'Screener'], ['shortlist', '☆', 'Watchlist'], ['market', '◉', 'Market'], ['evaluation', '◎', 'Evaluation'], ['research', '✓', 'Research'], ['settings', '⚙', 'Settings']];
+// the Evaluation exists for the owner only
+const pages = (evaluation) => NAV.filter(([id]) => id !== 'evaluation' || evaluation);
 // a page opened from another one keeps that one lit in the menu
 const home = (screen) => ({ data: 'settings', analysis: 'screener' })[screen] || screen;
-export function BottomNav({ screen, onNav }) {
+export function BottomNav({ screen, onNav, evaluation }) {
   return (
     <nav className="bottomnav" aria-label="Radar pages">
-      {NAV.map(([id, icon, label]) => (
+      {pages(evaluation).map(([id, icon, label]) => (
         <button key={id} className={home(screen) === id ? 'active' : ''} data-screen={id} onClick={() => onNav(id)}><b>{icon}</b>{label}</button>
       ))}
     </nav>

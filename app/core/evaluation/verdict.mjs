@@ -15,7 +15,7 @@ import { average } from './movement.mjs';
 import { describe } from './report.mjs';
 import { blockOf, clustered, falseDiscovery, reaches, spanOf } from './stats.mjs';
 import { PRICE_ONLY } from './trade.mjs';
-import { SIDES, checkPlan, planOf, testsOf } from './plan.mjs';
+import { SIDES, checkPlan, isOwn, planOf, testsFor, testsOf } from './plan.mjs';
 import { clock, sameEntry } from './time.mjs';
 import { trustedMethod } from './trusted.mjs';
 
@@ -122,7 +122,7 @@ export function evaluate(groups, ...more) {
   const own = (g) => `${g.screener}|${g.rules || null}|${g.track}`;
   checkPlan(groups, method);
   if (new Set(groups.flatMap((g) => g.rows.map((r) => r.account))).size > 1) throw new Error('two accounts must never be evaluated together');
-  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: testsOf(planOf(method, g.track).find((p) => p.screener === g.screener)) }) }))), qs = asked.map(() => null), both = asked.map(() => null), of = {};
+  const asked = groups.flatMap((g) => SIDES.map((side) => ({ g, a: assess(g.rows, side, { track: g.track, horizon: g.horizon, method, asOf, tests: isOwn(g.screener) ? testsFor(g.screener) : testsOf(planOf(method, g.track).find((p) => p.screener === g.screener)) }) }))), qs = asked.map(() => null), both = asked.map(() => null), of = {};
   for (const track of new Set(groups.map((g) => g.track))) { const at = asked.flatMap((x, i) => (x.g.track === track ? [i] : [])); of[track] = at.length; for (const [into, p] of [[qs, (all) => all.lift.p], [both, weaker]]) falseDiscovery(at.map((i) => p(asked[i].a.all))).forEach((q, k) => { into[at[k]] = q; }); }
   const judge = (a, i) => { const k = weigh(a, qs[i], both[i], method); return k.key === 'preliminary' && !k.why.length ? { key: 'good', why: ['confirmed-on-unseen-days'] } : k; };
   const answers = asked.map(({ g, a }, i) => ({ screener: g.screener, rules: g.rules || null, track: g.track, horizon: g.horizon, side: a.side, q: qs[i], both: both[i], evidence: a, ...judge(a, i), notCreditedTo: a.all.match.features.filter((f) => !f.main && f.state !== 'differs').map((f) => f.key) }));

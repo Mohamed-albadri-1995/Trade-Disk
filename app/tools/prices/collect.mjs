@@ -14,7 +14,7 @@ export const lastFinished = (now = Date.now()) => { const today = clock(now / 10
 const PAGE = 50000;
 
 export const beside = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-// want: { days: [session], lists: [session], splits: { from, to }, payouts: [[from, to]], details: [[ticker, date]], minutes: [[ticker, from, to]] }
+// want: { days: [session], lists: [session], splits: { from, to }, payouts: [[from, to]], details: [[ticker, date]], records: [ticker], minutes: [[ticker, from, to]] }
 // file: where it goes, if there is already a file about that name for another time
 export function jobs(want, store, last) {
   const out = [], facts = kept(store, 'details'), bars = kept(store, 'minutes');
@@ -23,6 +23,7 @@ export function jobs(want, store, last) {
   if (want.splits && !store.has(`splits/${want.splits.to}`)) out.push({ kind: 'splits', ...want.splits });
   for (const [from, to] of want.payouts || []) if (to <= last && !store.has(`payouts/${to}`)) out.push({ kind: 'payouts', from, to });
   for (const [t, d] of want.details || []) { const l = facts(t); if (!l.some((x) => x.d === d)) out.push({ kind: 'details', t, d, ...(l.length ? { file: again(t, d) } : {}) }); }
+  for (const t of want.records || []) if (!store.has(`names/${safe(t)}`)) out.push({ kind: 'record', t });
   for (const [t, from, end] of want.minutes || []) {
     const l = bars(t), to = end < last ? end : last; if (!l.length) { out.push({ kind: 'minutes', t, from, to }); continue; }
     const a = l.reduce((x, y) => (y.from < x ? y.from : x), l[0].from), z = l.reduce((x, y) => (y.to > x ? y.to : x), l[0].to);
@@ -52,6 +53,7 @@ export async function run(job, api, store) {
     const r = (await api.get(`/v3/reference/tickers/${enc(t)}?date=${d}`))?.results;
     return store.write(`details/${file}`, r ? { t, d, type: r.type || null, sic: r.sic_code || null, shares: r.weighted_shares_outstanding || r.share_class_shares_outstanding || null, cik: r.cik || null, figi: r.composite_figi || null } : { t, d, missing: true });
   }
+  if (job.kind === 'record') return store.write(`names/${file}`, { t, events: ((await api.get(`/vX/reference/tickers/${enc(t)}/events?types=ticker_change`))?.results?.events || []).filter((e) => e.ticker_change?.ticker && e.date).map((e) => [e.ticker_change.ticker, e.date]) });       // the names this share had, each with its first day
   // minutes: pages of up to 50,000, each saved at once, joined only when the last one is there
   const parts = store.list(`parts/${file}`), rows = []; let from = job.from;
   for (const p of parts) { const x = store.read(`parts/${file}/${p}`); if (x.next) from = x.next; else return finish(); }
@@ -64,17 +66,28 @@ export async function run(job, api, store) {
   function finish() { for (const p of store.list(`parts/${file}`)) rows.push(p); store.write(`minutes/${file}`, { t, from: job.from, to: job.to, parts: rows, ...(job.file ? { file } : {}) }); }
 }
 
+// A company fact, an old name or a stock's minutes that could not be had on three different days, while the market's own prices could, is given up:
+// written down as missing, with the reason, so that one stock cannot stop every later report. What it leaves out is counted as left out, never as a
+// move of 0. A day of the whole market is never given up
+export const GIVE_UP = 3; const MARKET = ['list', 'day', 'splits', 'payouts'];
+const nothing = (j, why) => (j.kind === 'details' ? [`details/${j.file || safe(j.t)}`, { t: j.t, d: j.d, missing: true, why }] : j.kind === 'record' ? [`names/${safe(j.t)}`, { t: j.t, events: [], why }] : [`minutes/${j.file || safe(j.t)}`, { t: j.t, from: j.from, to: j.to, parts: [], why, ...(j.file ? { file: j.file } : {}) }]);
+
 export async function collect({ store, api, minutes, now = Date.now, log = console.log }) {
-  const end = now() + minutes * 60000, last = lastFinished(now()), bad = []; if (!store.has('want')) throw new Error('nothing to collect: run plan.mjs first');
+  const end = now() + minutes * 60000, last = lastFinished(now()), bad = [], missed = []; if (!store.has('want')) throw new Error('nothing to collect: run plan.mjs first');
+  const failed = store.has('state') ? store.read('state').failed || {} : {}, today = clock(now() / 1000).day;       // job → the days on which it failed
   const todo = jobs(store.read('want'), store, last); let done = 0, row = 0;
-  const state = (status, extra = {}) => { const s = { status, done, left: todo.length - done - bad.length, bad, calls: api.calls(), at: new Date(now()).toISOString(), ...extra }; store.write('state', s); return s; };
+  const state = (status, extra = {}) => { const s = { status, done, left: todo.length - done - bad.length, bad, calls: api.calls(), at: new Date(now()).toISOString(), ...(Object.keys(failed).length ? { failed } : {}), ...extra }; store.write('state', s); return s; };
   for (const job of todo) {
     if (now() >= end) return state('paused');
     try { await run(job, api, store); done++; row = 0; } catch (e) {
       if (e instanceof Restricted) { log(e.message); return state('restricted', { why: e.message, job }); }
-      bad.push([job.kind, job.t || job.d || '', e.message]); log(job.kind, job.t || job.d || '', e.message); if (++row >= 5) return state('stopped', { why: 'five failures in a row' });
+      bad.push([job.kind, job.t || job.d || '', e.message]); missed.push([job, e.message]); log(job.kind, job.t || job.d || '', e.message); if (++row >= 5) return state('stopped', { why: 'five failures in a row' });
     }
     if (done % 50 === 0) { const s = state('running'); log(`${job.kind}: ${s.done} done, ${s.left} left, ${s.calls} requests`); }
+  }
+  if (!missed.some(([j]) => MARKET.includes(j.kind))) for (const [j, why] of missed) {
+    const id = [j.kind, j.t, j.from || j.d || ''].join(' '); failed[id] = [...new Set([...(failed[id] || []), today])]; if (failed[id].length < GIVE_UP) continue;
+    store.write(...nothing(j, why)); delete failed[id]; bad.splice(bad.findIndex((x) => x[0] === j.kind && x[1] === j.t), 1); done++; log('given up', id, why);
   }
   return state(bad.length ? 'finished with gaps' : 'finished');
 }

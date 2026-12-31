@@ -10,8 +10,12 @@ export function grew(facts, day, atLeast = 25) {
   const growth = (set) => { const now = set.toSorted((a, b) => (a.end < b.end ? 1 : -1))[0], then = now && set.find((x) => near(x.end, year(now.end), 20)); return now && then && then.val !== 0 && (Date.parse(day) - Date.parse(now.end)) / D < 500 ? 100 * (now.val - then.val) / Math.abs(then.val) : null; };
   const q = growth(quarters), y = growth(years); return q == null || y == null ? null : q >= atLeast && y >= atLeast ? 1 : 0;
 }
-export async function fetchEps(cik, { fetch = globalThis.fetch, agent }) {
-  const r = await fetch(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/EarningsPerShareDiluted.json`, { headers: { 'user-agent': agent }, signal: AbortSignal.timeout(30000) });
-  if (r.status === 404) return []; if (!r.ok) throw new Error(`SEC ${r.status}`);
-  return Object.values((await r.json()).units || {}).flat().map(({ start, end, val, filed }) => ({ start, end, val, filed }));
+export async function fetchEps(cik, { fetch = globalThis.fetch, agent = 'price-research/1.0', sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let tries = 1; ; tries++) {
+    let r = null, x = null; try { r = await fetch(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/EarningsPerShareDiluted.json`, { headers: { 'user-agent': agent }, signal: AbortSignal.timeout(30000) }); if (r.ok) x = await r.json(); } catch { r = null; }
+    if (x) return Object.values(x.units || {}).flat().map(({ start, end, val, filed }) => ({ start, end, val, filed })); if (r?.status === 404) return []; if (tries >= 4) throw new Error(`the SEC said ${r?.status ?? 'nothing'} (${cik})`); await sleep(5000 * tries);
+  }
 }
+// What is stored about a company: one file each from the first report, then one file for each update with the companies whose record had grown. The newest counts;
+// every line keeps its own filing day, so an old find still sees only what was known then
+export function epsOf(store) { const by = new Map(store.list('eps').filter((f) => f.includes('-')).flatMap((f) => Object.entries(store.read(`eps/${f}`).facts))); return (c) => by.get(c) ?? (store.has(`eps/${c}`) ? store.read(`eps/${c}`) : null); }

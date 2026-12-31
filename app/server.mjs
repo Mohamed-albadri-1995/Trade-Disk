@@ -15,6 +15,7 @@ import * as qpc from './api/qpcompute.mjs';
 import * as data from './api/data.mjs';
 import * as intraday from './api/intraday.mjs';
 import * as registers from './api/registers.mjs';
+import * as evaluation from './api/evaluation.mjs';
 import * as sources from './core/sources.mjs';
 import { userClient, verifyToken } from './lib/supabase.mjs';
 import { startScheduler } from './core/scheduler.mjs';
@@ -209,6 +210,16 @@ async function api(req, res, url) {
       }
     }
 
+    // Radar's Evaluation tab: only the owner, and only where a private service is set up; for everybody else it does not exist
+    if (seg[1] === 'evaluation' && m === 'GET') {
+      if (seg[2] === 'handover') { const x = await evaluation.handover(url, req.headers); return x ? json(res, x) : json(res, { error: 'not found' }, 404); }
+      const ctx = await authCtx(req);
+      if (!ctx) return json(res, { error: 'unauthorized' }, 401);
+      const x = await evaluation.part(seg.slice(2).join('/'), { uid: ctx.uid, login: req.headers.authorization });
+      res.writeHead(x.code, { 'content-type': 'application/json', 'cache-control': 'private, no-store', ...(x.zipped ? { 'content-encoding': 'gzip' } : {}) });
+      return res.end(x.body);
+    }
+
     // the dual-mode feed switch (the admin dashboard reads/writes this global config)
     if (seg[1] === 'admin') {
       const ctx = await authCtx(req);
@@ -254,6 +265,7 @@ async function serveStatic(res, url) {
     catch { res.writeHead(302, { location: '/journal/' }); return res.end(); }
   }
 
+  if (rel === '/radar/evaluation.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(evaluation.page()); }
   if (/^\/playbooks\/?$/.test(rel)) { res.writeHead(302, { location: '/lab/#/playbooks' }); return res.end(); }
 
   if (rel.endsWith('/')) rel += 'index.html';

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { matchControls } from '../../core/evaluation/controls.mjs';
 import { METHOD } from '../../core/evaluation/method.mjs';
-import { TESTS } from '../../core/evaluation/tests.mjs';
+import { testsFor } from '../../core/evaluation/plan.mjs';
 import { beside } from './collect.mjs';
 import { readFinds } from './finds.mjs';
 import { unasked } from './industries.mjs';
@@ -30,13 +30,15 @@ export function named(finds, market) {
 // from the second session on, without a gap: a payout of the first one is before everything
 export function wantPayouts(days) { let from = days[1]; return [...Map.groupBy(days.slice(1), (d) => d.slice(0, 7)).values()].map((l) => { const one = [from, l.at(-1)]; from = beside(one[1], 1); return one; }); }
 
-export function wantDetails(finds, market) {
-  const first = new Map(), by = Map.groupBy(finds, (f) => listDay(market, f.entry.session)), days = [...by.keys()].sort();
+// fresh: [days, days, most]: a find's record may be so old, another stock's so old, and so many of the others are asked again at a time, the oldest first
+export function wantDetails(finds, market, fresh = null) {
+  const first = new Map(), old = [], age = (k, d) => (Date.parse(d) - Date.parse(k.d)) / 864e5, by = Map.groupBy(finds, (f) => listDay(market, f.entry.session)), days = [...by.keys()].sort();
   for (const d of days) {
-    const s = market.snapshot(d).stocks.filter((x) => x.asOf === d && KEYS.every((k) => x[k] > 0)).map((x) => ({ x, v: KEYS.map((k) => Math.log(x[k])) })), at = new Map(s.map((q) => [q.x.symbol, q])), own = [...new Set(by.get(d).map((f) => f.symbol))], lim = KEYS.map((k) => METHOD.controls.calipers[k]), i = market.index.get(d), add = (t) => { const s = market.share(t, i + 1); if (first.has(s.id)) return; const k = market.company(s, d); first.set(s.id, k ? [k.t, k.d] : [s.name(i) ?? t, d]); };
-    for (const t of own) add(t);
-    const f = own.map((t) => at.get(t)?.v).filter(Boolean); for (const q of s) if (f.some((v) => v.every((x, i) => Math.abs(x - q.v[i]) <= lim[i]))) add(q.x.symbol);
+    const s = market.snapshot(d).stocks.filter((x) => x.asOf === d && KEYS.every((k) => x[k] > 0)).map((x) => ({ x, v: KEYS.map((k) => Math.log(x[k])) })), at = new Map(s.map((q) => [q.x.symbol, q])), own = [...new Set(by.get(d).map((f) => f.symbol))], lim = KEYS.map((k) => METHOD.controls.calipers[k]), i = market.index.get(d), add = (t, find) => { const s = market.share(t, i + 1); if (first.has(s.id)) return; const k = market.company(s, d), now = [s.name(i) ?? t, d]; first.set(s.id, k ? [k.t, k.d] : now); if (k && fresh && age(k, d) > fresh[find ? 0 : 1]) old.push({ id: s.id, now, own: find, age: age(k, d) }); };
+    for (const t of own) add(t, true);
+    const f = own.map((t) => at.get(t)?.v).filter(Boolean); for (const q of s) if (f.some((v) => v.every((x, i) => Math.abs(x - q.v[i]) <= lim[i]))) add(q.x.symbol, false);
   }
+  if (fresh) for (const x of [...old.filter((x) => x.own), ...old.filter((x) => !x.own).sort((a, b) => b.age - a.age).slice(0, fresh[2])]) first.set(x.id, x.now);
   return [...first.values()];           // [ticker on that list, the first list day it matters], or the older record that is already there: facts from after that day are never used
 }
 
@@ -49,7 +51,7 @@ export function matchOther(f, snapshot, options) {
 }
 export function match(finds, market) {
   const picked = new Map(); for (const f of finds) { const k = `${f.screener}|${f.entry.session}`; if (!picked.has(k)) picked.set(k, new Set()); picked.get(k).add(f.symbol); }
-  return finds.map((f) => { const list = market.snapshot(listDay(market, f.entry.session)), o = { picked: picked.get(`${f.screener}|${f.entry.session}`), tests: TESTS[f.screener] }, main = matchControls({ symbol: f.symbol, session: f.entry.session }, list, o); return { ...f, match: main, other: main.status === 'ok' ? null : matchOther(f, list, o) }; });
+  return finds.map((f) => { const list = market.snapshot(listDay(market, f.entry.session)), o = { picked: picked.get(`${f.screener}|${f.entry.session}`), tests: testsFor(f.screener) }, main = matchControls({ symbol: f.symbol, session: f.entry.session }, list, o); return { ...f, match: main, other: main.status === 'ok' ? null : matchOther(f, list, o) }; });
 }
 
 // what the main comparison needs comes first, then what only the separate check with other industries needs

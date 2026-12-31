@@ -23,8 +23,8 @@ import { heldTrade } from '../../core/evaluation/trade.mjs';
 import { safe, unpack } from './store.mjs';
 
 const LATE = METHOD.validation.late, H = METHOD.tracks.swing.horizons, OPEN = 570, FORTH = Math.max(...H), BACK = METHOD.tracks.swing.lookback + FORTH + 1, sum = (a) => a.reduce((x, y) => x + y, 0), avg = (a) => (a.length ? sum(a) / a.length : null);
-// the sessions one entry needs: its past, and the longest hold after it
-export const reach = (i, n) => [Math.max(0, i - BACK), Math.min(n - 1, i + FORTH)];
+// the sessions one entry needs: its past, and after it the longest hold that is over by now. A hold that still runs needs nothing yet
+export const reach = (i, n) => [Math.max(0, i - BACK), i + Math.max(0, ...H.filter((h) => i + h < n))];
 export const COSTS = 'estimated spread and slippage by price and dollars traded (core/costs.mjs), not a quote';
 
 // bars of one share on today's scale, cut into sessions; m = the New York minute. first, last: the entries it is opened for.
