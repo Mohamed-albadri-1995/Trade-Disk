@@ -88,6 +88,8 @@ async function api(req, res, url) {
         if (sub === 'trades') return json(res, await journal.addTrade(sb, uid, body), 201);
         if (sub === 'reviews') return json(res, await journal.addReview(sb, uid, body), 201);
         if (sub === 'import') return json(res, await journal.importTrades(sb, uid, body.trades || body), 201);
+        if (sub === 'tradovate') { try { return json(res, await journal.importTradovate(sb, uid, body)); } catch (e) { return json(res, { error: e.message }, 400); } }
+        if (sub === 'remove-examples') return json(res, await journal.removeExamples(sb, uid));
         if (sub === 'reset') return json(res, await journal.reset(sb, uid));
         if (sub === 'clear') return json(res, await journal.clearWorkspace(sb, uid));
         if (sub === 'samples') return json(res, await journal.loadSamples(sb, uid));

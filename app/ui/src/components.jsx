@@ -143,7 +143,7 @@ export function TradesTable({ list, limit = 200, clickable = true, sortKey = 'da
 
 export function AccountsPanel({ accounts, onNav }) {
   return (
-    <Panel title="Accounts & connectors" desc="Read-only broker connectors and file sources — each account keeps its trades apart">
+    <Panel title="Accounts" desc="Each account keeps its trades apart">
       <div className="panelbody">
         {accounts.map(a => {
           const cls = a.status === 'connected' ? 'good' : a.status === 'file' ? 'info' : 'warn';
@@ -157,9 +157,8 @@ export function AccountsPanel({ accounts, onNav }) {
           );
         })}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-          <button className="btn ghost small" onClick={() => onNav && onNav('import')}>Manage in Import</button>
-          <button className="btn ghost small">Sync now</button>
-          <span className="roflag">Read-only — no credential that can trade</span>
+          {onNav && <button className="btn ghost small" onClick={() => onNav('import')}>Add trades</button>}
+          <span className="roflag">Read-only: the Journal cannot trade</span>
         </div>
       </div>
     </Panel>
