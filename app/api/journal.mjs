@@ -205,8 +205,9 @@ export async function importTrades(sb, uid, rows) {
 }
 
 // Seed (or re-seed) the signed-in account's demo workspace: clears their journal
-// rows, then inserts the sample accounts, setups, trades and a day note.
+// rows, then inserts the sample accounts, setups, trades and a day note. Never over trades of the user's own.
 export async function seedDemo(sb, uid) {
+  if ((await trades(sb)).some((t) => t.batch !== 'seed')) throw new Error('your own trades are in this Journal, and the examples would replace them');
   for (const tbl of ['trade', 'journal_account', 'setup', 'day_note', 'review_note']) {
     chk(await sb.from(tbl).delete().eq('owner_id', uid));
   }
@@ -278,7 +279,7 @@ export async function importTradovate(sb, uid, { files, zone = null, zones, perC
   if (save && write.length) {
     let n = await nextNumber(sb); const fresh = write.filter((x) => !x.old).map(({ t }) => toRow({ ...t, id: tradeId(n++), updatedAt: now }, uid)); for (let i = 0; i < fresh.length; i += 500) chk(await sb.from('trade').insert(fresh.slice(i, i + 500)));
     for (const { t, old, drop } of write.filter((x) => x.old)) { const { owner_id, id, created_at, ...row } = toRow({ ...t, updatedAt: now }, uid); chk(await sb.from('trade').update(row).eq('id', old.id)); for (const d of drop) chk(await sb.from('trade').delete().eq('id', d.id)); }
-    const last = `${out.length} trades, the newest of ${out.at(-1).t.date}`, acc = chk(await sb.from('journal_account').select('id,name')).find((x) => x.name === TRADOVATE); chk(acc ? await sb.from('journal_account').update({ last }).eq('id', acc.id) : await sb.from('journal_account').insert({ owner_id: uid, id: 'acc-tradovate', name: TRADOVATE, door: 'File', kind: 'File', status: 'file', last, note: 'its Performance and Cash History files', sort: -1 }));
+    const last = `${out.length} trades, the newest of ${out.at(-1).t.date}`, acc = chk(await sb.from('journal_account').select('id,name')).find((x) => x.name === TRADOVATE); chk(acc ? await sb.from('journal_account').update({ last }).eq('id', acc.id) : await sb.from('journal_account').insert({ owner_id: uid, id: 'acc-tradovate', name: TRADOVATE, door: 'From its own files', kind: 'File', status: 'file', last, note: null, sort: -1 }));
   }
   return { saved: Boolean(save), zone: read.zone, odd: read.odd, lines: read.pairs.length, bad: read.bad.slice(0, 20), badLines: read.bad.length, unknown: read.unknown, hasFees: read.hasFees, feesLeft, added: count('new'), changed: count('changed'), same: count('same'), trades: here.length, contracts: total('qty'), gross: total('gross'), fees: total('fees'), net: total('net'), noFees: here.filter((x) => x.missing).length,
     list: here.sort((a, b) => b.from - a.from).slice(0, 300).map(({ t, state, from, missing }) => ({ state, at: from, symbol: t.symbol, missing, ...Object.fromEntries(SHOWN.map((k) => [k, t[k]])) })) };

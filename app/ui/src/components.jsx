@@ -151,7 +151,7 @@ export function AccountsPanel({ accounts, onNav }) {
           return (
             <div className="conncard" key={a.id || a.name}>
               <div className="miniicon">{a.kind === 'File' ? '↑' : '◎'}</div>
-              <div className="cmeta"><b>{a.name}</b><small>{a.door} · {a.note}</small></div>
+              <div className="cmeta"><b>{a.name}</b><small>{[a.door, a.note].filter(Boolean).join(' · ')}</small></div>
               <div style={{ textAlign: 'right' }}><span className={'tag ' + cls}>{label}</span><div className="stat-f" style={{ marginTop: 4 }}>{a.last}</div></div>
             </div>
           );
