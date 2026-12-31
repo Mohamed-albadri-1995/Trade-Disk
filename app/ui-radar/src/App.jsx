@@ -11,11 +11,14 @@ import { DataView } from './data.jsx';
 import { History } from './history.jsx';
 import { Evaluation } from './evaluation.jsx';
 
+// an address from the home page: /radar/?page=history, or /radar/?screen=trend-leaders&day=2026-12-31
+const START = (() => { const q = new URLSearchParams(window.location.search), page = q.get('page'), screen = q.get('screen'), day = q.get('day'); if (window.location.search) window.history.replaceState(null, '', window.location.pathname); return { page: day ? 'history' : ['shortlist', 'market', 'evaluation', 'history', 'settings'].includes(page) ? page : 'screener', screen, day }; })();
+
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 700;
 
 export default function App() {
   const [theme, setThemeState] = useState(getTheme());
-  const [screen, setScreen] = useState('screener');
+  const [screen, setScreen] = useState(START.page);
   const [stocks, setStocks] = useState([]);
   const [shortlist, setShortlist] = useState(() => new Set());
   const [market, setMarket] = useState(null);
@@ -44,7 +47,7 @@ export default function App() {
       setShortlist(new Set(shortlist));
       setFeed(feed);
       setScreeners(screeners || []);
-      const firstKey = screeners?.[0]?.key;
+      const firstKey = (screeners?.find((s) => s.key === START.screen) || screeners?.[0])?.key;
       if (firstKey) setFilters((f) => ({ ...f, preset: firstKey }));
       if (feed?.mode === 'personal' && firstKey) {
         runScan(firstKey);
@@ -212,7 +215,7 @@ export default function App() {
         {screen === 'market' && <Market snapshot={market} onNav={nav} onToast={toast} />}
         {screen === 'settings' && <Settings onToast={toast} onNav={nav} />}
         {screen === 'data' && <DataView onToast={toast} onBack={() => nav('settings')} />}
-        {screen === 'history' && <History evaluation={evaluation} />}
+        {screen === 'history' && <History start={START} evaluation={evaluation} />}
         {screen === 'evaluation' && <Evaluation theme={theme} />}
         {screen === 'analysis' && (
           <Analysis stock={selectedStock} saved={!!selectedStock && shortlist.has(selectedStock.t)} onToggleStar={onToggleStar} onNav={nav} onToast={toast} />

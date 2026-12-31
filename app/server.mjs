@@ -17,6 +17,7 @@ import * as data from './api/data.mjs';
 import * as intraday from './api/intraday.mjs';
 import * as registers from './api/registers.mjs';
 import * as evaluation from './api/evaluation.mjs';
+import { home } from './api/home.mjs';
 import * as sources from './core/sources.mjs';
 import { userClient, verifyToken } from './lib/supabase.mjs';
 import { startScheduler } from './core/scheduler.mjs';
@@ -66,6 +67,8 @@ async function api(req, res, url) {
   const seg = p.split('/').filter(Boolean); // ['api','journal',...]
   try {
     if (p === '/api/health') return json(res, { ok: true, service: 'trade-disk', ts: Date.now() });
+
+    if (p === '/api/home' && m === 'GET') { const ctx = await authCtx(req); return ctx ? json(res, await home(ctx.sb, { uid: ctx.uid })) : json(res, { error: 'unauthorized' }, 401); }
 
     if (seg[1] === 'journal') {
       const ctx = await authCtx(req);
