@@ -70,7 +70,7 @@ export const api = {
   registerScreens: () => j('/api/radar/register-screens'),
   registerDays: (screen) => j(`/api/radar/register-days?screen=${encodeURIComponent(screen)}`),
   registerDay: (screen, day) => j(`/api/radar/register-day?screen=${encodeURIComponent(screen)}&day=${encodeURIComponent(day)}`),
-  // the candles of some of a day's stocks, from that day until `follow` market days later
-  registerCharts: (day, follow, tickers) => j(`/api/radar/register-charts?day=${encodeURIComponent(day)}&follow=${follow}&tickers=${encodeURIComponent(tickers.join(','))}`),
+  // the candles of some of a day's stocks, from that day until `follow` market days later; fine: the 1-minute ones; early: those found before the open
+  registerCharts: (day, follow, tickers, { fine, early = [] } = {}) => j(`/api/radar/register-charts?day=${encodeURIComponent(day)}&follow=${follow}&tickers=${encodeURIComponent(tickers.join(','))}${fine ? '&fine=1' : ''}${early.length ? `&early=${encodeURIComponent(early.join(','))}` : ''}`),
   intradayBars: (ticker, day, interval) => j(`/api/radar/intraday-bars?ticker=${encodeURIComponent(ticker)}&day=${encodeURIComponent(day)}&interval=${encodeURIComponent(interval || '1')}`),
 };

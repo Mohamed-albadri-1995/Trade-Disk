@@ -1,10 +1,10 @@
 // Trade-Disk — the History tab's API. Open a screener's register for a specific day (the
 // stocks it surfaced that day) and see each of them from the moment it was found: until the
 // end of that day, or 1, 5, 10 or 20 market days later. Joins the live register
-// (radar_register) with the old desk's record (radar_history) under one name. The candles of
-// the list are the 5-minute prices Radar saves and Yahoo's; the 1-minute ones come from
-// Polygon (cache-first, same polygon_bars cache the backtest uses). Everything rides the
-// signed-in user's RLS-scoped client.
+// (radar_register) with the old desk's record (radar_history) under one name. The candles are
+// the 5-minute prices Radar saves and Yahoo's; 1-minute ones of older days come from Polygon
+// (cache-first, the same polygon_bars cache the backtest uses). Everything rides the signed-in
+// user's RLS-scoped client.
 
 import * as yahoo from '../providers/yahoo.mjs';
 import { bars as fetchBars, hasKey } from '../providers/polygon.mjs';
@@ -14,6 +14,7 @@ import { listScreeners } from '../core/screeners.mjs';
 import { SAME_AS, HIDDEN, oldScreen } from '../core/screenNames.mjs';
 import { closeMinute, parts, sessionsFrom } from '../core/calendar.mjs';
 import { minuteOf } from '../core/outcomes.mjs';
+import { storage } from '../core/storage.mjs';
 import { allRows } from '../lib/pages.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -80,76 +81,122 @@ export async function day(sb, screen, dayStr) {
     .sort((a, b) => (a.firstSeenMin ?? 1e9) - (b.firstSeenMin ?? 1e9) || (a.ticker < b.ticker ? -1 : 1));
 }
 
-// How far a find is followed (market days after it) → the minutes in one candle: the longer
-// the time, the longer the candle, so that all of it fits on a phone.
-export const FOLLOW = { 0: 5, 1: 15, 5: 30, 10: 60, 20: 120 };
-const SHORT = 58;          // Yahoo keeps candles under an hour for 60 days, hourly ones for two years
-const AT_ONCE = 12;        // stocks in one request
-const kept = new Map();    // Yahoo's answers: for good once the window is over, else for five minutes
+// How far a find is followed (market days after it) → the minutes in the candles the page gets.
+// It puts longer candles together itself (ui-radar/src/findview.js), so changing them is instant.
+export const FOLLOW = { 0: 5, 1: 5, 5: 15, 10: 30, 20: 30 };
+const SHORT = 58, MINUTE = 28;   // days back: Yahoo keeps candles under an hour for 60, 1-minute ones for 30, hourly ones for two years
+const AT_ONCE = 12;              // stocks in one request
 const n4 = (v) => Math.round(v * 1e4) / 1e4;
 const whole = (b) => [b.o, b.h, b.l, b.c].every(Number.isFinite);
-const etDate = (t) => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const dates = new Map();         // the New York date of an hour: one look at the calendar per hour, not per candle
+const etDate = (t) => { const h = Math.floor(t / 3600); if (!dates.has(h)) { if (dates.size > 20000) dates.clear(); dates.set(h, new Date(h * 3600e3).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })); } return dates.get(h); };
 
-// Yahoo's candles of one stock over some market days, in market hours: { bars: [[t,o,h,l,c,v]],
-// close }, close being what the first day's own candles end on. Over several days each day
-// ends on its official closing price, the one results are counted with (the closing auction
-// is not in the last candle). A day Yahoo has no short candles of is one candle, marked with
-// a 1 at the end.
-async function fromYahoo(ticker, list, every, over, now, chart) {
-  const key = [ticker, list[0], list.length, every].join('|'), had = kept.get(key);
-  if (had && (had.over || now - had.at < 300e3)) return had.v;
-  const at = (d) => Date.parse(d + 'T00:00:00Z') / 1000, span = { from: at(list[0]), to: at(list.at(-1)) + 30 * 3600 }, open = new Set(list), byDay = new Map();
-  const [short, daily] = await Promise.all([chart(ticker, { ...span, interval: `${Math.min(every, 60)}m` }), list.length > 1 ? chart(ticker, { ...span, interval: '1d' }).catch(() => null) : null]);
+// Answers that are kept: for good once the window is over, else for a short while. The oldest go
+// when there are more candles than ROOM (about 20 MB).
+const kept = new Map(), ROOM = 200e3; let held = 0;
+const id = (ticker, list, every) => [ticker, list[0], list.length, every].join('|');
+const drop = (k) => { const x = kept.get(k); if (x) { kept.delete(k); held -= x.n; } };
+const keep = (k, v, over, at) => { drop(k); const n = v.pre.length + v.bars.length; kept.set(k, { v, over, at, n }); held += n; for (const o of kept.keys()) { if (held <= ROOM) break; drop(o); } };
+
+// The candles of one stock over some market days, in market hours: { bars: [[t,o,h,l,c,v]], pre,
+// close }. pre: the candles before the open of the first day; close: what that day's own candles
+// end on. Over several days each day ends on its official closing price, the one results are
+// counted with (the closing auction is not in the last candle). A day without short candles is
+// one candle, marked with a 1 at the end. minutes: 1-minute prices that did not come from Yahoo.
+async function candles(ticker, list, every, { over, now, chart, minutes }) {
+  const key = id(ticker, list, every), had = kept.get(key);
+  if (had && (had.over || now - had.at < (every === 1 ? 60e3 : 300e3))) return had.v;
+  const at = (d) => Date.parse(d + 'T00:00:00Z') / 1000, span = { from: at(list[0]), to: at(list.at(-1)) + 30 * 3600 }, byDay = new Map(list.map((d) => [d, []])), pre = [];
+  const [short, daily] = await Promise.all([minutes ? { bars: minutes } : chart(ticker, { ...span, interval: `${every}m`, early: list.length < 3 && every < 60 }), list.length > 1 ? chart(ticker, { ...span, interval: '1d' }).catch(() => null) : null]);
   for (const b of short.bars.filter(whole)) {
     const day = etDate(b.t), m = minuteOf(b.t);
-    if (!open.has(day) || m < 570 || m >= closeMinute(day)) continue;
-    if (!byDay.has(day)) byDay.set(day, []);
-    const slot = Math.floor((m - 570) / every), mine = byDay.get(day), x = mine.at(-1);
-    if (x?.slot === slot) { x.h = Math.max(x.h, b.h); x.l = Math.min(x.l, b.l); x.c = b.c; x.v += b.v || 0; } else mine.push({ ...b, v: b.v || 0, slot });
+    if (!byDay.has(day) || m >= closeMinute(day)) continue;
+    if (m >= 570) byDay.get(day).push({ ...b, v: b.v || 0 }); else if (day === list[0] && m >= 240) pre.push({ ...b, v: b.v || 0 });
   }
   // After a split Yahoo re-writes its daily prices at once, the short candles late or never: a day whose
   // short candles are more than a fifth off is put on the scale of the daily ones, or a split would look like a move.
   const days = new Map((daily?.bars || []).filter(whole).map((b) => [etDate(b.t), b])), top = (c) => Math.max(...c.map((x) => x.h)), low = (c) => Math.min(...c.map((x) => x.l));
   for (const [day, c] of byDay) {
-    const d = days.get(day), q = d ? Math.sqrt((d.h / top(c)) * (d.l / low(c))) : 1;
-    if (Math.abs(q - 1) > 0.2) for (const x of c) for (const f of ['o', 'h', 'l', 'c']) x[f] *= q;
+    const d = days.get(day), q = d && c.length ? Math.sqrt((d.h / top(c)) * (d.l / low(c))) : 1;
+    if (Math.abs(q - 1) > 0.2) for (const x of day === list[0] ? [...pre, ...c] : c) for (const f of ['o', 'h', 'l', 'c']) x[f] *= q;
   }
-  const close = byDay.get(list[0])?.at(-1).c ?? null;
+  const close = byDay.get(list[0]).at(-1)?.c ?? null;
   for (const [day, d] of days) {
-    const x = byDay.get(day)?.at(-1);
-    if (x) Object.assign(x, { c: d.c, h: Math.max(x.h, d.c), l: Math.min(x.l, d.c) }); else if (open.has(day)) byDay.set(day, [{ ...d, v: d.v || 0, all: 1 }]);
+    const c = byDay.get(day), x = c?.at(-1);
+    if (x) Object.assign(x, { c: d.c, h: Math.max(x.h, d.c), l: Math.min(x.l, d.c) }); else if (c) c.push({ ...d, v: d.v || 0, all: 1 });
   }
-  const v = { close, bars: list.flatMap((d) => byDay.get(d) || []).map((b) => [b.t, n4(b.o), n4(b.h), n4(b.l), n4(b.c), b.v, ...(b.all ? [1] : [])]) };
-  if (kept.size > 1500) for (const k of [...kept.keys()].slice(0, 300)) kept.delete(k);
-  if (v.bars.length) kept.set(key, { v, over, at: +now });
+  const row = (b) => [b.t, n4(b.o), n4(b.h), n4(b.l), n4(b.c), b.v, ...(b.all ? [1] : [])], v = { close, pre: pre.map(row), bars: [...byDay.values()].flat().map(row) };
+  if (v.bars.length || v.pre.length) keep(key, v, over, +now);
   return v;
 }
 
+// 1-minute prices of days too old for Yahoo, from Polygon: every day is kept for good, in the cache
+// the Lab's minute tests use. The free plan answers five requests a minute and the Lab has the same
+// key, so a stock that does not fit in now gets the seconds to wait.
+// → ticker → { bars } | { wait } | { failed, why }
+const PER_MINUTE = 5, asked = [], empty = new Set(); let closed = 0;
+export const _forget = () => { asked.length = 0; empty.clear(); closed = 0; for (const k of [...kept.keys()]) drop(k); };   // for the tests
+async function oldMinutes(sb, uid, names, days, { now, ask, key }) {
+  if (!names.length) return new Map();
+  const start = Date.now(), clock = () => +now + Date.now() - start, is = (t, d) => `${t}|${d}`;
+  const have = new Map(chk(await sb.from('polygon_bars').select('ticker,day,bars').eq('interval', '1').in('day', days).in('ticker', names)).map((r) => [is(r.ticker, r.day), r.bars || []]));
+  const gone = new Map(names.map((t) => [t, days.filter((d) => !have.has(is(t, d)) && !empty.has(is(t, d)))])), secret = [...gone.values()].some((d) => d.length) ? await key() : null;
+  let line = 0, room; const later = (s) => ({ wait: s + 12 * line++ });
+  const one = async (t) => {
+    const list = gone.get(t);
+    if (list.length) {
+      if (!hasKey(secret)) return { failed: true, why: 'key' };
+      while (asked.length && clock() - asked[0] >= 60e3) asked.shift();
+      const free = Math.max(closed, asked.length >= PER_MINUTE ? asked.at(-PER_MINUTE) + 60e3 : 0) - clock();
+      if (free > 0) return later(Math.ceil(free / 1000));
+      asked.push(clock());                                  // its place in this minute is taken before the answer is there
+      const r = await ask(t, list[0], secret, 1, list.at(-1)).catch(() => null);
+      if (!r) return { failed: true };
+      if (r.rateLimited) { closed = clock() + 15e3; return later(15); }
+      const byDay = Map.groupBy(r.bars || [], (b) => etDate(b.t)), rows = [];
+      for (const d of list) { const bars = byDay.get(d); if (!bars) { empty.add(is(t, d)); continue; } have.set(is(t, d), bars); rows.push({ owner_id: uid, ticker: t, day: d, interval: '1', bars, n: bars.length, fetched_at: new Date().toISOString() }); }
+      if (rows.length && await (room ??= storage(sb).then((x) => !x.paused))) { const { error } = await sb.from('polygon_bars').upsert(rows, { onConflict: 'owner_id,ticker,day,interval' }); if (error) console.error('1-minute prices were not kept:', error.message); }
+    }
+    return { bars: days.flatMap((d) => have.get(is(t, d)) || []) };
+  };
+  return new Map(await Promise.all(names.map(async (t) => [t, await one(t)])));
+}
+
 // The candles of some of a day's stocks, from that day until `follow` market days later:
-// { days, left, charts: { ticker: { every, bars } } }. `left`: market days still to come.
+// { days, left, every, charts: { ticker: { every, by, bars } } }. `left`: market days still to
+// come; `every`: the shortest candles there are at once. fine=1 asks for the 1-minute ones (at
+// most one day later); early: the stocks found before the open, whose candles begin there too.
 // Prices are those of the day of the find, also when the stock was split since: the find is
 // the point everything is seen from.
-export async function charts(sb, { day, follow, tickers } = {}, { now = new Date(), chart = yahoo.chart } = {}) {
-  day = String(day || '').trim(); follow = Number(follow || 0);
-  const names = [...new Set(String(tickers || '').toUpperCase().split(',').map((t) => t.trim()).filter((t) => /^[A-Z0-9.\-/]{1,12}$/.test(t)))].slice(0, AT_ONCE);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !(follow in FOLLOW)) throw new Error('a day, and 0, 1, 5, 10 or 20 days after it, are required');
+// the day's official closing price belongs to its last candle; Radar's own have it as one more, at 16:00
+const endsOn = (list, close) => { const x = list.at(-1); return x && close > 0 ? [...list.slice(0, -1), [x[0], x[1], Math.max(x[2], close), Math.min(x[3], close), close, ...x.slice(5)]] : list; };
+const listed = (x) => [...new Set(String(x || '').toUpperCase().split(',').map((t) => t.trim()).filter((t) => /^[A-Z0-9.\-/]{1,12}$/.test(t)))].slice(0, AT_ONCE);
+export async function charts(sb, { day, follow, tickers, fine, early } = {}, { uid = null, now = new Date(), chart = yahoo.chart, ask = fetchBars, key = () => polyKey(sb) } = {}) {
+  day = String(day || '').trim(); follow = Number(follow || 0); fine = Number(fine) === 1;
+  const names = listed(tickers), soon = new Set(listed(early));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !(follow in FOLLOW) || (fine && follow > 1)) throw new Error('a day, and 0, 1, 5, 10 or 20 days after it (1-minute candles: 0 or 1), are required');
   const days = sessionsFrom(day, follow), et = parts('America/New_York', now), minute = et.hh * 60 + et.mm;
-  if (!days.length) return { days, left: 0, charts: {} };
+  const age = (now - Date.parse(day + 'T12:00:00Z')) / 86400e3, old = fine && age > MINUTE; let every = fine ? 1 : age > SHORT ? 60 : FOLLOW[follow];
+  if (!days.length) return { days, left: 0, every, charts: {} };
   const left = days.filter((d) => d > et.date || (d === et.date && minute < closeMinute(d) + 5)).length;
-  const every = (now - Date.parse(day + 'T12:00:00Z')) / 86400e3 > SHORT ? Math.max(60, FOLLOW[follow]) : FOLLOW[follow];
-  const saved = new Map(names.length ? chk(await sb.from('radar_snapshot_label').select(follow ? 'ticker,close' : 'ticker,close,bars').eq('day', day).in('ticker', names)).map((r) => [r.ticker, r]) : []);
+  const saved = new Map(names.length ? chk(await sb.from('radar_snapshot_label').select(follow || fine ? 'ticker,close' : 'ticker,close,bars').eq('day', day).in('ticker', names)).map((r) => [r.ticker, r]) : []);
+  const minutes = old ? await oldMinutes(sb, uid, names.filter((t) => !kept.has(id(t, days, 1))), days, { now, ask, key }) : new Map();
   const out = {}, queue = [...names];
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
-      const mine = saved.get(t), own = follow ? [] : (mine?.bars || []).filter(whole);
+      const mine = saved.get(t), own = follow || fine ? [] : (mine?.bars || []).filter((b) => whole(b) && minuteOf(b.t) < closeMinute(day)), m = minutes.get(t);
+      if (m ? !m.bars : old && !kept.has(id(t, days, 1))) { out[t] = { every, bars: [], ...(m || { wait: 1 }) }; continue; }
+      const get = () => candles(t, days, own.length ? 5 : every, { over: !left, now, chart, minutes: m?.bars });
       try {
-        if (own.length) { out[t] = { every: 5, bars: own.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v || 0]) }; continue; }
-        const { bars, close } = await fromYahoo(t, days, every, !left, now, chart), k = close > 0 && mine?.close > 0 ? close / mine.close : 1;
-        out[t] = { every, bars: Math.abs(k - 1) > 0.1 ? bars.map(([t, o, h, l, c, ...rest]) => [t, ...[o, h, l, c].map((x) => n4(x / k)), ...rest]) : bars };
+        const got = !own.length ? await get() : soon.has(t) && age <= SHORT ? await get().catch(() => null) : null;
+        const k = got?.close > 0 && mine?.close > 0 ? got.close / mine.close : 1, fit = (list) => (Math.abs(k - 1) > 0.1 ? list.map(([s, o, h, l, c, ...rest]) => [s, ...[o, h, l, c].map((x) => n4(x / k)), ...rest]) : list);
+        const pre = got && (fine || soon.has(t)) ? fit(got.pre) : [];
+        out[t] = own.length ? { every: 5, by: 'Radar', bars: [...pre, ...endsOn(own.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v || 0]), mine.close)] } : { every, by: old ? 'Polygon' : 'Yahoo', bars: [...pre, ...endsOn(fit(got.bars), follow ? null : mine?.close)] };
       } catch { out[t] = { every, bars: [], failed: true }; }
     }
   }));
-  return { days, left, charts: out };
+  for (const c of Object.values(out)) if (c.bars.length) every = Math.min(every, c.every);
+  return { days, left, every, charts: out };
 }
 
 // Intraday bars for one ticker on one day, at a minute interval (1/5/15). Cache-first:
