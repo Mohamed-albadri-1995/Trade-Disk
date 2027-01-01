@@ -369,7 +369,7 @@ After every trading day `update.mjs` does the whole work again, in the same orde
 1. **The day:** the whole market's prices, the dated stock list, new splits and payouts, and what the screeners found.
 2. **Names** (`names.mjs`): until 23 December every change of name was looked up by hand. Now it is taken from public records: the share codes in the dated lists, the company's own record at the SEC, and Polygon's record of ticker changes. As before, a line is used only if the prices fit it. In doubt nothing is joined, and that is told. Tried on the 44 changes found by hand: 39 the same, 5 not joined, none wrong.
 3. **Company facts** for new stocks. Old facts are asked again after 30 days for a find's own, after 90 for the others, at most 100 a night.
-4. **Similar stocks** for the new finds: picked once, by the unchanged rule, and never again.
+4. **Similar stocks** for the new finds: picked once, by the unchanged rule, and never again. What is reported later (Polygon told one split two months after it happened) corrects the prices of every stock, old days too, but not the choice. The night of the choice is kept with the find (`known`), and the second calculator chooses with what was known then.
 5. **Minutes.** A hold is asked for on the day it ends, so after 0, 1, 5, 10 and 20 sessions.
 6. **Every number is worked out anew** from the prices as recorded, old finds included. So a split or a name that becomes known later puts right what it touches, and nothing old is mixed with something new. The check of U belongs to the time before the first find; it is made again only when the method is new.
 7. **A new report** appears only if nothing planned is missing. Until then the last one stays, and after a failure the page says that it is not the newest.

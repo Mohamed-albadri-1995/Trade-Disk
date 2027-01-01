@@ -52,6 +52,7 @@ const line = polygon(); await go(store, NEW, later, { api: line, screeners: [{ k
 
 test('nightly: four new days come in by themselves, and what was picked before stays as it was', () => {
   const now = store.read('matched'); assert.deepEqual(was.current.version, OLD); assert.deepEqual(now.slice(0, was.matched.length), was.matched); assert.equal(was.matched.length, 6); assert.deepEqual(now.slice(6).map((f) => [f.screener, f.symbol, f.entry.session]), [['volume-surges', 'BB', '2026-12-24'], ['volume-surges', 'GG', '2026-12-28'], [MINE, 'CC', '2026-12-28'], ['volume-surges', 'HH', NEW], [MINE, 'FF', NEW]]); assert.ok(now.every((f) => f.match.status === 'ok' && f.match.controls.length >= 3));
+  assert.deepEqual(now.map((f) => f.known), [...was.matched.map((f) => f.known), ...Array(5).fill(NEW)], 'the night of the choice is kept with the find');
   assert.deepEqual(store.read('want').days.at(-1), NEW); assert.equal(store.read('current').version, NEW); assert.equal(store.read('current').method, METHOD.version); const grouped = line.asked.filter((p) => p.includes('/grouped/')); assert.deepEqual(grouped.map((p) => p.match(/stocks\/([\d-]+)/)[1]), ['2026-12-24', '2026-12-28', '2026-12-29', NEW], 'only the new days are asked');
 });
 test('nightly: a split and a new name that become known later change no old number, only what they touch', () => {

@@ -59,7 +59,8 @@ export async function industries(store, options = {}) { return { asked: (await a
 const missing = ({ want, market }) => want.details.filter(([t, d]) => !market.details(t).some((k) => k.d === d)).length;
 export function pick(store) {
   const x = look(store), { matched, market, fresh } = x, n = missing(x); if (n) throw new Error(`${n} company facts are not collected yet`); if (!fresh.length) return { finds: 0 };
-  const m = match(fresh, market); store.write('matched', [...matched, ...m]); return { finds: m.length, compared: m.filter((f) => f.match.status === 'ok').length, others: m.filter((f) => f.other?.status === 'ok').length };
+  const m = match(fresh, market).map((f) => ({ ...f, known: x.last }));      // the night of the choice: what is reported later (a split can come two months late) corrects prices, not the choice
+  store.write('matched', [...matched, ...m]); return { finds: m.length, compared: m.filter((f) => f.match.status === 'ok').length, others: m.filter((f) => f.other?.status === 'ok').length };
 }
 // stocks the plan did not have yet
 const unseen = (store, l) => l.filter(([t]) => !store.has(`minutes/${safe(t)}`));

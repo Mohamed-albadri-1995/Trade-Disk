@@ -108,7 +108,7 @@ D,FINDS,CPU=(sys.argv+[None]*4)[1:4]; NY=ZoneInfo('America/New_York'); rd=lambda
 HALF={'2025-11-28','2025-12-24','2026-11-27','2026-12-24','2027-11-26','2028-07-03','2028-11-24'}; cl=lambda d:780 if d in HALF else 960
 def load(more=()):
     """every day file as tables: [day, share]; a share that did not trade is empty. A share is followed through its names, day by day"""
-    global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,PAID,END,RECORDS,NUMBER,CODES,listed,want
+    global days,I,N,CL,MID,names,col,PX,CNT,FAC,NAME,HAS,LATE,PAID,END,RECORDS,NUMBER,CODES,KNOWN,UPDATES,listed,want
     want=rd('want'); days=want['days']; I={d:i for i,d in enumerate(days)}; N=len(days); CL=np.array([cl(d) for d in days]); MID=np.array([int(dt.datetime.fromisoformat(d).replace(tzinfo=NY).timestamp())//60 for d in days]); at=lambda d:bisect.bisect_left(days,d)
     raw=[rd('days/'+d) for d in days]; names=sorted({t for x in raw for t in x['T']}|set(more)); col={t:k for k,t in enumerate(names)}; Q=np.full((5,N,len(names)),np.nan)
     for i,x in enumerate(raw):
@@ -136,13 +136,26 @@ def load(more=()):
             else: NAME[k:,new]=b; HAS[b].append((k,new)); new+=1      # but the company starts without the shell's past
     PX=np.where(NAME>=0,Q[:,np.arange(N)[:,None],NAME],np.nan); listed=(~np.isnan(PX[3])).any(0)
     # splits: CNT brings a price of that day to today's count of shares
-    CNT=np.ones(NAME.shape); no={(t,d) for t,d,_ in ev['notSplits']}; f=sorted(os.listdir(D+'/splits'))[-1]; told=set()
-    for t,d,a,b in rd('splits/'+f[:-8])+[x[:4] for x in ev['splits']]:
-        if t not in col or (t,d) in no or at(d)==0: continue
-        k=at(d); on=np.flatnonzero(NAME[min(k,N-1)]==col[t])
-        if not len(on): on=np.flatnonzero(NAME[k-1]==col[t])      # on the very day of a new name it may stand under the old one
-        told|={(s,d,a/b) for s in on}      # the same line twice is one split, two different lines are two
+    CNT=np.ones(NAME.shape); no={(t,d) for t,d,_ in ev['notSplits']}; lists=[f[:-8] for f in sorted(os.listdir(D+'/splits'))]; known={}
+    for f in lists:
+        known[f]=set()
+        for t,d,a,b in rd('splits/'+f)+[x[:4] for x in ev['splits']]:
+            if t not in col or (t,d) in no or at(d)==0: continue
+            k=at(d); on=np.flatnonzero(NAME[min(k,N-1)]==col[t])
+            if not len(on): on=np.flatnonzero(NAME[k-1]==col[t])      # on the very day of a new name it may stand under the old one
+            known[f]|={(s,d,a/b) for s in on}      # the same line twice is one split, two different lines are two
+    told=known[lists[-1]]
     for s,d,r in told: CNT[:at(d),s]*=r
+    # Similar stocks are chosen once, with what was known that night. What was reported later (a split can come two months late) corrects every price above, but not that
+    # choice: LATE[update][share] = how its count of shares looked then, against now, and from which day on it was known at all. KNOWN = the update that chose, where it is
+    # written with the find; the older ones were chosen in the first update that reached their day
+    LATE={}; KNOWN={(f['screener'],f['symbol'],f['entry']['session']):f['known'] for f in rd('matched') if f.get('known')}; UPDATES=lists
+    for f in lists[:-1]:
+        LATE[f]=by={}; of=lambda s:by.setdefault(s,[np.ones(N),0])
+        for s,d,r in told^known[f]: of(s)[0][:at(d)]*=r if (s,d,r) in known[f] else 1/r
+        for g in sorted(os.listdir(D+'/changes')) if os.path.isdir(D+'/changes') else []:
+            for _,d,b,*_ in rd('changes/'+g[:-8])['names'] if g[:10]>f[:10] else []:
+                if b in col and 0<at(d)<N and NAME[at(d)][NAME[at(d)]==col[b]].size: l=of(int(np.flatnonzero(NAME[at(d)]==col[b])[0])); l[1]=max(l[1],at(d))
     # payouts: what every holder got that morning; PAID in the price of today's count of shares
     KEEP=np.ones(NAME.shape); PAID=defaultdict(list); END={}
     for p in ev['payouts']:
@@ -186,29 +199,37 @@ def became(s,j):
     return v
 FILED={c:l for f in(sorted(os.listdir(D+'/eps')) if D and os.path.isdir(D+'/eps') else []) if '-' in f for c,l in rd('eps/'+f[:-8])['facts'].items()}      # what the updates asked again: the newest answer counts
 FACTS={}
-def table(i):
-    """the facts of every share on day i, from that day and the 20 before it"""
-    if i in FACTS: return FACTS[i]
+def night(i,day=None):
+    """the update that chose the similar stocks of a find of day i"""
+    return next((f for f in UPDATES if f[:10]>=(day or days[i])),UPDATES[-1])
+def table(i,update=None):
+    """the facts of every share on day i, from that day and the 20 before it, as they were known in that update"""
+    late=LATE.get(update,{}); key=(i,update if late else None)
+    if key in FACTS: return FACTS[key]
     c=PX[3,i-20:i+1]*FAC[i-20:i+1]; money=PX[3,i-19:i+1]*PX[4,i-19:i+1]; n=(~np.isnan(money)).sum(0); r=np.log(c[1:]/c[:-1]); k=(~np.isnan(r)).sum(0)
     with np.errstate(all='ignore'):
         dv=np.where(n>=15,np.nansum(money,0)/n,np.nan); mean=np.nansum(r,0)/k; vol=np.where(k>=15,np.sqrt(np.nansum((r-mean)**2,0)/(k-1)),np.nan)
+    was=lambda s,k:late[s][0][k] if s in late else 1
+    for s,(f,first) in late.items():
+        on=np.arange(i-20,i+1)>=(first if i>=first else 0); c=np.where(on,PX[3,i-20:i+1,s]*FAC[i-20:i+1,s]*f[i-20:i+1],np.nan); q=np.log(c[1:]/c[:-1]); q=q[~np.isnan(q)]; g=(PX[3,i-19:i+1,s]*PX[4,i-19:i+1,s])[on[1:]]; g=g[~np.isnan(g)]
+        vol[s]=math.sqrt(((q-q.mean())**2).sum()/(len(q)-1)) if len(q)>=15 else np.nan; dv[s]=g.mean() if len(g)>=15 else np.nan
     cap=np.full(len(listed),np.nan); ind=np.full(len(listed),'',object)
     for s in RECORDS:
         x=record(s,i)
         if x:
             ind[s]=(x[1].get('sic') or CODES.get(x[1].get('cik')) or '')[:2]
-            if x[1].get('shares'): cap[s]=x[1]['shares']/CNT[x[0],s]*CNT[i,s]*PX[3,i,s]
-    FACTS[i]=dict(price=PX[3,i],dollarVol=dv,volatility=np.where(vol>0,vol,np.nan),marketCap=cap,sector=ind); return FACTS[i]
-def facts(s,i):
+            if x[1].get('shares'): cap[s]=x[1]['shares']/CNT[x[0],s]*CNT[i,s]*PX[3,i,s]*was(s,i)/was(s,x[0])
+    FACTS[key]=dict(price=PX[3,i],dollarVol=dv,volatility=np.where(vol>0,vol,np.nan),marketCap=cap,sector=ind); return FACTS[key]
+def facts(s,i,update=None):
     if np.isnan(PX[3,i,s]): return None
-    x=table(i); return {k:(None if v[s]!=v[s] or v[s]=='' else v[s] if k=='sector' else float(v[s])) for k,v in x.items()}
+    x=table(i,update); return {k:(None if v[s]!=v[s] or v[s]=='' else v[s] if k=='sector' else float(v[s])) for k,v in x.items()}
 LISTS={}
-def similar(s,i,picked):
+def similar(s,i,picked,update):
     """(how many of its own industry fit, those chosen), and those chosen of other industries. Day i has the list, day i+1 the entry"""
     if i not in LISTS: l=rd('lists/'+days[i])['stocks']; LISTS[i]={u for u in (who(x[0],i) for x in l if x[0] in col) if NAME[i+1,u]>=0 and who(called(u,i+1),i+1)==u}
-    me=facts(s,i)
+    me=facts(s,i,update)
     if s not in LISTS[i] or not me or not all(me[k] for k in('price','dollarVol','volatility')): return (0,[]),[]
-    x=table(i); on=np.zeros(len(listed),bool); on[[u for u in LISTS[i] if u not in picked and u!=s]]=True; on&=~np.isnan(PX[3,i]); far=np.zeros(len(on)); used=np.zeros(len(on)); unknown=np.zeros(len(on))
+    x=table(i,update); on=np.zeros(len(listed),bool); on[[u for u in LISTS[i] if u not in picked and u!=s]]=True; on&=~np.isnan(PX[3,i]); far=np.zeros(len(on)); used=np.zeros(len(on)); unknown=np.zeros(len(on))
     for k,l in LIMIT.items():
         if not me[k]: continue
         gone=np.isnan(x[k]); q=np.abs(np.log(np.where(gone,me[k],x[k])/me[k]))/math.log(l); on&=q<=1
@@ -325,7 +346,7 @@ def seen_(l,number): d={}; [d.__setitem__((day,m),d.get((day,m)) or number(i)) f
 def work(job):
     t,moments,ordinary,seen=job; B=minutes(t); memo={}; out={}; first=I[min(want['lists'])]; eps=lambda c:FILED[c] if c in FILED else rd('eps/'+c) if c and os.path.exists(f'{D}/eps/{c}.json.gz') else None; sig={(d,m):signals(t,B,d,m-15,eps(c)) for d,m,c in seen}      # the Radar's prices are 15 minutes old when it shows a find
     for i,m in moments:
-        x=facts(t,i-1); dv=x['dollarVol'] if x else None
+        x=facts(t,i-1,night(i)); dv=x['dollarVol'] if x else None
         for track,l in HOURS.items():
             for h in l: out[i,m,h]=look(t,B,i,m,h,track=='intraday',dv,memo,N)
     tally={}
@@ -367,7 +388,7 @@ def main():
     for f in sorted(os.listdir(D+'/minutes')): FILES[f[:-8].split('_20')[0]].append(f[:-8])      # a second file about a name, for another time, has the day behind the name
     finds=finds_(told_); pick=defaultdict(set)
     for s,t,i,m in finds: pick[s,i].add(t)
-    fit={(s,t,i):similar(t,i-1,pick[s,i]) for s,t,i,m in finds}; own={k:v[0][1] for k,v in fit.items()}; others={k:[] if v[0][1] else v[1] for k,v in fit.items()}; need=defaultdict(set); when=defaultdict(set); SIG={}; ask={(u,i) for s,t,i,m in finds if s=='growth-pullback' for u in [t]+own[s,t,i]+others[s,t,i]}
+    chose={(s,t,i):night(i,KNOWN.get((s,called(t,i),days[i]))) for s,t,i,m in finds}; fit={(s,t,i):similar(t,i-1,pick[s,i],chose[s,t,i]) for s,t,i,m in finds}; own={k:v[0][1] for k,v in fit.items()}; others={k:[] if v[0][1] else v[1] for k,v in fit.items()}; need=defaultdict(set); when=defaultdict(set); SIG={}; ask={(u,i) for s,t,i,m in finds if s=='growth-pullback' for u in [t]+own[s,t,i]+others[s,t,i]}
     def number(u,i):      # the company's number: from its record, or else from the list of the day before the entry
         if (u,i) not in ask: return None
         if i-1 not in NUMBER: NUMBER[i-1]={x[0]:(x+[None]*4)[3] for x in rd('lists/'+days[i-1])['stocks']}
@@ -407,13 +428,13 @@ def main():
             if 'same' in r: eq('other industries: how many of its own|'+tag+key[0],r['same'],fit[s,t,i][0][0])
             for u,x,y in [(t,a,r)]+[(u,x,C.get(called(u,i))) for u,x in good]:
                 if not y: continue
-                f=facts(u,i-1); w='' if u==t else 'similar stocks: '; t_,u=key[0],called(u,i); eq(w+'move|'+tag+t_+u,y['m'],x[1],digits=5); eq(w+'U|'+tag+t_+u,y['u'],x[2],digits=5); eq(w+'move ÷ U|'+tag+t_+u,y['z'],math.log(1+x[1])/x[2],digits=6); eq(w+'strong or not|'+tag+t_+u,y['b'],band(x[1],x[2])); eq(w+'past moves behind U|'+tag+t_+u,(y['n'],y.get('q',0)),(x[3],int(x[3]<full*.9)))
+                f=facts(u,i-1,chose[s,t,i]); w='' if u==t else 'similar stocks: '; t_,u=key[0],called(u,i); eq(w+'move|'+tag+t_+u,y['m'],x[1],digits=5); eq(w+'U|'+tag+t_+u,y['u'],x[2],digits=5); eq(w+'move ÷ U|'+tag+t_+u,y['z'],math.log(1+x[1])/x[2],digits=6); eq(w+'strong or not|'+tag+t_+u,y['b'],band(x[1],x[2])); eq(w+'past moves behind U|'+tag+t_+u,(y['n'],y.get('q',0)),(x[3],int(x[3]<full*.9)))
                 eq(w+'highest point|'+tag+t_+u,y['hi'],x[4],digits=5); eq(w+'lowest point|'+tag+t_+u,y['lo'],x[5],digits=5)
                 g=page['facts'].get(u+'|'+days[i-1])
                 if g is None: bad.append(('fact missing|'+u+days[i-1]+tag,0,0)); continue
                 for k,nm in enumerate(('price','dollarVol','volatility','marketCap')): eq('fact: '+nm+'|'+u,g[k],f[nm],digits=(6,4,4,4)[k])
                 eq('fact: industry|'+u,g[4],f['sector'])
-            pairs.append((facts(t,i-1),[facts(u,i-1) for u,_ in good]))
+            pairs.append((facts(t,i-1,chose[s,t,i]),[facts(u,i-1,chose[s,t,i]) for u,_ in good]))
             for u,x in good: P.append((t,i,u,a,x,1/len(good)))
         eq('finds counted|'+tag,card['compared'],len(pairs)); return P,every,pairs
     def numbers(P,span,tag):
