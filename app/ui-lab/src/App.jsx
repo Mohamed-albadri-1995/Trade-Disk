@@ -19,7 +19,7 @@ import { keepKind, readKind } from '../../ui-shared/kind.js';
 
 const TABS = [['', 'Overview', ['', 'run', 'compare']], ['strategies', 'Strategies', ['strategies', 'strategy']], ['test', 'Test', ['test']], ['playbooks', 'Playbooks', ['playbooks', 'playbook']], ['register', 'Stocks found', ['register']]];
 // futures have their own first page, examples, test and results; a result opens on its own side whatever the switch says
-const FUT_TABS = TABS.slice(0, 3), sideOf = (r) => (r.page === 'run' ? (r.id.startsWith('ft-') ? 'futures' : 'stocks') : ['compare', 'strategy', 'playbooks', 'playbook', 'register'].includes(r.page) ? 'stocks' : r.q.get('kind') || readKind());
+const FUT_TABS = TABS.slice(0, 3), sideOf = (r) => (r.page === 'run' ? (r.id.startsWith('ft-') ? 'futures' : 'stocks') : ['compare', 'strategy', 'playbooks', 'playbook', 'register'].includes(r.page) ? 'stocks' : r.q.get('kind') || (r.page !== 'test' ? readKind() : r.q.get('strategy') ? (r.q.get('strategy').startsWith('t:fut-') ? 'futures' : 'stocks') : r.q.get('screen') || r.q.get('symbol') ? 'stocks' : readKind()));
 // addresses other pages of the tool use: /lab/?screen=… and /lab/?symbol=…
 (() => { const q = new URLSearchParams(window.location.search); if (window.location.hash) return; const s = q.get('screen'), y = q.get('symbol'); if (s) window.history.replaceState(null, '', `/lab/#/test?screen=${encodeURIComponent(s)}`); else if (y) window.history.replaceState(null, '', `/lab/#/strategy/open?symbol=${encodeURIComponent(y)}`); })();
 

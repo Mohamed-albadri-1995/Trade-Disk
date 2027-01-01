@@ -53,12 +53,13 @@ function Trades({ j }) {
 }
 
 function Ideas({ data }) {
-  const { tests, playbooks } = data, last = tests.last;
+  const { tests, playbooks, futuresTests: fut } = data, last = tests.last;
   return (
     <section className="card">
       <div className="c-head"><h2>Your ideas</h2><a href="/lab/#/">Lab →</a></div>
       <ul className="last">
         <li><b>Tests</b><span>{last ? <>Newest: <a href={`/lab/#/run/${encodeURIComponent(last.id)}`}>{last.name}</a></> : 'None yet'}</span><i>{tests.n || ''}</i></li>
+        {fut?.n > 0 && <li><b>Futures tests</b><span>Newest: <a href={`/lab/#/run/${encodeURIComponent(fut.last.id)}`}>{fut.last.name}</a></span><i>{fut.n}</i></li>}
         <li><b>Playbooks</b><span>{playbooks.length ? playbooks.slice(0, 3).map((b, i) => <React.Fragment key={b.id}>{i > 0 && ', '}<a href={`/lab/#/playbook/${encodeURIComponent(b.id)}`}>{b.name}</a></React.Fragment>) : 'None yet. One screener and one tested strategy, kept together: Radar then tells you when a stock fits it.'}</span><i>{playbooks.length || ''}</i></li>
       </ul>
     </section>
