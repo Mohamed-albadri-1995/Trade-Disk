@@ -14,18 +14,18 @@ export function Spark({ points }) {
 // The top bar: brand (also the way back to the Station), theme toggle, the live/demo
 // badge, search, bell. The brand is a link home, so no separate Station button.
 const LIVE_BADGE = { color: '#5df0b7', borderColor: '#1a6555', background: '#0c302a' };
-export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen, onNav, evaluation }) {
+export function Appbar({ theme, onToggleTheme, onSearch, onToast, badge, screen, onNav, evaluation, kind = 'stocks' }) {
   const live = !!badge?.live;
   return (
     <header className="appbar">
       <a className="brand" href="/" title="Back to the Trading Station" aria-label="Back to the Trading Station" style={{ textDecoration: 'none', color: 'inherit' }}><span className="logo">↗</span><span>Trade-Disk <em>· Radar</em></span></a>
-      <nav className="topnav" aria-label="Main">{pages(evaluation).map(([id, , label]) => <button key={id} data-screen={id} aria-current={home(screen) === id ? 'page' : undefined} onClick={() => onNav(id)}>{label}</button>)}</nav>
+      <nav className="topnav" aria-label="Main">{kind === 'stocks' && pages(evaluation).map(([id, , label]) => <button key={id} data-screen={id} aria-current={home(screen) === id ? 'page' : undefined} onClick={() => onNav(id)}>{label}</button>)}</nav>
       <div className="app-actions">
         <button className="iconbtn" id="themeBtn" aria-label="Toggle light or dark theme" title="Toggle light or dark theme" onClick={onToggleTheme}>{theme === 'dark' ? '☾' : '☀'}</button>
         {!badge?.hide && (live
           ? <span className="demo" style={LIVE_BADGE} title={badge.title || ''}>● {badge.label}</span>
           : <span className="demo" title={badge?.title || ''}>● {badge?.label || 'DEMO DATA'}</span>)}
-        <button className="iconbtn" aria-label="Search" onClick={onSearch}>⌕</button>
+        {kind === 'stocks' && <button className="iconbtn" aria-label="Search" onClick={onSearch}>⌕</button>}
       </div>
     </header>
   );

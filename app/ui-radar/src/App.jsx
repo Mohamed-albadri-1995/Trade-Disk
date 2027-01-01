@@ -10,15 +10,19 @@ import { Analysis } from './analysis.jsx';
 import { DataView } from './data.jsx';
 import { History } from './history.jsx';
 import { Evaluation } from './evaluation.jsx';
+import { Futures, KindBar } from './futures.jsx';
 
-// an address from the home page: /radar/?page=history, or /radar/?screen=trend-leaders&day=2026-12-31
-const START = (() => { const q = new URLSearchParams(window.location.search), page = q.get('page'), screen = q.get('screen'), day = q.get('day'); if (window.location.search) window.history.replaceState(null, '', window.location.pathname); return { page: day ? 'history' : ['shortlist', 'market', 'evaluation', 'history', 'settings'].includes(page) ? page : 'screener', screen, day }; })();
+// an address from the home page: /radar/?page=history, or /radar/?screen=trend-leaders&day=2026-12-31; /radar/?kind=futures, or one market: /radar/?market=ES
+const START = (() => { const q = new URLSearchParams(window.location.search), page = q.get('page'), screen = q.get('screen'), day = q.get('day'); if (window.location.search) window.history.replaceState(null, '', window.location.pathname); return { page: day ? 'history' : ['shortlist', 'market', 'evaluation', 'history', 'settings'].includes(page) ? page : 'screener', screen, day, kind: q.get('kind'), market: q.get('market'), asked: !!(page || screen || day) }; })();
 
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 700;
 
 export default function App() {
   const [theme, setThemeState] = useState(getTheme());
   const [screen, setScreen] = useState(START.page);
+  // which side of Radar is open: stocks or futures. They share nothing but the page frame
+  const [kind, setKind] = useState(() => START.market || START.kind === 'futures' ? 'futures' : START.asked ? 'stocks' : localStorage.getItem('radar-kind') === 'futures' ? 'futures' : 'stocks');
+  useEffect(() => { document.documentElement.dataset.kind = kind; localStorage.setItem('radar-kind', kind); }, [kind]);
   const [stocks, setStocks] = useState([]);
   const [shortlist, setShortlist] = useState(() => new Set());
   const [market, setMarket] = useState(null);
@@ -174,6 +178,7 @@ export default function App() {
   // holds those same live cards. So the badge reads LIVE throughout — it only falls
   // back to DEMO in Commercial mode before a licensed engine is wired.
   const badge = useMemo(() => {
+    if (kind === 'futures') return { hide: true };            // the futures side says itself how old its prices are
     if (screen === 'analysis' || screen === 'data' || screen === 'history' || screen === 'evaluation') return { hide: true };   // these own their own header / need no live badge
     // the scanner says how far behind the market its data is (15 minutes without a paid TradingView feed)
     const delay = screen !== 'market' && scanInfo?.delayMin ? ` · ${scanInfo.delayMin}-MIN DELAYED` : '';
@@ -192,13 +197,14 @@ export default function App() {
     if (feed?.mode === 'personal')
       return { live: true, label: 'LIVE · TRADINGVIEW', title: 'Live screeners (TradingView) + analysis (Yahoo + SEC EDGAR)' };
     return { live: false, label: 'DEMO DATA', title: 'Seeded sample until a licensed feed is wired (Commercial mode)' };
-  }, [screen, scanInfo, feed, market]);
+  }, [kind, screen, scanInfo, feed, market]);
 
   return (
     <>
-      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} evaluation={evaluation} />
-      <BottomNav screen={screen} onNav={nav} evaluation={evaluation} />
-      <main>
+      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} evaluation={evaluation} kind={kind} />
+      <KindBar kind={kind} onKind={(k) => { setKind(k); window.scrollTo(0, 0); }} />
+      {kind === 'stocks' && <BottomNav screen={screen} onNav={nav} evaluation={evaluation} />}
+      {kind === 'futures' ? <main><Futures start={START.market} /><Footer /></main> : <main>
         {screen === 'screener' && (
           <Screener
             filters={filters} setFilters={setFilters} visibleSorted={visibleSorted} visibleCount={visible.length}
@@ -221,7 +227,7 @@ export default function App() {
           <Analysis stock={selectedStock} saved={!!selectedStock && shortlist.has(selectedStock.t)} onToggleStar={onToggleStar} onNav={nav} onToast={toast} />
         )}
         <Footer />
-      </main>
+      </main>}
       <Toast msg={toastMsg} />
     </>
   );

@@ -36,6 +36,9 @@ export const api = {
   scan: (key, limit) => j(`/api/radar/scan/${encodeURIComponent(key)}${limit ? `?limit=${limit}` : ''}`),
   // Today's register for a screener without running a new scan (tab revisit).
   register: (key) => j(`/api/radar/register/${encodeURIComponent(key)}`),
+  // the futures side: all markets with the ready-made screeners, and one market looked at closely
+  futures: () => j('/api/radar/futures'),
+  futuresMarket: (symbol) => j(`/api/radar/futures/${encodeURIComponent(symbol)}`),
   // Daily bars for a symbol (index/ETF) → the Market tab's quick chart popup.
   bars: (ticker) => j(`/api/radar/bars/${encodeURIComponent(ticker)}`),
   // Builder "Run": preview the current conditions live, without touching the register.

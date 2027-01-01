@@ -23,7 +23,9 @@ const MIN_BARS = 15;
 // markers: [{ t, dir:'up'|'down', color }]
 // focus: { index, label } — the bar to centre on and highlight; initialCount: bars shown at first
 // intraday: the candles are of one day (hours under the chart); times: the read-out names the minute
-export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [], markers = [], height = 420, intraday = false, times = intraday, focus = null, initialCount = 0 }) {
+// open: the minutes of the day that are not shaded, counted from 9:30; say: how a price is written
+// lines: [{ price, label, color }] — levels across the chart, drawn when they lie inside what is shown
+export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [], markers = [], height = 420, intraday = false, times = intraday, focus = null, initialCount = 0, open = [0, 390], say = null, lines = [] }) {
   const wrap = useRef(null), cv = useRef(null);
   const [w, setW] = useState(900);
   const [hover, setHover] = useState(null);
@@ -102,7 +104,7 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
     const G = geom(); const { n, bw, x, y, vy, oy } = G;
     const line = css('--line'), muted = css('--muted'), green = css('--green'), red = css('--red'), accent = css('--yellow') || '#f5c542';
     // before the open and after the close are shaded
-    if (times) { g.fillStyle = muted; g.globalAlpha = 0.13; for (let i = 0; i < n; i++) { const m = etMinOf(viewBars[i].t); if (m < 0 || m >= 390) g.fillRect(x(i) - bw / 2, PAD.t, bw + 0.5, G.oscBot - PAD.t); } g.globalAlpha = 1; }
+    if (times) { g.fillStyle = muted; g.globalAlpha = 0.13; const off = (i) => { const m = etMinOf(viewBars[i].t); return m < open[0] || m >= open[1]; }; for (let i = 0; i < n; i++) { if (!off(i)) continue; const a = i; while (i + 1 < n && off(i + 1)) i++; g.fillRect(x(a) - bw / 2, PAD.t, (i - a + 1) * bw, G.oscBot - PAD.t); } g.globalAlpha = 1; }
     // focus: a band behind the bar the chart is about, with its label
     if (focusIndex != null && focusIndex >= s0 && focusIndex < s1) {
       const fx = x(focusIndex - s0);
@@ -114,7 +116,7 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
       }
     }
     g.strokeStyle = line; g.fillStyle = muted; g.font = '10px Inter, sans-serif'; g.textBaseline = 'middle';
-    for (let k = 0; k <= 4; k++) { const p = G.lo + (G.hi - G.lo) * (k / 4), yy = y(p); g.globalAlpha = 0.3; g.beginPath(); g.moveTo(PAD.l, yy); g.lineTo(w - PAD.r, yy); g.stroke(); g.globalAlpha = 1; g.fillText(fmt(p, p > 500 ? 0 : 2), w - PAD.r + 4, yy); }
+    for (let k = 0; k <= 4; k++) { const p = G.lo + (G.hi - G.lo) * (k / 4), yy = y(p); g.globalAlpha = 0.3; g.beginPath(); g.moveTo(PAD.l, yy); g.lineTo(w - PAD.r, yy); g.stroke(); g.globalAlpha = 1; g.fillText(say ? say(p) : fmt(p, p > 500 ? 0 : 2), w - PAD.r + 4, yy); }
     g.textBaseline = 'alphabetic'; g.textAlign = 'center';
     // under the chart: the hours of one day, or the days; of several days in short candles each day once, where it begins
     const step = Math.max(1, Math.floor(n / 7)); let last = -99;
@@ -136,6 +138,9 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
       for (let i = 0; i < n; i++) { const v = o.series[s0 + i]; if (!isNum(v)) { started = false; continue; } const px = x(i), py = y(v); started ? g.lineTo(px, py) : g.moveTo(px, py); started = true; }
       g.stroke(); g.setLineDash([]);
     }
+    // levels: a dashed line with its name
+    g.font = '10px Inter, sans-serif'; g.textBaseline = 'alphabetic';
+    for (const l of lines) { if (!isNum(l.price) || l.price < G.lo || l.price > G.hi) continue; const yy = y(l.price); g.strokeStyle = g.fillStyle = col(l.color); g.lineWidth = 1; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(PAD.l, yy); g.lineTo(w - PAD.r, yy); g.stroke(); g.setLineDash([]); g.fillText(l.label, PAD.l + 3, yy - 3); }
     // oscillator pane (RSI)
     if (hasOsc) {
       for (const lv of [30, 50, 70]) { const yy = oy(lv); g.strokeStyle = line; g.globalAlpha = lv === 50 ? 0.2 : 0.4; g.setLineDash(lv === 50 ? [] : [2, 3]); g.beginPath(); g.moveTo(PAD.l, yy); g.lineTo(w - PAD.r, yy); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; if (lv !== 50) { g.fillStyle = muted; g.textBaseline = 'middle'; g.fillText(String(lv), w - PAD.r + 4, yy); } }
@@ -200,7 +205,7 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
       <canvas ref={cv} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !pointers.current.size) setHover(null); }}
         style={{ cursor: gesture.current ? 'grabbing' : 'crosshair', touchAction: 'none' }} />
-      {hb && <div className="qpchart-tip"><b>{times ? `${etDate(hb.t)} ${etTime(hb.t)}` : etDate(hb.t)}</b><span>O {fmt(hb.o)}</span><span>H {fmt(hb.h)}</span><span>L {fmt(hb.l)}</span><span>C {fmt(hb.c)}</span><span className="muted">V {fmtInt(hb.v)}</span></div>}
+      {hb && <div className="qpchart-tip"><b>{times ? `${etDate(hb.t)} ${etTime(hb.t)}` : etDate(hb.t)}</b><span>O {say ? say(hb.o) : fmt(hb.o)}</span><span>H {say ? say(hb.h) : fmt(hb.h)}</span><span>L {say ? say(hb.l) : fmt(hb.l)}</span><span>C {say ? say(hb.c) : fmt(hb.c)}</span><span className="muted">V {fmtInt(hb.v)}</span></div>}
       <div className="qpchart-nav">
         {btn('◀', 'Earlier', () => pan(-step), s0 === 0)}
         {btn('−', 'Zoom out', () => zoom(1.5), vCount >= bars.length)}

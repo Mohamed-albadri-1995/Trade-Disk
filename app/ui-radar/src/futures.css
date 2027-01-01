@@ -1,0 +1,42 @@
+/* Trade-Disk — the futures side of Radar: amber instead of blue, so it is never taken for the stock side. */
+:root{--ft:#ffad43;--ftsoft:#2a1d0c;--ftline:#6b4a1c;--ftink:#1b1204}
+[data-theme=light]{--ft:#b45309;--ftsoft:#fff4e3;--ftline:#efc78f;--ftink:#ffffff}
+[data-kind=futures]{--cyan:var(--ft)}
+[data-kind=futures] .appbar{border-top:3px solid var(--ft)}
+[data-kind=futures] .logo{background:var(--ft);color:var(--ftink)}
+.kindbar{display:flex;align-items:center;gap:14px;padding:9px 26px;border-bottom:1px solid var(--line);background:var(--surface2);color:var(--muted);font-size:12px}
+.kindbar.futures{background:var(--ftsoft);border-bottom-color:var(--ftline)}
+.kindswitch{display:grid;grid-template-columns:1fr 1fr;flex:0 0 auto;min-width:230px;border:1px solid var(--line2);border-radius:11px;background:var(--surface);padding:3px}
+.kindswitch button{border:0;border-radius:8px;background:none;color:var(--muted);font-weight:750;font-size:14px;padding:8px 14px;min-height:38px}
+.kindbar.stocks button[aria-pressed=true]{background:var(--blue);color:#fff}
+.kindbar.futures button[aria-pressed=true]{background:var(--ft);color:var(--ftink)}
+.page-head.ft .eyebrow{color:var(--ft)}
+.ftseg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;background:var(--surface);padding:2px;flex:0 0 auto}
+.ftseg button{border:0;border-radius:7px;background:none;color:var(--muted);font-weight:650;font-size:12px;padding:7px 10px;min-height:34px;white-space:nowrap}
+.ftseg button[aria-pressed=true]{background:var(--ftsoft);color:var(--ft);box-shadow:inset 0 0 0 1px var(--ftline)}
+.ftstatus{display:flex;align-items:center;gap:7px;margin:0 0 10px;color:var(--muted);font-size:12px}.ftstatus i{flex:0 0 8px;height:8px;border-radius:50%;background:var(--muted)}.ftstatus i.on{background:var(--green)}
+.ftchips{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;margin:0 -2px 10px;padding:2px}.ftchips::-webkit-scrollbar{display:none}
+.ftchips button{flex:0 0 auto;border:1px solid var(--line2);border-radius:99px;background:var(--surface);color:var(--text);font-weight:650;font-size:13px;padding:8px 13px;min-height:38px}.ftchips button b{color:var(--muted);font-weight:650;margin-left:3px}
+.ftchips button[aria-pressed=true]{background:var(--ft);border-color:var(--ft);color:var(--ftink)}.ftchips button[aria-pressed=true] b{color:inherit;opacity:.85}
+.ftbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}.ftbar p{margin:0;font-size:12.5px;color:var(--muted)}.ftbar select{width:auto;flex:0 0 auto;min-height:38px}
+.ftlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;margin-bottom:12px}
+.ftcard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 11px;align-items:center;text-align:left;border:1px solid var(--line);border-radius:13px;background:var(--surface);color:var(--text);padding:13px;align-content:start}
+.ftcard:hover{border-color:var(--ft)}
+.ftmark{display:grid;place-items:center;min-width:46px;height:42px;padding:0 6px;border-radius:10px;background:var(--ftsoft);border:1px solid var(--ftline);color:var(--ft);font-weight:800;font-size:13px}
+.ftname b{display:block;font-size:15px;line-height:1.25}.ftname small,.ftprice small{font-size:12px;color:var(--muted)}.ftprice{text-align:right}.ftprice b{display:block;font-size:16px;font-variant-numeric:tabular-nums}.ftprice small.positive{color:var(--green)}.ftprice small.negative{color:var(--red)}
+.ftmove{grid-column:1/-1;position:relative;height:9px;border-radius:5px;background:var(--surface3);margin:9px 0 4px;overflow:hidden}.ftmove i{position:absolute;top:0;bottom:0;border-radius:3px}.ftmove i.up{background:var(--green)}.ftmove i.down{background:var(--red)}.ftmove b{position:absolute;top:0;bottom:0;width:1.5px;background:var(--surface);box-shadow:0 0 0 .5px var(--line2)}.ftmove b.mid{width:2px;background:var(--text);box-shadow:none}
+.ftline{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--muted)}.ftline b{color:var(--text)}.ftline b.positive{color:var(--green)}.ftline b.negative{color:var(--red)}
+.fttags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}.fttags:not(:empty){margin-top:5px}.fttags em{font-style:normal;font-size:11.5px;font-weight:650;border-radius:6px;padding:3px 7px;background:var(--surface3);color:var(--muted)}.fttags .up{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green)}.fttags .down{background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--red)}.fttags .busy{background:var(--ftsoft);color:var(--ft)}
+.ftnone{padding:26px;text-align:center;border:1px dashed var(--line2);border-radius:12px;color:var(--muted)}
+.ftback{margin-bottom:11px;min-height:38px}
+.fthero{padding:15px;margin-bottom:10px;border-left:4px solid var(--ft)}.fttop{display:flex;align-items:center;gap:11px}.fttop>div:nth-child(2){flex:1 1 auto;min-width:0}.fthero h1{margin:0;font-size:20px;line-height:1.2}.fthero p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.ftbig{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:12px 0 8px;font-size:14px}.ftbig strong{font-size:29px;letter-spacing:-.5px;font-variant-numeric:tabular-nums}.ftone{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;font-size:14px}.fthero .ftstatus{margin:0}
+.fttiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}.fttiles>div{padding:12px 13px}.fttiles small,.fttiles span{display:block;color:var(--muted);font-size:12px;line-height:1.35}.fttiles b{display:block;font-size:20px;margin:2px 0;font-variant-numeric:tabular-nums}
+.ftgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px;align-items:start}.ftgrid>div{display:grid;gap:10px;min-width:0}
+.ftbox{padding:14px;min-width:0}.fthead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.fthead h2{margin:0;font-size:16px}.fthead small{color:var(--muted)}
+.ftkey{display:flex;flex-wrap:wrap;align-items:center;gap:4px 15px;margin:9px 0 0;color:var(--muted);font-size:12px}.ftkey span{display:flex;align-items:center;gap:7px}.ftkey i{width:14px;height:3px;border-radius:2px}.ftkey u{width:12px;height:12px;border-radius:3px;background:var(--muted);opacity:.3}
+.ftladder{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.ftladder th{font-size:11.5px;font-weight:650;color:var(--muted);text-align:right;padding:0 0 6px 8px}.ftladder th:first-child{text-align:left;padding-left:0}.ftladder td{border-top:1px solid var(--line);padding:8px 0 8px 8px;text-align:right;white-space:nowrap}.ftladder td:first-child{text-align:left;white-space:normal;padding-left:0;line-height:1.3}.ftladder .now td{background:var(--ft);color:var(--ftink);font-weight:750;border-color:var(--ft)}.ftladder .now td:first-child{padding-left:9px;border-radius:7px 0 0 7px}.ftladder .now td:last-child{border-radius:0 7px 7px 0}
+.ftsay{margin:0 0 10px;font-size:13.5px}.fthours{display:flex;align-items:flex-end;gap:2px;height:132px}.fthours button{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;border:0;background:none;padding:0;color:var(--muted);font-size:10.5px}.fthours i{display:block;border-radius:4px 4px 0 0;background:var(--ft);opacity:.4;min-height:2px}.fthours .best i{opacity:.95}.fthours button[aria-pressed=true] i{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--ft)}.fthours span{height:17px;padding-top:3px;text-align:center}
+.ftfacts{margin:0}.ftfacts div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.ftfacts div:first-child{border-top:0;padding-top:0}.ftfacts dt{color:var(--muted)}.ftfacts dd{margin:0;font-weight:650;text-align:right}
+@media(max-width:950px){.ftgrid{grid-template-columns:minmax(0,1fr)}.fttiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.kindbar{padding:9px 10px}.kindbar span{display:none}.kindswitch{flex:1 1 auto}.ftlist{grid-template-columns:minmax(0,1fr)}.ftbox{padding:12px}.fthead .ftseg{width:100%}.fthead .ftseg button{flex:1 1 0;padding:7px 2px}.fttiles b{font-size:18px}.page-head.ft{align-items:flex-end}}
