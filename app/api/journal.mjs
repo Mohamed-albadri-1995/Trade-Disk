@@ -7,7 +7,7 @@
 
 import { deriveTrade, SETUPS, SEED_ROWS } from '../db/seed-data.mjs';
 import { newYork, placeFees, readFiles, tradesOf } from '../core/tradovate.mjs';
-import { pointValue } from '../core/futures.mjs';
+import { pointValue, usualFees } from '../core/futures.mjs';
 import { allRows } from '../lib/pages.mjs';
 
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
@@ -150,6 +150,8 @@ export async function updateTrade(sb, id, patch) {
   if (t.status === 'Open') { t.exitDate = null; t.exitTime = null; t.exitReason = null; }
   times(t, t.status === 'Open' ? { entryTime: patch.entryTime } : patch);
   const dir = t.side === 'Long' ? 1 : -1, mult = t.mult || 1;
+  // a future that is closed without a fee gets the usual one, as when it is written down closed
+  if (cur.status === 'Open' && t.status === 'Closed' && t.assetType === 'future' && !t.fees) t.fees = usualFees(t.symbol, t.qty);
   t.movePct = t.status === 'Closed' ? round(((t.exit - t.entry) / t.entry) * 100 * dir, 4) : null;
   if (t.status === 'Open') { t.gross = null; t.net = null; }
   // the broker's own dollars stay as long as the exit does; for all other trades they come from the prices

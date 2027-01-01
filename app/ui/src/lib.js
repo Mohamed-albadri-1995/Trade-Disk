@@ -13,13 +13,14 @@ export const dateISO = d => d.toISOString().slice(0, 10);
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const ASSETS = { stock: 'Stock / ETF', option: 'Option', future: 'Future', forex: 'Forex', crypto: 'Crypto' };
-export const DEFAULT_FILTERS = { period: 'all', account: 'all', setup: 'all', symbol: '', playbook: 'all' };
+export const DEFAULT_FILTERS = { period: 'all', account: 'all', setup: 'all', symbol: '', playbook: 'all', kind: 'all' };
 
 export function filtered(trades, f) {
   const now = new Date();
   return trades.filter(t => {
     if (f.account !== 'all' && t.account !== f.account) return false;
     if (f.setup !== 'all' && t.setup !== f.setup) return false;
+    if (f.kind && f.kind !== 'all' && t.assetType !== f.kind) return false;
     if (f.playbook && f.playbook !== 'all' && (t.links?.playbook?.id || 'none') !== f.playbook) return false;
     if (f.symbol && !t.symbol.toLowerCase().includes(f.symbol.toLowerCase())) return false;
     if (f.period !== 'all') {
@@ -101,4 +102,8 @@ export function hbars(rows) {
 // How much worse (+) or better (−) the real entry was than the plan's price at the signal, in %.
 export const slippage = (t) => { const p = t.links?.plan?.reference; return p > 0 && t.entry > 0 ? (t.entry - p) / p * 100 * (t.side === 'Short' ? -1 : 1) : null; };
 // The Playbooks named in these trades: [[id, name]]
+// the kinds of trades there are; with one kind only no filter is needed
+export const kindsIn = (trades) => Object.keys(ASSETS).filter((k) => trades.some((t) => t.assetType === k));
+// a price as its market writes it: futures are quoted in points, not in dollars
+export const price = (kind, v) => (kind === 'future' ? new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 7 : v < 10 ? 5 : 3 }).format(v) : '$' + fmt(v, v < 10 ? 4 : 2));
 export const booksIn = (trades) => [...new Map(trades.filter((t) => t.links?.playbook).map((t) => [t.links.playbook.id, t.links.playbook.name || t.links.playbook.id]))];
