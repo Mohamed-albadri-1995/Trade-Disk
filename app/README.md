@@ -32,7 +32,7 @@ Then open **http://localhost:8787** — the Station launcher.
   it came from is in `test/RADAR-REVIEW.md`.
 - Re-run `npm run setup` any time to rebuild after code changes.
 
-## Futures (built, for review, not live)
+## Futures
 Radar and the Lab have two sides, **Stocks | Futures**, switched at the top (`ui-shared/kind.js`). The two never share a list.
 Free prices for personal use, so only in Personal mode.
 - **Radar:** the market table, ready-made futures screeners and a page for each market with its price levels.
