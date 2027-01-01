@@ -47,7 +47,8 @@ Free prices for personal use, so only in Personal mode.
   market whose prices are too patchy for that is refused. Prices and stops lie on the contract's steps, a target counts only when the
   price went one step past it, and a signal of one day never opens a trade on the next.
 - **Journal:** futures trades come from Tradovate's files, see above.
-- Tests: `test/futures.test.mjs`, `test/lab-futures.test.mjs`, `test/tradovate.test.mjs`.
+- Tests: `test/futures.test.mjs`, `test/lab-futures.test.mjs`, `test/tradovate.test.mjs`, `test/journal-futures.test.mjs`; in a browser:
+  `test/e2e/futures.e2e.mjs`, `test/e2e/tradovate.e2e.mjs`.
 
 ## What's where
 - `server.mjs` — the front door: serves `web/` + routes `/api/...`.
