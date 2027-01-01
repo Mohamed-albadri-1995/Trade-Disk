@@ -39,6 +39,6 @@ export async function home(sb, { now = new Date(), uid, env = process.env } = {}
     finds(sb, day), sb.from('radar_register').select('day').lte('day', before(day)).order('day', { ascending: false }).limit(1).then(chk), trades(sb, now),
     sb.from('lab_backtest').select('id,name,created_at,batch:spec->>batch').order('created_at', { ascending: false }).limit(200).then(chk), sb.from('lab_playbook').select('id,name,status').order('updated_at', { ascending: false }).limit(50).then(chk)]);
   // the parts of one big test are one test, as in the Lab
-  const t = tests[0], last = t ? { id: t.batch ? `all:${t.batch}` : t.id, name: t.batch ? t.name.replace(/ · part .*$/, '') : t.name } : null;
-  return { day, screeners, earlier: earlier[0]?.day || null, journal, evaluation: Boolean(env.EVALUATION_URL && uid && uid === env.EVALUATION_OWNER), tests: { n: new Set(tests.map((x) => x.batch || x.id)).size, last }, playbooks: books.filter((b) => b.status !== 'retired').map(({ id, name }) => ({ id, name })) };
+  const told = (list) => { const t = list[0]; return { n: new Set(list.map((x) => x.batch || x.id)).size, last: t ? { id: t.batch ? `all:${t.batch}` : t.id, name: t.batch ? t.name.replace(/ · part .*$/, '') : t.name } : null }; }, futures = (x) => String(x.id).startsWith('ft-');
+  return { day, screeners, earlier: earlier[0]?.day || null, journal, evaluation: Boolean(env.EVALUATION_URL && uid && uid === env.EVALUATION_OWNER), tests: told(tests.filter((x) => !futures(x))), futuresTests: told(tests.filter(futures)), playbooks: books.filter((b) => b.status !== 'retired').map(({ id, name }) => ({ id, name })) };
 }

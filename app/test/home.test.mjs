@@ -36,6 +36,8 @@ test('home: only real, closed trades are added up, as in the Journal; examples n
 test('home: tests and Playbooks: a big test in parts is one, a retired Playbook is none', async () => {
   const t = (id, name, at, batch) => ({ id, name, created_at: at, batch }), h = await home(fakeDb({ lab_backtest: [t('a', 'Old', '2026-12-01'), t('b1', 'Big · part 1 of 2', '2026-12-30', 'b'), t('b2', 'Big · part 2 of 2', '2026-12-29', 'b')], lab_playbook: [{ id: 'p', name: 'Plan', status: 'active', updated_at: '2026-12-01' }, { id: 'q', name: 'Gone', status: 'retired', updated_at: '2026-12-02' }] }), { now: NOW });
   assert.deepEqual(h.tests, { n: 2, last: { id: 'all:b', name: 'Big' } }); assert.deepEqual(h.playbooks, [{ id: 'p', name: 'Plan' }]); assert.deepEqual((await home(fakeDb({}), { now: NOW })).tests, { n: 0, last: null });
+  // futures tests are told apart
+  const f = await home(fakeDb({ lab_backtest: [{ id: 'ft-1', name: 'Break', created_at: '2026-12-31' }, { id: 'bt-1', name: 'Stocks', created_at: '2026-12-30' }] }), { now: NOW }); assert.deepEqual([f.tests, f.futuresTests], [{ n: 1, last: { id: 'bt-1', name: 'Stocks' } }, { n: 1, last: { id: 'ft-1', name: 'Break' } }]);
   const env = { EVALUATION_URL: 'https://x', EVALUATION_OWNER: 'me' }, has = async (o) => (await home(fakeDb({}), { now: NOW, ...o })).evaluation; assert.deepEqual([await has({ uid: 'me', env }), await has({ uid: 'you', env }), await has({ env }), await has({ uid: 'me', env: {} }), await has({ uid: 'me', env: { EVALUATION_OWNER: 'me' } }), await has({ env: { EVALUATION_URL: 'x' } })], [true, false, false, false, false, false], 'the Evaluation: only its owner, only once it is there');
 });
 
