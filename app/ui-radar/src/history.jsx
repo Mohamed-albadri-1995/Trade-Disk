@@ -89,10 +89,10 @@ function useCandles(day, follow, rows) {
   return [all[key], ask];
 }
 
-export function History({ evaluation }) {
-  const [screens, setScreens] = useState(null), [screen, setScreen] = useState(last.screen), [days, setDays] = useState([]), [day, setDay] = useState('');
+export function History({ evaluation, start }) {
+  const [screens, setScreens] = useState(null), [screen, setScreen] = useState(last.screen || start?.screen || ''), [days, setDays] = useState([]), [day, setDay] = useState('');
   const [rows, setRows] = useState(null), [follow, setFollow] = useState(last.follow), [order, setOrder] = useState(last.order), [sizes, setSizes] = useState(last.size), [open, setOpen] = useState(null), [shown, setShown] = useState(MORE), [err, setErr] = useState(null);
-  const box = useRef(null), end = useRef(null), asked = useRef(''), top = useRef(0), was = useRef(''), [w, setW] = useState(340);
+  const box = useRef(null), end = useRef(null), asked = useRef(''), top = useRef(0), was = useRef((!last.screen && start?.day) || ''), [w, setW] = useState(340);
   const [got, ask] = useCandles(day, follow, rows);
   Object.assign(last, { screen, follow, order, size: sizes });
   const fail = (e) => setErr(String(e.message || e));

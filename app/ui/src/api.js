@@ -21,6 +21,8 @@ export const saveDayNote = (day, note) => req('/api/journal/day-notes/' + encode
 export const addReview = (r) => req('/api/journal/reviews', { method: 'POST', headers: JSON_H, body: JSON.stringify(r) });
 export const deleteReview = (id) => req('/api/journal/reviews/' + encodeURIComponent(id), { method: 'DELETE' });
 export const importTrades = (trades) => req('/api/journal/import', { method: 'POST', headers: JSON_H, body: JSON.stringify({ trades }) });
+export const tradovate = (body) => req('/api/journal/tradovate', { method: 'POST', headers: JSON_H, body: JSON.stringify(body) });
+export const removeExamples = () => req('/api/journal/remove-examples', { method: 'POST' });
 export const resetDemo = () => req('/api/journal/reset', { method: 'POST' });
 export const clearWorkspace = () => req('/api/journal/clear', { method: 'POST' });
 export const loadSamples = () => req('/api/journal/samples', { method: 'POST' });

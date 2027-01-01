@@ -102,7 +102,7 @@ different auth-and-transport shape:
 | **Interactive Brokers** | a read-only **Flex** token + a Query ID | poll the Flex Web Service | reporting only; "cannot place trades or move funds" |
 | **Tastytrade** | **OAuth** (a long-lived refresh token; 15-minute access tokens) | poll the read-only endpoints | per-account read-only scope |
 | **MetaTrader 4/5** | the broker server + the **investor (read-only) password** | MetaApi (free single account) or an FTP export | forex/CFD |
-| **Tradovate / NinjaTrader** (futures) | — | a **local file** the desk watches | futures/prop platforms rarely have a read-only API |
+| **Tradovate** (futures) | — | the account's own **CSV files**, Performance and Cash History, chosen by hand (built, December 2026) | its API needs a funded account of one's own and a paid add-on; prop-firm accounts have none |
 
 **Why direct, not an aggregator.** Leading journals lead with a one-click
 aggregator (SnapTrade, Plaid) because they must reach thousands of brokers for

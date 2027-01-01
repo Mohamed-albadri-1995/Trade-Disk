@@ -1,17 +1,10 @@
 import React, { useState } from 'react';
-import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram, slippage, booksIn } from './lib.js';
+import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram, slippage, booksIn, kindsIn } from './lib.js';
+import { Tradovate } from './tradovate.jsx';
 import { parseCsvTrades } from './csv.js';
 import { Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
 
-const CONNECTORS = [
-  { kind: 'Alpaca', auth: 'Read-only API key + secret', transport: 'Poll the activities & orders API', cadence: 'T+1', note: 'Built today — the first connector' },
-  { kind: 'Interactive Brokers', auth: 'Read-only Flex token + Query ID', transport: 'Poll the Flex Web Service', cadence: 'T+1', note: 'Reporting only; cannot place trades' },
-  { kind: 'Tastytrade', auth: 'OAuth (refresh + 15-min access tokens)', transport: 'Poll the read-only endpoints', cadence: 'T+1', note: 'Per-account read-only scope' },
-  { kind: 'MetaTrader 4/5', auth: 'Server + investor (read-only) password', transport: 'MetaApi or FTP export', cadence: 'Near real-time', note: 'Forex / CFD' },
-  { kind: 'Tradovate / NinjaTrader', auth: '—', transport: 'A local file the desk watches', cadence: 'Near real-time', note: 'Futures / prop platforms' },
-];
-
-const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} books={booksIn(ctx.data.trades)} />;
+const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} books={booksIn(ctx.data.trades)} kinds={kindsIn(ctx.data.trades)} />;
 
 // Export the currently-shown trades as a CSV the user can keep or re-import.
 const CSV_COLS = ['id', 'date', 'symbol', 'side', 'assetType', 'setup', 'qty', 'entry', 'exit', 'stop', 'target', 'fees', 'gross', 'net', 'r', 'status', 'account', 'duration', 'notes', 'tags', 'entryTime', 'exitDate', 'exitTime', 'exitReason'];
@@ -38,7 +31,7 @@ export function Trades({ ctx }) {
   const s = stats(list);
   return (
     <>
-      <Head title="Every trade has a story." desc="Search, filter and inspect each trade from entry plan to realized result. The accounts and connectors panel sits above the ledger."
+      <Head title="Every trade has a story." desc="Search, filter and inspect each trade from entry plan to realized result."
         actions={<Btn cls="primary" onClick={() => ctx.onNav('import')}>＋ Add / import</Btn>} />
       <Filters ctx={ctx} />
       <AccountsPanel accounts={ctx.data.accounts} onNav={ctx.onNav} />
@@ -48,7 +41,7 @@ export function Trades({ ctx }) {
           { k: 'Net P&L', v: money(s.sum), f: 'Closed only', cls: s.sum >= 0 ? 'positive' : 'negative' },
           { k: 'Win rate', v: pct(s.winRate), f: 'Closed denominator' },
           { k: 'Open', v: list.filter(t => t.status === 'Open').length, f: 'Unrealized separate' },
-          { k: 'Needs review', v: list.filter(t => t.adherence === 'Poor' || t.adherence === 'Unknown').length, f: 'Markers illustrative' },
+          { k: 'Needs review', v: list.filter(t => t.adherence === 'Poor' || t.adherence === 'Unknown').length, f: 'Plan check missing or poor' },
         ]} />
       </div>
       <section className="panel widepanel">
@@ -234,7 +227,7 @@ export function Time({ ctx }) {
   const list = filtered(ctx.data.trades, ctx.filters), closed = list.filter(t => t.status === 'Closed');
   const wk = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => ({ label: d, value: 0 }));
   closed.forEach(t => { wk[new Date(t.date + 'T12:00:00').getDay()].value += t.net; });
-  const priceBuckets = [['<$50', 0, 50], ['$50–150', 50, 150], ['$150–400', 150, 400], ['≥$400', 400, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.entry >= lo && t.entry < hi).reduce((a, t) => a + t.net, 0) }));
+  const priceBuckets = [['<$50', 0, 50], ['$50–150', 50, 150], ['$150–400', 150, 400], ['≥$400', 400, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.assetType !== 'future' && t.entry >= lo && t.entry < hi).reduce((a, t) => a + t.net, 0) }));
   const sizeBuckets = [['1–10', 1, 10], ['10–50', 10, 50], ['50–150', 50, 150], ['150+', 150, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.qty >= lo && t.qty < hi).reduce((a, t) => a + t.net, 0) }));
   const timed = closed.filter(t => t.entryTime), hours = [...new Set(timed.map(t => t.entryTime.slice(0, 2)))].sort().map(h => ({ label: `${h}:00`, value: timed.filter(t => t.entryTime.startsWith(h)).reduce((a, t) => a + t.net, 0), fmt: v => money(v) }));
   const held = closed.filter(t => t.duration != null), winners = held.filter(t => t.net > 0), losers = held.filter(t => t.net < 0), mins = x => (x == null || !Number.isFinite(x) ? '—' : `${fmt(x, 0)} min`);
@@ -248,7 +241,7 @@ export function Time({ ctx }) {
         <Panel title="Net P&L by entry hour" desc="New York time · trades with an entry time"><div className="panelbody">{hours.length ? <Html html={hbars(hours)} /> : <div className="empty"><b>No entry times yet</b>Write the entry time when you record a trade, and this fills in.</div>}</div></Panel>
       </div>
       <div className="grid twocol">
-        <Panel title="Net P&L by entry price" desc="Closed trades"><div className="panelbody"><Html html={hbars(priceBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
+        <Panel title="Net P&L by entry price" desc={closed.some(t => t.assetType === 'future') ? 'Closed trades, without futures: their prices are points' : 'Closed trades'}><div className="panelbody"><Html html={hbars(priceBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
         <Panel title="Net P&L by position size" desc="Closed trades"><div className="panelbody"><Html html={hbars(sizeBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
       </div>
       <div className="grid twocol">
@@ -336,24 +329,18 @@ export function Import({ ctx }) {
     };
     r.readAsText(file); e.target.value = '';
   };
+  const examples = ctx.data.trades.filter(t => t.batch === 'seed').length;
   return (
     <>
-      <Head title="Get your trades in." desc="Upload a CSV or add trades by hand — they save straight to your account. Read-only broker connectors are shown below but aren't live yet."
-        actions={<Btn cls="ghost" onClick={() => ctx.onNewTrade()}>＋ Manual entry</Btn>} />
-      <div className="notice"><b>What works today:</b> CSV upload and manual entry. A CSV needs the columns symbol, side, qty, entry, exit and date; trades already in your journal are skipped. Broker connectors are planned and cannot be connected yet.</div>
-      <AccountsPanel accounts={ctx.data.accounts} onNav={ctx.onNav} />
-      <div className="doors">
-        <div className="door feature"><div className="dk">Door 1</div><h3>Broker connector</h3><p>A read-only broker feed is planned. It is not available yet.</p><button className="btn" disabled>Not available yet</button></div>
-        <div className="door"><div className="dk">Door 2</div><h3>File upload</h3><p>Upload a CSV with one row per trade. Uploading the same file twice adds nothing.</p><label className="btn ghost" style={{ cursor: 'pointer' }}>Choose a CSV…<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} /></label></div>
-        <div className="door"><div className="dk">Door 3</div><h3>Manual entry</h3><p>Log a trade by hand with full control over setup, risk and notes.</p><button className="btn ghost" onClick={() => ctx.onNewTrade()}>Add a trade</button></div>
+      <Head title="Get your trades in." desc="From Tradovate, from another file, or by hand. The Journal only reads: it can never place an order." />
+      {examples > 0 && <div className="notice"><b>{examples} example trades are still in your Journal.</b> They are made up, and they are mixed into your totals. <button className="inline-link" onClick={() => { if (window.confirm(`Remove the ${examples} example trades? Your own trades and notes stay.`)) ctx.onRemoveExamples(); }}>Remove the examples</button></div>}
+      <Tradovate ctx={ctx} />
+      <div className="doors two">
+        <div className="door"><h3>Another file</h3><p>A CSV with one line per trade and the columns symbol, side, qty, entry, exit and date. The same file twice adds nothing.</p><label className="btn ghost" style={{ cursor: 'pointer' }}>Choose a CSV…<input type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onFile} /></label></div>
+        <div className="door"><h3>By hand</h3><p>Write down one trade, with your setup, stop and notes.</p><button className="btn ghost" onClick={() => ctx.onNewTrade()}>Add a trade</button></div>
       </div>
       {msg && <div className={'notice ' + (msg.warn ? '' : 'info')}><b>{msg.warn ? 'Nothing imported.' : 'Imported.'}</b> {msg.text}</div>}
-      <Panel title="Broker connectors" desc="Read-only direct APIs — no third-party aggregator. Each is illustrated here; connecting needs the production journal.">
-        <div className="tablewrap"><table className="table">
-          <thead><tr><th>Broker</th><th>Auth</th><th>Transport</th><th>Cadence</th><th>Notes</th></tr></thead>
-          <tbody>{CONNECTORS.map(c => <tr key={c.kind}><td><b>{c.kind}</b></td><td>{c.auth}</td><td>{c.transport}</td><td><span className="tag info">{c.cadence}</span></td><td className="muted">{c.note}</td></tr>)}</tbody>
-        </table></div>
-      </Panel>
+      <AccountsPanel accounts={ctx.data.accounts} />
     </>
   );
 }
@@ -406,7 +393,7 @@ export function Settings({ ctx }) {
         <Panel title="Workspace" desc="Your account">
           <div className="panelbody">
             <div className="minirow"><div className="minimain"><b>Clear workspace</b><small>Remove ALL your trades, notes and reviews — start from an empty journal</small></div><button className="btn ghost small" onClick={() => { if (window.confirm('Remove ALL your trades, notes and reviews? This cannot be undone.')) ctx.onClear(); }}>Clear</button></div>
-            <div className="minirow"><div className="minimain"><b>Load sample trades</b><small>Replace your workspace with clearly-labelled example trades, to explore the interface</small></div><button className="btn ghost small" onClick={() => { if (window.confirm('Replace your workspace with sample example trades?')) ctx.onLoadSamples(); }}>Load samples</button></div>
+            {ctx.data.trades.every(t => t.batch === 'seed') && <div className="minirow"><div className="minimain"><b>Load sample trades</b><small>Replace your workspace with clearly-labelled example trades, to explore the interface</small></div><button className="btn ghost small" onClick={() => { if (window.confirm('Replace your workspace with sample example trades?')) ctx.onLoadSamples(); }}>Load samples</button></div>}
             <div className="minirow"><div className="minimain"><b>Storage</b><small>Saved to your account (Supabase / Postgres) — journaling only, not a broker</small></div><span className="roflag">Per account</span></div>
           </div>
         </Panel>

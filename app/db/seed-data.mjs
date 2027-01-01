@@ -3,19 +3,22 @@
 // seed script and the /api/journal/reset endpoint can rebuild the demo workspace.
 // Every figure is synthetic demo data, never real performance.
 
+import { pointValue, usualFees } from '../core/futures.mjs';
+
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export const SETUPS = ['Breakout retest', 'VWAP pullback', 'Opening range breakout', 'Trend continuation'];
-export const MULT = { stock: 1, option: 100, future: 50, forex: 100000, crypto: 1 };
+export const MULT = { stock: 1, option: 100, forex: 100000, crypto: 1 };   // a future: core/futures.mjs
 
 // derive the stored trade fields from the raw inputs (one definition, used by
 // the seed and by manual add/edit so every path computes the same way).
 export function deriveTrade(t) {
-  const mult = MULT[t.assetType] || 1, dir = t.side === 'Long' ? 1 : -1;
+  const mult = t.assetType === 'future' ? pointValue(t.symbol) : MULT[t.assetType] || 1; if (!mult) throw new Error(`what one point of ${t.symbol} is worth is not known; write the contract as your broker does, for example MNQH7`);
+  const dir = t.side === 'Long' ? 1 : -1;
   const open = t.status === 'Open' || t.exit == null;
   const gross = open ? null : round((t.exit - t.entry) * t.qty * mult * dir);
-  const fees = t.fees != null ? t.fees : (open ? 0 : Math.max(0.3, t.qty * (t.assetType === 'stock' ? 0.01 : 0.6)));
+  const fees = t.fees != null ? t.fees : (open ? 0 : t.assetType === 'future' ? usualFees(t.symbol, t.qty) : Math.max(0.3, t.qty * (t.assetType === 'stock' ? 0.01 : 0.6)));
   const net = open ? null : round(gross - fees);
   const risk = t.risk != null ? t.risk : (t.stop != null ? Math.abs(t.entry - t.stop) : null);
   const initialRisk = risk != null ? round(risk * t.qty * mult) : null;

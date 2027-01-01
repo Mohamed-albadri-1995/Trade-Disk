@@ -1,5 +1,5 @@
 import React from 'react';
-import { fmt, money, pct, fmtDate, ASSETS } from './lib.js';
+import { fmt, money, pct, fmtDate, price, ASSETS, DEFAULT_FILTERS } from './lib.js';
 
 // inject a self-contained SVG/HTML string (charts, rings) using the exact classes
 export const Html = ({ tag = 'div', html, ...p }) =>
@@ -75,7 +75,7 @@ export const StatBand = ({ items }) => (
 );
 
 const PERIODS = [['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['ytd', 'Year to date'], ['all', 'All time']];
-export function FilterBar({ filters, accounts, setups, onChange, books = [] }) {
+export function FilterBar({ filters, accounts, setups, onChange, books = [], kinds = [] }) {
   const set = (k, v) => onChange({ ...filters, [k]: v });
   return (
     <div className="filters">
@@ -93,6 +93,10 @@ export function FilterBar({ filters, accounts, setups, onChange, books = [] }) {
           <option value="all">All setups</option>
           {setups.map(s => <option key={s} value={s}>{s}</option>)}
         </select></div>
+      {(kinds.length > 1 || (filters.kind || 'all') !== 'all') && <div className="filtergroup"><label>Kind</label>
+        <select value={filters.kind || 'all'} onChange={e => set('kind', e.target.value)}>
+          <option value="all">All kinds</option>{kinds.map(k => <option key={k} value={k}>{ASSETS[k]}</option>)}
+        </select></div>}
       {books.length > 0 && <div className="filtergroup"><label>Playbook</label>
         <select value={filters.playbook || 'all'} onChange={e => set('playbook', e.target.value)}>
           <option value="all">All trades</option>{books.map(([id, name]) => <option key={id} value={id}>{name}</option>)}<option value="none">Without a Playbook</option>
@@ -100,7 +104,7 @@ export function FilterBar({ filters, accounts, setups, onChange, books = [] }) {
       <div className="filtergroup"><label>Symbol</label>
         <input placeholder="Any symbol" value={filters.symbol} onChange={e => set('symbol', e.target.value)} /></div>
       <div className="spacer"></div>
-      <button className="btn ghost small" onClick={() => onChange({ period: 'all', account: 'all', setup: 'all', symbol: '', playbook: 'all' })}>Reset</button>
+      <button className="btn ghost small" onClick={() => onChange({ ...DEFAULT_FILTERS })}>Reset</button>
       <span className="status">Saved to your account</span>
     </div>
   );
@@ -128,9 +132,9 @@ export function TradesTable({ list, limit = 200, clickable = true, sortKey = 'da
           <td><span className="sym">{t.symbol}</span><span className="subcell">{ASSETS[t.assetType]} · {t.id}</span></td>
           <td><span className={'tag ' + (t.side === 'Long' ? 'long' : 'short')}>{t.side}</span></td>
           <td>{t.setup}</td>
-          <td className="n">{fmt(t.qty, t.qty < 10 ? 3 : 0)}</td>
-          <td className="n">${fmt(t.entry, t.entry < 10 ? 4 : 2)}</td>
-          <td className="n">{t.exit === null ? '—' : '$' + fmt(t.exit, t.exit < 10 ? 4 : 2)}</td>
+          <td className="n">{t.assetType === 'future' ? Number(t.qty) : fmt(t.qty, t.qty < 10 ? 3 : 0)}</td>
+          <td className="n">{price(t.assetType, t.entry)}</td>
+          <td className="n">{t.exit === null ? '—' : price(t.assetType, t.exit)}</td>
           <td className={'n ' + (t.status === 'Open' ? 'neutral' : t.net >= 0 ? 'positive' : 'negative')}>{t.status === 'Open' ? 'Open' : money(t.net)}</td>
           <td className={'n ' + (t.movePct === null ? 'neutral' : t.movePct >= 0 ? 'positive' : 'negative')}>{t.movePct === null ? '—' : (t.movePct > 0 ? '+' : '−') + fmt(Math.abs(t.movePct), 2) + '%'}</td>
           <td className="n">{t.r === null ? '—' : fmt(t.r, 2) + 'R'}</td>
@@ -143,7 +147,7 @@ export function TradesTable({ list, limit = 200, clickable = true, sortKey = 'da
 
 export function AccountsPanel({ accounts, onNav }) {
   return (
-    <Panel title="Accounts & connectors" desc="Read-only broker connectors and file sources — each account keeps its trades apart">
+    <Panel title="Accounts" desc="Each account keeps its trades apart">
       <div className="panelbody">
         {accounts.map(a => {
           const cls = a.status === 'connected' ? 'good' : a.status === 'file' ? 'info' : 'warn';
@@ -151,15 +155,14 @@ export function AccountsPanel({ accounts, onNav }) {
           return (
             <div className="conncard" key={a.id || a.name}>
               <div className="miniicon">{a.kind === 'File' ? '↑' : '◎'}</div>
-              <div className="cmeta"><b>{a.name}</b><small>{a.door} · {a.note}</small></div>
+              <div className="cmeta"><b>{a.name}</b><small>{[a.door, a.note].filter(Boolean).join(' · ')}</small></div>
               <div style={{ textAlign: 'right' }}><span className={'tag ' + cls}>{label}</span><div className="stat-f" style={{ marginTop: 4 }}>{a.last}</div></div>
             </div>
           );
         })}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-          <button className="btn ghost small" onClick={() => onNav && onNav('import')}>Manage in Import</button>
-          <button className="btn ghost small">Sync now</button>
-          <span className="roflag">Read-only — no credential that can trade</span>
+          {onNav && <button className="btn ghost small" onClick={() => onNav('import')}>Add trades</button>}
+          <span className="roflag">Read-only: the Journal cannot trade</span>
         </div>
       </div>
     </Panel>

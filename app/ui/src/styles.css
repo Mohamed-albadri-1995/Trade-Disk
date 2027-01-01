@@ -279,6 +279,12 @@ a{color:inherit;text-decoration:none}
 .field{display:grid;gap:6px}
 .field label{font-size:var(--fs-xs);color:var(--muted);font-weight:500}
 .field input,.field select,.field textarea{width:100%;min-width:0}
+.kindpick{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;margin-bottom:16px}
+.kindpick button{border:0;border-radius:6px;background:none;color:var(--muted);font-weight:600;min-height:40px;cursor:pointer}
+.kindpick button[aria-pressed=true]{background:var(--brand);color:var(--brand-ink)}
+.kindpick .future[aria-pressed=true]{background:#b45309;color:#fff}   /* futures wear amber everywhere in the tool */
+.fieldhint{grid-column:1/-1;margin:-4px 0 0;color:var(--muted);font-size:var(--fs-sm);line-height:1.5}
+.fieldhint.sum{margin:0;padding:10px 12px;border-radius:var(--r-sm);background:var(--panel-2);color:var(--text)}
 .field textarea{min-height:90px;resize:vertical;font-family:inherit}
 .field.full{grid-column:1/-1}
 .modalback{position:fixed;inset:0;background:#070b12cc;backdrop-filter:blur(4px);z-index:50;display:grid;place-items:center;padding:18px;animation:fade var(--dur) var(--ease)}
@@ -296,6 +302,7 @@ a{color:inherit;text-decoration:none}
 
 /* import doors + connectors */
 .doors{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px;margin-bottom:16px}
+.doors.two{grid-template-columns:1fr 1fr}
 .door{padding:18px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);display:flex;flex-direction:column}
 .door.feature{border-color:color-mix(in srgb,var(--brand) 40%,var(--line));background:linear-gradient(160deg,var(--panel),var(--brand-soft));box-shadow:var(--sh-2)}
 .door .dk{font-size:var(--fs-xs);color:var(--muted);font-weight:600}
@@ -457,3 +464,10 @@ a{color:inherit;text-decoration:none}
 @media(max-width:640px){.sectiontabs{display:flex;position:sticky;top:54px;z-index:9;overflow-x:auto;scrollbar-width:none;background:var(--panel);border-bottom:1px solid var(--line);padding:0 8px}.sectiontabs::-webkit-scrollbar{display:none}.sectiontabs button{flex:0 0 auto;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:12px 11px;font-size:13px;font-weight:600}.sectiontabs button.active{color:var(--text);border-bottom-color:var(--brand)}}
 .linkcard{border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);padding:12px;margin-bottom:12px;font-size:var(--fs-sm)}.linkcard p{margin:6px 0 0}
 .formerr{color:var(--neg);margin:10px 0 0}
+/* Tradovate's files */
+.tdv{margin-bottom:16px;border-color:color-mix(in srgb,var(--brand) 40%,var(--line))}.tdv-steps{margin:0 0 16px;padding-left:20px;color:var(--text-2);font-size:var(--fs-sm);line-height:1.6}.tdv-steps li+li{margin-top:6px}
+.tdv-do{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}.tdv-do .btn{cursor:pointer}.tdv-do input[type=file]{position:absolute;width:1px;height:1px;opacity:0}.tdv-do label:focus-within{outline:2px solid var(--brand);outline-offset:2px}
+.tdv-sums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 10px}.tdv-sums dt{color:var(--muted);font-size:var(--fs-xs)}.tdv-sums dd{margin:0;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.3px}.tdv-say{margin:0 0 12px;color:var(--muted);font-size:var(--fs-sm)}
+.tdv-ask{display:flex;flex-wrap:wrap;align-items:end;gap:6px 14px;padding:11px 0;border-top:1px solid var(--line-soft);font-size:var(--fs-sm)}.tdv-ask label{display:grid;gap:5px;font-weight:600}.tdv-ask select,.tdv-ask input{min-width:230px;padding:9px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);color:var(--text);font:inherit}.tdv-ask span{flex:1 1 220px;color:var(--muted);line-height:1.45}
+.tdv .notice{margin:10px 0}.tdv-head{margin:14px 0 0;color:var(--muted);font-size:var(--fs-sm)}.tdv-ok{align-self:center;margin-right:8px;color:var(--text-2);font-size:var(--fs-sm)}.door label.btn{justify-content:center}.tdv-list{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;margin:6px 0 10px;padding:0;list-style:none}.tdv-list li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:2px;padding:9px 0;border-top:1px solid var(--line-soft);font-size:var(--fs-sm);font-variant-numeric:tabular-nums}.tdv-list li.same{opacity:.55}.tdv-list i{font-style:normal;font-weight:650;text-align:right}.tdv-list small{color:var(--muted)}.tdv-list .r{text-align:right}
+@media(max-width:640px){.doors.two{grid-template-columns:1fr}.tdv-sums{grid-template-columns:1fr 1fr}.tdv-ask select,.tdv-ask input{min-width:0;width:100%}.tdv-ask label{width:100%}}
