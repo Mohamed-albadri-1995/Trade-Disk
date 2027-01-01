@@ -288,6 +288,9 @@ function sessionVwap(bars) {
 // `lines` lists a multi-line primitive's outputs (picked with operand `sub`).
 const P = (name, kind, def, extra = {}) => ({ name, kind, default: def, ...extra });
 
+const none2 = (b, lines) => Object.fromEntries(lines.map((k) => [k, fill(b.length)]));
+// the levels only the futures test can work out, and the lengths a first range can have
+export const LEVELS = { names: ['first_range', 'night_range', 'yesterday'], minutes: [5, 10, 15, 30, 60] };
 export const LIB = {
   // moving averages
   sma: { group: 'ma', inputs: 'source', params: [P('length', 'int', 20, { min: 1 })], fn: (s, p) => sma(s, p.length), desc: 'Simple moving average.' },
@@ -339,6 +342,12 @@ export const LIB = {
   slope: { group: 'trend', inputs: 'source', params: [P('length', 'int', 20, { min: 2 })], fn: (s, p) => slope(s, p.length), desc: 'Least-squares slope per bar over length.' },
   avg_volume: { group: 'volume', inputs: 'bars', params: [P('length', 'int', 20, { min: 1 })], fn: (b, p) => sma(b.map((x) => x.v), p.length), desc: 'Average volume over length.' },
   rel_volume: { group: 'volume', inputs: 'bars', params: [P('length', 'int', 20, { min: 1 })], fn: (b, p) => relVolume(b, p.length), desc: 'Relative volume vs the prior `length` bars.' },
+
+  // futures: levels of the futures day (18:00 to 17:00 New York). They need the market's own hours, so the futures test works
+  // them out itself (core/lab/futures.mjs); on a stock they have no value
+  first_range: { group: 'futures', inputs: 'bars', lines: ['high', 'low'], params: [P('minutes', 'int', 30, { min: 5, max: 60 })], fn: (b) => none2(b, ['high', 'low']), desc: 'High and low of the first minutes of the day session, known when they are over.' },
+  night_range: { group: 'futures', inputs: 'bars', lines: ['high', 'low'], params: [], fn: (b) => none2(b, ['high', 'low']), desc: 'High and low from 18:00 until the day session opens.' },
+  yesterday: { group: 'futures', inputs: 'bars', lines: ['high', 'low', 'close'], params: [], fn: (b) => none2(b, ['high', 'low', 'close']), desc: 'High, low and last price of the futures day before.' },
 };
 
 // Resolve a primitive by short name or `group.name`.

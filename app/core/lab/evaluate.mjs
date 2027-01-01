@@ -14,6 +14,10 @@ import { compute, source, SOURCES } from './library.mjs';
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const NA = NaN;
+// Futures trade in steps (opts.tick) and some need more than four decimals (opts.digits). A price between two steps goes
+// to the step that is worse for the trade. Without these two everything is as for stocks.
+const stepped = (x, up, tick) => (!tick || !isNum(x) ? x : +((up ? Math.ceil(x / tick - 1e-6) : Math.floor(x / tick + 1e-6)) * tick).toPrecision(12));
+const rounded = (x, opts) => (isNum(x) ? +x.toFixed(opts?.digits ?? 4) : null);
 
 // ===== primitive resolution: qp-first, JS-library fallback ==================
 // A strategy names primitives (ema, atr, vwap, …). The ONE source of truth for
@@ -218,6 +222,8 @@ export function levelsAt(bars, risk, i, { dir, levelRef, entryFill, atrD, opts }
       if (isNum(d)) stopPrice = levelRef - dir * d;
     }
   }
+  if (stopPrice != null) stopPrice = stepped(stopPrice, dir < 0, opts?.tick);
+  if (stopFrozen != null) stopFrozen = stopPrice;
   const riskPerShare = stopPrice != null && isNum(stopPrice) ? Math.abs(entryFill - stopPrice) : null;
   const legs = [];
   if (Array.isArray(risk.targets) && risk.targets.length) {
@@ -231,18 +237,18 @@ export function levelsAt(bars, risk, i, { dir, levelRef, entryFill, atrD, opts }
     const d = levelDist(risk.tp, levelRef, atrD);
     if (isNum(d)) legs.push({ fraction: 1, tp: levelRef + dir * d });
   }
+  if (opts?.tick) for (const l of legs) l.tp = stepped(l.tp, dir > 0, opts.tick);
   return { stopPrice, stopIsPrim, stopFrozen, riskPerShare, legs };
 }
 
 // ===== explain: each condition at one bar, with the values it compared =======
-const num4 = (x) => (isNum(x) ? +x.toFixed(4) : null);
 export function explain(bars, group, i, opts = {}, trade = null) {
   const cache = new Map();
   const walk = (g) => ({
     logic: g.logic || 'AND', k: g.k, window: g.window, met: !!groupBool(bars, g, trade, cache, opts)[i],
     rules: (g.rules || []).map((r) => (r.logic ? walk(r) : {
       rule: r, met: !!applyTiming(ruleRaw(bars, r, trade, cache, opts), r)[i],
-      left: num4(operandSeries(bars, r.left, trade, cache, opts)[i]), right: r.right ? num4(operandSeries(bars, r.right, trade, cache, opts)[i]) : null,
+      left: rounded(operandSeries(bars, r.left, trade, cache, opts)[i], opts), right: r.right ? rounded(operandSeries(bars, r.right, trade, cache, opts)[i], opts) : null,
       // a value that does not exist yet (not enough candles) is not the same as "no"
       unknown: !isNum(operandSeries(bars, r.left, trade, cache, opts)[i]) || (!!r.right && !['rising', 'falling'].includes(r.op) && !isNum(operandSeries(bars, r.right, trade, cache, opts)[i])),
     })),
@@ -257,7 +263,7 @@ export function standing(bars, strat, opts = {}) {
   let plan = null;
   if (state === 'signal') {
     const ref = bars[i].c, l = levelsAt(bars, risk, i, { dir, levelRef: ref, entryFill: ref, atrD: primSeries(bars, { name: 'atr', params: { length: 14 } }, opts)[i], opts });
-    plan = { reference: num4(ref), stop: num4(l.stopPrice), targets: l.legs.map((x) => ({ fraction: x.fraction, price: num4(x.tp) })) };
+    plan = { reference: rounded(ref, opts), stop: rounded(l.stopPrice, opts), targets: l.legs.map((x) => ({ fraction: x.fraction, price: rounded(x.tp, opts) })) };
   }
   return { state, at: bars[i].t, plan, tree: explain(bars, strat.entry, i, opts) };
 }
@@ -308,7 +314,7 @@ export function simulate(bars, strat, opts = {}) {
       if (risk.max_stop_pct != null && stopPct > +risk.max_stop_pct) continue;
       if (risk.min_stop_pct != null && stopPct < +risk.min_stop_pct) continue;
     }
-    const day = bars[i].t ? new Date(bars[i].t * 1000).toISOString().slice(0, 10) : i;
+    const day = opts.dayOf ? opts.dayOf(bars[i].t) : bars[i].t ? new Date(bars[i].t * 1000).toISOString().slice(0, 10) : i;
     if (risk.max_entries_per_day != null && (perDay[day] || 0) >= +risk.max_entries_per_day) continue;
 
     const legFrac = legs.reduce((a, l) => a + l.fraction, 0);
@@ -340,13 +346,14 @@ export function simulate(bars, strat, opts = {}) {
       // trailing primitive stop, protective-only, from the LAST CLOSED bar's value: the
       // indicator at bar j is only known at bar j's close, after its high and low happened
       if (trailSer && j - 1 >= i && isNum(trailSer[j - 1])) movedStop = dir > 0 ? Math.max(movedStop, trailSer[j - 1]) : Math.min(movedStop, trailSer[j - 1]);
-      const sp = stopIsPrim ? (stopFrozen != null ? stopFrozen : movedStop) : stopPrice;
+      const sp = stopIsPrim ? (stopFrozen != null ? stopFrozen : stepped(movedStop, dir < 0, opts.tick)) : stopPrice;
       const stopTouched = sp != null && isNum(sp) && (dir > 0 ? b.l <= sp : b.h >= sp);
       // 1) targets the bar reached first, 2) stop, 3) remaining targets, 4) exit rule, 5) end
       for (const leg of legs) {
         if (leg.done) continue;
         const openedBeyond = dir > 0 ? b.o >= leg.tp : b.o <= leg.tp;
-        const hit = dir > 0 ? b.h >= leg.tp : b.l <= leg.tp;
+        // opts.through: a price that only touched the target may not have filled the order, so it must go this much further
+        const more = (opts.through || 0) * (1 - 1e-6), hit = openedBeyond || (dir > 0 ? b.h >= leg.tp + more : b.l <= leg.tp - more);
         if (hit && (openedBeyond || optimistic || !stopTouched)) {
           const px = openedBeyond ? b.o : leg.tp;            // a gap through the target fills at the open
           leg.done = true; bankedPx += leg.fraction * px; bankedFr += leg.fraction; remaining -= leg.fraction; exitReason = 'TP';
@@ -380,10 +387,10 @@ export function simulate(bars, strat, opts = {}) {
     let best = 0, worst = 0;
     for (let j = walkFrom; j <= exitBar && j < n; j++) { const up = ((dir > 0 ? bars[j].h : bars[j].l) - entryFill) / entryFill * 100 * dir, dn = ((dir > 0 ? bars[j].l : bars[j].h) - entryFill) / entryFill * 100 * dir; if (up > best) best = up; if (dn < worst) worst = dn; }
     trades.push({
-      signal_ts: bars[i].t, levelRef: num4(levelRef), targets: legs.map((l) => ({ fraction: l.fraction, price: num4(l.tp), hit: !!l.done })), mfe: +best.toFixed(3), mae: +worst.toFixed(3),
+      signal_ts: bars[i].t, levelRef: rounded(levelRef, opts), targets: legs.map((l) => ({ fraction: l.fraction, price: rounded(l.tp, opts), hit: !!l.done })), mfe: +best.toFixed(3), mae: +worst.toFixed(3),
       side: strat.side || 'long', entryBar, exitBar,
       entry_ts: bars[entryBar].t, exit_ts: bars[exitBar].t,
-      entry: +entryFill.toFixed(4), exit: +exitPx.toFixed(4), stop: stopPrice != null ? +stopPrice.toFixed(4) : null,
+      entry: rounded(entryFill, opts), exit: rounded(exitPx, opts), stop: rounded(stopPrice, opts),
       ret: +netPct.toFixed(4), gross: +grossPct.toFixed(4), r: r != null ? +r.toFixed(3) : null,
       cost: +(2 * costBps / 100).toFixed(4), reason: exitReason, bars_held: exitBar - entryBar, fill,
     });

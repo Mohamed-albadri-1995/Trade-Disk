@@ -45,7 +45,7 @@ export default function QpChart({ bars = [], priceOverlays = [], oscOverlays = [
   // open on the focus (or fit) when the bar set or focus changes (new symbol / day / timeframe)
   const key = `${bars[0]?.t || 0}:${bars[bars.length - 1]?.t || 0}:${bars.length}:${focusIndex}:${initialCount}`;
   const keyRef = useRef('');
-  const reset = () => { setView(initialView(bars.length, focusIndex, initialCount)); setHover(null); };
+  const reset = () => { setView(initialView(bars.length, focusIndex, initialCount, focus?.share)); setHover(null); };
   useEffect(() => { if (key !== keyRef.current) { keyRef.current = key; reset(); } }); // eslint-disable-line
 
   const vStart = Math.max(0, Math.min(view.start, Math.max(0, bars.length - MIN_BARS)));

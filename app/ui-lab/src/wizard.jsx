@@ -18,7 +18,7 @@ export default function Wizard({ meta, q }) {
   const set = (p) => setF((x) => ({ ...x, ...p })), intraday = f.tf !== 'daily', scr = (screens || []).find((s) => s.screen === f.screen);
   useEffect(() => {
     api.intradayScreens().then((l) => { setScreens(l || []); if (f.screen && !(l || []).some((s) => s.screen === f.screen)) { setErr('This screener has not found any stocks yet. Give it a schedule in Radar; it appears here after its first scan.'); set({ screen: '' }); setStep(0); } }).catch((e) => { setScreens([]); setErr(String(e.message || e)); });
-    api.strategies().then((l) => { const s = (l || []).filter((x) => x.stage !== 'archived'); setSaved(s); if (!f.strat) set({ strat: draft?.dirty ? 'draft' : s[0]?.id || '' }); }).catch(() => setSaved([]));
+    api.strategies().then((l) => { const s = (l || []).filter((x) => x.stage !== 'archived' && x.market !== 'futures'); setSaved(s); if (!f.strat) set({ strat: draft?.dirty ? 'draft' : s[0]?.id || '' }); }).catch(() => setSaved([]));
     api.intradayKey().then(setKey).catch(() => setKey({ hasKey: false }));
   }, []); // eslint-disable-line
   useEffect(() => { let on = true; setDocState(null); if (!f.strat) return undefined; const t = f.strat.startsWith('t:') && meta.templates.find((x) => x.id === f.strat.slice(2)); (f.strat === 'draft' ? Promise.resolve(draft?.doc) : t ? Promise.resolve(t.doc) : api.strategy(f.strat).then((s) => s?.doc && { ...s.doc, id: f.strat })).then((d) => on && setDocState(d || null)).catch((e) => on && setErr(String(e.message || e))); return () => { on = false; }; }, [f.strat]); // eslint-disable-line

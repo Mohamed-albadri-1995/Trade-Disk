@@ -324,6 +324,7 @@ test('register chart: the opening window shows the focus bar, a little right of 
   assert.deepEqual(initialView(500, 498, 120), { start: 380, count: 120 }, 'near the end: clamps to the last bar');
   assert.deepEqual(initialView(500, null, 120), { start: 380, count: 120 }, 'no focus: the latest bars');
   assert.deepEqual(initialView(50, 10, 0), { start: 0, count: 50 });
+  assert.deepEqual(initialView(276, 120, 110, 0.25), { start: 93, count: 110 }, 'a given share before the focus');
 });
 
 import { candleFacts } from '../ui-radar/src/chartview.js';

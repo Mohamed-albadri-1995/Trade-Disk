@@ -1,0 +1,14 @@
+/* Trade-Disk — the switch between stocks and futures, the same in every part of the tool. Futures wear amber instead of blue,
+   so the two are never taken for each other. */
+:root{--ft:#ffad43;--ftsoft:#2a1d0c;--ftline:#6b4a1c;--ftink:#1b1204}
+[data-theme=light]{--ft:#b45309;--ftsoft:#fff4e3;--ftline:#efc78f;--ftink:#ffffff}
+[data-kind=futures]{--cyan:var(--ft)}
+[data-kind=futures] .appbar{border-top:3px solid var(--ft)}
+[data-kind=futures] .logo{background:var(--ft);color:var(--ftink)}
+.kindbar{display:flex;align-items:center;gap:14px;padding:9px 26px;border-bottom:1px solid var(--line);background:var(--surface2);color:var(--muted);font-size:12px}
+.kindbar.futures{background:var(--ftsoft);border-bottom-color:var(--ftline)}
+.kindswitch{display:grid;grid-template-columns:1fr 1fr;flex:0 0 auto;min-width:230px;border:1px solid var(--line2);border-radius:11px;background:var(--surface);padding:3px}
+.kindswitch button{border:0;border-radius:8px;background:none;color:var(--muted);font-weight:750;font-size:14px;padding:8px 14px;min-height:38px}
+.kindbar.stocks button[aria-pressed=true]{background:var(--blue);color:#fff}
+.kindbar.futures button[aria-pressed=true]{background:var(--ft);color:var(--ftink)}
+@media(max-width:700px){.kindbar{padding:9px 10px}.kindbar span{display:none}.kindswitch{flex:1 1 auto}}

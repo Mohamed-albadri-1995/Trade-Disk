@@ -10,6 +10,7 @@ import { Analysis } from './analysis.jsx';
 import { DataView } from './data.jsx';
 import { History } from './history.jsx';
 import { Futures, KindBar } from './futures.jsx';
+import { keepKind, readKind } from '../../ui-shared/kind.js';
 
 // an address from the home page: /radar/?page=history, or /radar/?screen=trend-leaders&day=2026-12-31; /radar/?kind=futures, or one market: /radar/?market=ES
 const START = (() => { const q = new URLSearchParams(window.location.search), page = q.get('page'), screen = q.get('screen'), day = q.get('day'); if (window.location.search) window.history.replaceState(null, '', window.location.pathname); return { page: day ? 'history' : ['shortlist', 'market', 'history', 'settings'].includes(page) ? page : 'screener', screen, day, kind: q.get('kind'), market: q.get('market'), asked: !!(page || screen || day) }; })();
@@ -20,8 +21,8 @@ export default function App() {
   const [theme, setThemeState] = useState(getTheme());
   const [screen, setScreen] = useState(START.page);
   // which side of Radar is open: stocks or futures. They share nothing but the page frame
-  const [kind, setKind] = useState(() => START.market || START.kind === 'futures' ? 'futures' : START.asked ? 'stocks' : localStorage.getItem('radar-kind') === 'futures' ? 'futures' : 'stocks');
-  useEffect(() => { document.documentElement.dataset.kind = kind; localStorage.setItem('radar-kind', kind); }, [kind]);
+  const [kind, setKind] = useState(() => START.market || START.kind === 'futures' ? 'futures' : START.asked ? 'stocks' : readKind());
+  useEffect(() => { document.documentElement.dataset.kind = kind; keepKind(kind); }, [kind]);
   const [stocks, setStocks] = useState([]);
   const [shortlist, setShortlist] = useState(() => new Set());
   const [market, setMarket] = useState(null);

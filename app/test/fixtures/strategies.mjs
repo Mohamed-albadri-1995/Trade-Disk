@@ -35,7 +35,7 @@ export const CASES = [
   base('three targets and a runner', { risk: { sl: { type: 'atr', value: 1 }, targets: [{ fraction: 0.3, r_multiple: 1 }, { fraction: 0.3, r_multiple: 2 }, { fraction: 0.2, tp: { type: 'pct', value: 8 } }] } }),
   base('status, cooldown, minimum hold', { entry: group('AND', [rule(price(), 'gt', sma(10))]), risk: { sl: { type: 'pct', value: 3 }, entry_mode: 'status', cooldown_bars: 4, min_hold_bars: 3 } }),
   base('stop limits and entries a day', { risk: { sl: { type: 'atr', value: 2 }, max_stop_pct: 6, min_stop_pct: 1, max_entries_per_day: 1, stop_first: false } }),
-  ...Object.keys(LIB).map((name) => base(`indicator ${name}`, { entry: group('AND', [rule(price(), 'gt', prim(name), { for_bars: 2 })]) })),
+  ...Object.keys(LIB).filter((name) => LIB[name].group !== 'futures').map((name) => base(`indicator ${name}`, { entry: group('AND', [rule(price(), 'gt', prim(name), { for_bars: 2 })]) })),
 ];
 
 // 400 made-up daily bars: a fixed walk with trends, gaps and volume

@@ -13,6 +13,7 @@ import * as radar from './api/radar.mjs';
 import * as futures from './api/futures.mjs';
 import * as books from './api/playbooks.mjs';
 import * as lab from './api/lab.mjs';
+import { runFutures } from './api/labFutures.mjs';
 import * as qpc from './api/qpcompute.mjs';
 import * as data from './api/data.mjs';
 import * as intraday from './api/intraday.mjs';
@@ -176,6 +177,7 @@ async function api(req, res, url) {
           if (sub === 'compute') return json(res, await qpc.compute(body.bars, body.overlays));   // qp library on provided bars
           if (sub === 'preview') return json(res, await lab.preview(sb, body.symbol, body.strategy, body.opts || {}));
           if (sub === 'backtest') return json(res, await lab.runBacktestApi(sb, uid, body), 201);
+          if (sub === 'futures') return json(res, await runFutures(sb, uid, body), 201);
           if (sub === 'replay') return json(res, await lab.runReplay(sb, uid, body), 201);
         }
         if (m === 'DELETE' && sub === 'strategies' && seg[3]) return json(res, await lab.deleteStrategy(sb, decodeURIComponent(seg[3])));

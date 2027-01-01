@@ -1,15 +1,4 @@
-/* Trade-Disk — the futures side of Radar: amber instead of blue, so it is never taken for the stock side. */
-:root{--ft:#ffad43;--ftsoft:#2a1d0c;--ftline:#6b4a1c;--ftink:#1b1204}
-[data-theme=light]{--ft:#b45309;--ftsoft:#fff4e3;--ftline:#efc78f;--ftink:#ffffff}
-[data-kind=futures]{--cyan:var(--ft)}
-[data-kind=futures] .appbar{border-top:3px solid var(--ft)}
-[data-kind=futures] .logo{background:var(--ft);color:var(--ftink)}
-.kindbar{display:flex;align-items:center;gap:14px;padding:9px 26px;border-bottom:1px solid var(--line);background:var(--surface2);color:var(--muted);font-size:12px}
-.kindbar.futures{background:var(--ftsoft);border-bottom-color:var(--ftline)}
-.kindswitch{display:grid;grid-template-columns:1fr 1fr;flex:0 0 auto;min-width:230px;border:1px solid var(--line2);border-radius:11px;background:var(--surface);padding:3px}
-.kindswitch button{border:0;border-radius:8px;background:none;color:var(--muted);font-weight:750;font-size:14px;padding:8px 14px;min-height:38px}
-.kindbar.stocks button[aria-pressed=true]{background:var(--blue);color:#fff}
-.kindbar.futures button[aria-pressed=true]{background:var(--ft);color:var(--ftink)}
+/* Trade-Disk — the futures side of Radar. Its colours and the switch come from ui-shared/kind.css. */
 .page-head.ft .eyebrow{color:var(--ft)}
 .ftseg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;background:var(--surface);padding:2px;flex:0 0 auto}
 .ftseg button{border:0;border-radius:7px;background:none;color:var(--muted);font-weight:650;font-size:12px;padding:7px 10px;min-height:34px;white-space:nowrap}
@@ -39,4 +28,4 @@
 .ftsay{margin:0 0 10px;font-size:13.5px}.fthours{display:flex;align-items:flex-end;gap:2px;height:132px}.fthours button{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;border:0;background:none;padding:0;color:var(--muted);font-size:10.5px}.fthours i{display:block;border-radius:4px 4px 0 0;background:var(--ft);opacity:.4;min-height:2px}.fthours .best i{opacity:.95}.fthours button[aria-pressed=true] i{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--ft)}.fthours span{height:17px;padding-top:3px;text-align:center}
 .ftfacts{margin:0}.ftfacts div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.ftfacts div:first-child{border-top:0;padding-top:0}.ftfacts dt{color:var(--muted)}.ftfacts dd{margin:0;font-weight:650;text-align:right}
 @media(max-width:950px){.ftgrid{grid-template-columns:minmax(0,1fr)}.fttiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.kindbar{padding:9px 10px}.kindbar span{display:none}.kindswitch{flex:1 1 auto}.ftlist{grid-template-columns:minmax(0,1fr)}.ftbox{padding:12px}.fthead .ftseg{width:100%}.fthead .ftseg button{flex:1 1 0;padding:7px 2px}.fttiles b{font-size:18px}.page-head.ft{align-items:flex-end}}
+@media(max-width:700px){.ftlist{grid-template-columns:minmax(0,1fr)}.ftbox{padding:12px}.fthead .ftseg{width:100%}.fthead .ftseg button{flex:1 1 0;padding:7px 2px}.fttiles b{font-size:18px}.page-head.ft{align-items:flex-end}}

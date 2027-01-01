@@ -19,6 +19,7 @@ export function checkStrategy(doc, { draft = false } = {}) {
 
   const indicator = (p, path) => {
     const r = resolve(p.name || p.anchor); if (!r) { err(path, `unknown primitive: ${p.name || p.anchor}`); return; }
+    if (r.def.group === 'futures' && doc.market !== 'futures') err(path, `${r.key} exists only on futures`);
     for (const [k, v] of Object.entries(p.params || {})) {
       const d = r.def.params.find((x) => x.name === k), at = `${path}.params.${k}`;
       if (!d) err(at, `${r.key} has no setting called ${k}`);

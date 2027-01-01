@@ -1,0 +1,15 @@
+/* Trade-Disk — the futures side of the Lab. The amber colours and the switch come from ui-shared/kind.css. */
+[data-kind=futures] .tab.on{color:var(--ft);border-color:var(--ft)}
+[data-kind=futures] .btn.primary{background:var(--ft);border-color:var(--ft);color:var(--ftink)}
+[data-kind=futures] .range.on,[data-kind=futures] .choice.on{border-color:var(--ft);background:var(--ftsoft);color:var(--text)}
+[data-kind=futures] .choice.on{box-shadow:inset 0 0 0 1px var(--ft)}
+[data-kind=futures] .steps button.on{border-top-color:var(--ft)}[data-kind=futures] .steps .on i{color:var(--ft)}
+.futmark{display:inline-block;border-radius:6px;background:var(--ftsoft);border:1px solid var(--ftline);color:var(--ft);font-weight:700;font-size:11.5px;padding:2px 7px;margin-right:4px}
+.fmks{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;margin:6px 0 4px}
+.fmk{display:flex;align-items:center;gap:9px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--text);padding:9px 10px;min-height:46px}
+.fmk b{flex:0 0 auto;min-width:34px;font-size:13px;color:var(--muted)}.fmk span{font-size:13px;line-height:1.2;min-width:0}
+.fmk[aria-pressed=true]{border-color:var(--ft);background:var(--ftsoft)}.fmk[aria-pressed=true] b{color:var(--ft)}
+.fhours{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.fhours th{text-align:left;font-size:12px;font-weight:650;color:var(--muted);padding:4px 8px 4px 0}.fhours td{border-top:1px solid var(--line);padding:7px 8px 7px 0}
+.frows{display:grid;gap:6px}.frow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;align-items:center;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);padding:10px 12px}.frow:hover{border-color:var(--ft)}
+.frow b{display:block;font-size:14px;font-variant-numeric:tabular-nums}.frow small{display:block;color:var(--muted);font-size:12px;margin-top:1px}.frow .fkey{min-width:36px;color:var(--ft)}.fend{text-align:right}
+[data-kind=futures] progress{accent-color:var(--ft)}
