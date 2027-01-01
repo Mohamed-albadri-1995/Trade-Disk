@@ -16,7 +16,7 @@ export const RunLine = ({ s }) => (!s ? null : <span className="muted small">{pl
 // points: [{ x: text, y: number }]
 export function Line({ points, unit = '%', base = 0, label }) {
   if (points.length < 2) return <p className="muted small">Too few trades to draw a line.</p>;
-  const W = 600, H = 170, ys = points.map((p) => p.y), lo = Math.min(base, ...ys), hi = Math.max(base, ...ys), r = hi - lo || 1, y = (v) => 10 + (H - 20) * (1 - (v - lo) / r), x = (i) => (i / (points.length - 1)) * W, end = points.at(-1).y, f = (v) => (unit === '$' ? `$${Math.round(v).toLocaleString('en-US')}` : `${v > 0 ? '+' : ''}${v.toFixed(Math.abs(v) < 10 ? 1 : 0)}${unit}`);
+  const W = 600, H = 170, ys = points.map((p) => p.y), lo = Math.min(base, ...ys), hi = Math.max(base, ...ys), r = hi - lo || 1, y = (v) => 10 + (H - 20) * (1 - (v - lo) / r), x = (i) => (i / (points.length - 1)) * W, end = points.at(-1).y, f = (v) => (unit === '$' ? `${Math.round(v) < 0 ? '−' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-US')}` : `${v > 0 ? '+' : ''}${v.toFixed(Math.abs(v) < 10 ? 1 : 0)}${unit}`);
   return <figure className="line"><div className="line-y"><span style={{ top: 0 }}>{f(hi)}</span>{lo < base && hi > base && <span style={{ top: `${100 * y(base) / H}%` }}>{f(base)}</span>}<span style={{ top: '100%' }}>{f(lo)}</span></div>
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label}: ends at ${f(end)}`}><line x1="0" x2={W} y1={y(base)} y2={y(base)} className="zero" /><polyline points={points.map((p, i) => `${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ')} className={end >= base ? 'up' : 'dn'} /></svg>
     <figcaption><span>{points[0].x}</span><span>{points.at(-1).x}</span></figcaption></figure>;

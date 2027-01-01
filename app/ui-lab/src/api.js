@@ -26,6 +26,7 @@ export const api = {
   restoreStrategy: (id) => post(`/api/lab/strategies/${e(id)}/restore`, {}),
   // tests
   backtest: (spec) => post('/api/lab/backtest', spec),
+  runFutures: (spec) => post('/api/lab/futures', spec),
   backtests: () => j('/api/lab/backtests'),
   getBacktest: (id) => j(`/api/lab/backtests/${e(id)}`),
   tradeChart: (id, i) => j(`/api/lab/backtests/${e(id)}/trade/${i}`),

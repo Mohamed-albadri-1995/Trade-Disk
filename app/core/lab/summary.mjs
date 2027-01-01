@@ -17,11 +17,12 @@ export const plain = (t) => ({
 function maxDrop(vals) { let s = 0, top = 0, d = 0; for (const v of vals) { s += v; top = Math.max(top, s); d = Math.max(d, top - s); } return d; }
 const table = (list, key) => { const m = new Map(); for (const t of list) { const k = key(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t); } return [...m].map(([k, l]) => ({ key: k, trades: l.length, avg: r2(mean(l.map((t) => t.ret))), total: r2(l.reduce((a, t) => a + t.ret, 0)), winRate: Math.round(100 * l.filter((t) => t.ret > 0).length / l.length) })); };
 
-export function summaryOf(rows, { intraday = false } = {}) {
+// unit '$': the trades carry dollars for one contract instead of percent (futures)
+export function summaryOf(rows, { intraday = false, unit = '%' } = {}) {
   const all = (rows || []).map(plain).sort((a, b) => a.ts - b.ts);
   // in a minute test an open position is sold at the close: a finished trade
   const open = intraday ? [] : all.filter((t) => t.reason === 'open'), list = intraday ? all : all.filter((t) => t.reason !== 'open'), n = list.length;
-  const base = { basis: 'Every trade at the same size, after costs. Not an account result.', trades: n, open: open.length, openAvg: r2(mean(open.map((t) => t.ret))) };
+  const base = { ...(unit === '$' ? { unit } : {}), basis: unit === '$' ? 'Every trade with one contract, after costs. Not an account result.' : 'Every trade at the same size, after costs. Not an account result.', trades: n, open: open.length, openAvg: r2(mean(open.map((t) => t.ret))) };
   if (!n) return { ...base, days: 0, symbols: 0, verdict: { label: 'No trades', why: ['The strategy never bought anything in this test.'] } };
   const rets = list.map((t) => t.ret), rs = list.filter((t) => t.r != null).map((t) => t.r), avg = mean(rets), cost = mean(list.map((t) => t.cost));
   const win = list.filter((t) => t.ret > 0), loss = list.filter((t) => t.ret < 0), up = win.reduce((a, t) => a + t.ret, 0), down = -loss.reduce((a, t) => a + t.ret, 0);
@@ -50,7 +51,7 @@ function verdictOf(s) {
   if (s.trades < 30) why.push(`Only ${s.trades} trade${s.trades === 1 ? '' : 's'}. Wait for at least 30.`);
   if (s.days < 20) why.push(`Trades on only ${s.days} day${s.days === 1 ? '' : 's'}. Wait for at least 20.`);
   if (why.length) return { label: 'Too early to say', tone: 'wait', why };
-  if (s.avg <= 0) return { label: 'Lost money', tone: 'bad', why: [`An average of ${s.avg}% a trade after costs.`] };
+  if (s.avg <= 0) return { label: 'Lost money', tone: 'bad', why: [`An average of ${s.unit === '$' ? `${s.avg < 0 ? '−' : ''}$${Math.abs(s.avg).toFixed(2)}` : `${s.avg}%`} a trade after costs.`] };
   if (s.check?.verdict === 'failed') why.push('It made money at first but not in the last part of the period.');
   if (s.dayT == null || s.dayT < 2) why.push('The gain is small compared with how much days differ. It could be luck.');
   if (s.cost.double <= 0) why.push('It stops making money if trading costs are twice the estimate.');

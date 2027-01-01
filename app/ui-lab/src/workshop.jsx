@@ -14,7 +14,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const BLANK = () => ({ name: '', side: 'long', fill: 'desk', entry: { logic: 'AND', rules: [] }, exit: { logic: 'OR', rules: [] }, risk: { sl: { type: 'pct', value: 8 } } });
 
 export function Strategies({ meta, flash }) {
-  const s = useLoad(api.strategies), live = (s.data || []).filter((x) => x.stage !== 'archived'), old = (s.data || []).filter((x) => x.stage === 'archived'), draft = getDraft();
+  const s = useLoad(api.strategies), own = (s.data || []).filter((x) => x.market !== 'futures'), live = own.filter((x) => x.stage !== 'archived'), old = own.filter((x) => x.stage === 'archived'), draft = getDraft();
   const row = (x) => <div key={x.id} className="row"><a href={`#/strategy/${encodeURIComponent(x.id)}`}><b>{x.name}</b><span className="muted small">{x.side === 'short' ? 'Short' : 'Long'} · version {x.version} · changed {day(x.updated_at)}</span></a>{x.stage === 'archived' ? <button className="btn sm" onClick={() => api.restoreStrategy(x.id).then(() => { flash('It is back in your list'); s.load(); }).catch((e) => flash(String(e.message || e)))}>Bring back</button> : <a className="btn sm" href={`#/test?strategy=${encodeURIComponent(x.id)}`}>Test</a>}</div>;
   return (<>
     <Head title="Strategies"><a className="btn primary" href="#/strategy/new">＋ New strategy</a></Head>

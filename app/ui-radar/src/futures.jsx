@@ -1,17 +1,16 @@
 // Trade-Disk — Radar's futures side: the markets with the ready-made screeners, and one market looked at closely. Stocks and
 // futures never share a list: the switch on top says which side is open, and this side has a colour of its own.
 import React, { useEffect, useMemo, useState } from 'react';
+import '../../ui-shared/kind.css';
 import './futures.css';
+import { makeKindBar } from '../../ui-shared/kind.js';
 import { api } from './api.js';
 import QpChart from './qpchart.jsx';
 import { longDay, shortDay } from './findview.js';
 import { newYork } from '../../core/futuresDay.mjs';
 import { averageLine, clockText, dollars, ladder, longer, meanLine, ofLastDay, percent, priceText, quickLine, sized, tagsOf, times, yourClock } from './futview.js';
 
-export function KindBar({ kind, onKind }) {
-  return <div className={`kindbar ${kind}`}><div className="kindswitch" role="group" aria-label="Stocks or futures">{[['stocks', 'Stocks'], ['futures', 'Futures']].map(([k, label]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => onKind(k)}>{label}</button>)}</div>
-    <span>{kind === 'futures' ? 'Gold, oil, indexes, currencies and more. Dollars are for 1 contract.' : 'US companies.'}</span></div>;
-}
+export const KindBar = makeKindBar(React.createElement, { stocks: 'US companies.', futures: 'Gold, oil, indexes, currencies and more. Dollars are for 1 contract.' });
 
 // reads again every minute while the page is in front
 function useLive(read, key) {

@@ -2,23 +2,16 @@
 // longer candles, the average price of the day and the ladder of price levels. Plain JS, tested under Node.
 import { dayOf } from '../../core/futuresDay.mjs';
 
-const MINUS = '−', sign = (x) => (x > 0 ? '+' : x < 0 ? MINUS : ''), has = (x) => typeof x === 'number' && Number.isFinite(x);
-// how many decimals a step needs: 0.25 → 2, 0.0000005 → 7
-export const digits = (tick) => { for (let d = 0; d < 10; d++) { const v = tick * 10 ** d; if (Math.round(v) >= 1 && Math.abs(v - Math.round(v)) < 1e-6) return d; } return 2; };
-// c: the market's card. US bonds are written in 32nds: 104.859375 → 104'27.5
-export function priceText(x, c, signed = false) {
-  if (!has(x)) return '—'; const v = Math.abs(c.tick > 0 ? Math.round(x / c.tick) * c.tick : x), s = signed ? sign(x) : x < 0 ? MINUS : '';
-  if (c.group !== 'rates') return s + v.toLocaleString('en-US', { minimumFractionDigits: digits(c.tick), maximumFractionDigits: digits(c.tick) });
-  const all = Math.round(v * 256), part = (all % 256) / 8; return `${s}${Math.floor(all / 256)}'${String(Math.floor(part)).padStart(2, '0')}${part % 1 ? String(part % 1).slice(1) : ''}`;
-}
-export const dollars = (x, signed = false) => { if (!has(x)) return '—'; const v = Math.abs(x), d = v < 20 && v % 1 ? 2 : 0; return `${signed ? sign(x) : x < 0 ? MINUS : ''}$${v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`; };
+import { MINUS, clockText, digits, dollars, priceText } from '../../ui-shared/futtext.js';
+export { clockText, digits, dollars, priceText };
+
+const sign = (x) => (x > 0 ? '+' : x < 0 ? MINUS : ''), has = (x) => typeof x === 'number' && Number.isFinite(x);
 export const percent = (x) => (has(x) ? `${sign(x)}${Math.abs(x).toFixed(2)}%` : '—');
 export const times = (x) => (has(x) ? `${Math.abs(x).toFixed(Math.abs(x) < 10 ? 1 : 0)}×` : '—');
 // the contract the dollars are for: the micro one where there is one, if that is chosen
 export const sized = (c, size) => (size === 'micro' && c.micro ? { ...c.micro, kind: 'micro' } : { key: c.key, point: c.point, kind: 'standard' });
 // the same moment on the clock of whoever looks: 18:00 in New York → '02:00'; nothing when that clock is New York's own
 export function yourClock(t) { const d = new Date(t * 1000), at = (timeZone) => d.toLocaleString('en-GB', { ...(timeZone ? { timeZone } : {}), weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }); return at() === at('America/New_York') ? null : at().replace(',', ''); }
-export const clockText = (min) => `${String(Math.floor((((min % 1440) + 1440) % 1440) / 60)).padStart(2, '0')}:${String(((min % 60) + 60) % 60).padStart(2, '0')}`;
 
 // what a card can say about a market in two or three words each
 export function tagsOf(c) {

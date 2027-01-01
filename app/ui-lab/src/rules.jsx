@@ -26,7 +26,7 @@ export const Pick = ({ label, value, onChange, options }) => <label className="n
 const GROUP_NAMES = { ma: 'Moving averages', osc: 'Momentum', vwap: 'VWAP', volatility: 'Volatility', extremes: 'Highs and lows', levels: 'Day levels', pivots: 'Pivots', structure: 'Structure', candle: 'Candle shape', trend: 'Trend', volume: 'Volume' };
 function Indicator({ op, onChange }) {
   const meta = useMeta(), [q, setQ] = useState(''), [open, setOpen] = useState(!op.name), p = meta.primitives.find((x) => x.name === op.name || x.key === op.name), set = (o) => onChange(strip({ ...op, ...o }));
-  const list = meta.primitives.filter((x) => !q || `${x.name} ${nameOf(x.name)} ${x.desc} ${GROUP_NAMES[x.group] || ''}`.toLowerCase().includes(q.toLowerCase()));
+  const list = meta.primitives.filter((x) => x.group !== 'futures').filter((x) => !q || `${x.name} ${nameOf(x.name)} ${x.desc} ${GROUP_NAMES[x.group] || ''}`.toLowerCase().includes(q.toLowerCase()));
   if (open || !p) return (
     <div className="ind-list"><input className="inp" placeholder="Search indicators" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search indicators" />
       {[...new Set(list.map((x) => x.group))].map((g) => <div key={g}><h5>{GROUP_NAMES[g] || g}</h5>{list.filter((x) => x.group === g).map((x) => <button key={x.name} className={cls('ind', x.name === p?.name && 'on')} onClick={() => { onChange(strip({ kind: 'primitive', name: x.name, params: {}, offset: op.offset, hold: op.hold })); setOpen(false); }}><b>{nameOf(x.name)}</b><small>{x.desc}</small></button>)}</div>)}

@@ -24,6 +24,7 @@ import { stockDay } from '../core/lab/prices.mjs';
 import { finished } from '../core/outcomes.mjs';
 import { closeMinute, parts } from '../core/calendar.mjs';
 import { STATUSES, CRITERIA } from '../core/lab/playbook.mjs';
+import { futuresMeta, futuresTrade, turned } from './labFutures.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const RANGES = { '6mo': '6mo', '1y': '1y', '2y': '2y', '5y': '5y' };
@@ -47,7 +48,7 @@ export function meta() {
     tradeFields: [{ id: 'pnl_pct', label: 'gain so far (%)' }, { id: 'bars_held', label: 'candles held' }, { id: 'entry', label: 'entry price' }],
     maths: [{ id: 'add', label: '+' }, { id: 'sub', label: '−' }, { id: 'mul', label: '×' }, { id: 'div', label: '÷' }],
     stopTypes: ['pct', 'atr', 'points', 'prim'],
-    templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, side: t.side, about: t.about, doc: t.doc })),
+    templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, side: t.side, about: t.about, doc: t.doc })), futures: futuresMeta(),
   };
 }
 
@@ -103,6 +104,7 @@ async function view(bars, strategy, opts, canEnter, extra = {}) {
 // One trade of a finished test, on the candles it was tested on, worked out again the same way.
 export async function tradeChart(sb, id, index, deps = {}) {
   const run = await getRun(sb, id), t = run?.trades?.[+index]; if (!t) throw new Error('that trade does not exist any more');
+  if (run.spec?.kind === 'futures') return futuresTrade(sb, run, t, deps);
   const spec = t._spec || run.spec, strategy = spec.strategy; if (!strategy?.entry) throw new Error('this old test did not keep its strategy');
   const sym = t.symbol || t.ticker, chart = deps.chart || yahoo.chart, intraday = spec.kind === 'intraday', tf = intraday ? String(spec.interval) : 'daily'; let bars, provider, canEnter, found;
   if (intraday) {
@@ -134,7 +136,7 @@ function indicatorsIn(strat) {
 
 // ── strategies (per account) ──
 export async function listStrategies(sb) {
-  const rows = chk(await sb.from('lab_strategy').select('id,name,side,stage,version,created_at,updated_at').order('updated_at', { ascending: false }));
+  const rows = chk(await sb.from('lab_strategy').select('id,name,side,stage,version,created_at,updated_at,market:doc->>market').order('updated_at', { ascending: false }));
   return rows;
 }
 export async function getStrategy(sb, id) {
@@ -159,7 +161,7 @@ export async function saveStrategy(sb, uid, body) {
   return { id, version, name };
 }
 // Every version ever saved stays as it was; opening an old one and saving makes a new version.
-export const validate = (doc, tf) => { const v = checkStrategy(doc); return { ...v, problems: [...v.problems, ...(v.ok ? timeframeNotes(doc, tf) : [])] }; };
+export const validate = (doc, tf) => { const v = checkStrategy(doc); return { ...v, problems: [...v.problems, ...(v.ok ? timeframeNotes(doc, tf) : [])], ...(doc?.market === 'futures' ? { turned: v.ok ? turned(doc) : null } : {}) }; };
 export async function listVersions(sb, id) {
   const rows = chk(await sb.from('lab_strategy_version').select('version,name,created_at,doc,note').eq('strategy_id', id).order('version', { ascending: false }));
   return rows.map((r, i) => ({ version: r.version, name: r.name, created_at: r.created_at, note: r.note || null, doc: r.doc, changed: rows[i + 1] ? diffDocs(rows[i + 1].doc, r.doc).map((d) => d.path) : [] }));
@@ -203,6 +205,7 @@ async function resolveUniverse(sb, universe) {
 }
 
 export async function runBacktestApi(sb, uid, spec, deps = {}) {
+  if (spec.strategy?.market === 'futures') throw new Error('this strategy is for futures: test it on the futures side');
   const uni = await resolveUniverse(sb, spec.universe);
   const pick = takePart(uni.symbols, (s) => s, MAX_SYMBOLS, spec.part), symbols = pick.items;
   if (!symbols.length) throw new Error('the universe is empty — add symbols, or save stocks to your watchlist in Radar first');

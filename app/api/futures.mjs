@@ -20,6 +20,9 @@ const table = () => keep('table', 45000, async () => {
 const allowed = async (sb) => { if (await getMode(sb) !== 'personal') throw new Error('Futures run in Personal mode: their free prices are for personal use.'); };
 const clock = (now) => { const t = now / 1000, open = openAt(t); return { open, next: open ? null : opensNext(t) }; };
 
+// the markets with their contracts, for the Lab's futures test
+export async function contracts(sb) { await allowed(sb); return table(); }
+
 export async function board(sb, { now = Date.now() } = {}) {
   await allowed(sb); const markets = await table();
   return { markets, groups: GROUPS, screeners: SCREENERS.map(({ key, name, about }) => ({ key, name, about })), finds: findsOf(markets), late: 10, missing: MARKETS.filter((m) => !markets.some((c) => c.key === m.key)).map((m) => m.key), ...clock(now) };
