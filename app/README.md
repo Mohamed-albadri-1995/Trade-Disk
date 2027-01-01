@@ -18,6 +18,7 @@ Then open **http://localhost:8787** — the Station launcher.
 
 - `/` — the **Station** (launcher)
 - `/journal/` — the **Journal** (working: ledger, calendar, stats, notes, and import by hand, from a CSV, or from Tradovate's own Performance and Cash History files: `core/tradovate.mjs`)
+  A futures trade written down by hand gets the dollars of its own contract (`core/futures.mjs`), a usual fee when none is given, and can be looked at apart from stocks.
 - `/radar/` — **Radar** (Screener · Shortlist · Market · Settings · 4-tab Analysis)
 - `/admin/` — **Admin** — the data-source feed switch (personal ⇄ commercial, provider per group, keys). Linked from the Station footer.
 

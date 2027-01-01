@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { fmt } from './lib.js';
+import { fmt, price } from './lib.js';
 
 // Trade-Disk — Tradovate's own files into the Journal. The server reads them (core/tradovate.mjs) and first only says
 // what it found; nothing is saved before the user taps Save. All times in the list are New York time, as everywhere here.
 const usd = n => (n > 0 ? '+' : n < 0 ? '−' : '') + '$' + fmt(Math.abs(n)), tone = n => (n > 0 ? 'positive' : n < 0 ? 'negative' : 'neutral'), many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const mine = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York', city = z => z.split('/').pop().replace(/_/g, ' ');
 const ZONES = [[mine, `My time (${city(mine)})`], ['America/New_York', 'New York time'], ['America/Chicago', 'Chicago time (the exchange)'], ['UTC', 'UTC']].filter(([z], i, l) => l.findIndex(x => x[0] === z) === i);
-const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), price = n => fmt(n, Math.abs(n) < 10 ? 5 : 2);
+const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), points = n => price('future', n);
 const read = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error(`${file.name} could not be opened`)); r.readAsText(file); });
 
 function Found({ x, zone, each, setEach, ask, busy }) {
@@ -30,7 +30,7 @@ function Found({ x, zone, each, setEach, ask, busy }) {
       <p className="tdv-head">Newest first, New York time</p>
       <ul className="tdv-list">{show.map((t, i) => <li key={i} className={t.state}>
         <b>{t.symbol}</b><span>{t.side} {t.qty}{t.state === 'same' ? ' · already saved' : t.state === 'changed' ? ' · will be completed' : ''}</span><i className={tone(t.net)}>{usd(t.net)}</i>
-        <small>{day(t.date)} {t.entryTime}–{t.exitDate !== t.date && `${day(t.exitDate)} `}{t.exitTime}</small><small>{price(t.entry)} → {price(t.exit)}</small><small className="r">{t.missing ? 'before fees' : `fees $${fmt(t.fees)}`}</small></li>)}</ul>
+        <small>{day(t.date)} {t.entryTime}–{t.exitDate !== t.date && `${day(t.exitDate)} `}{t.exitTime}</small><small>{points(t.entry)} → {points(t.exit)}</small><small className="r">{t.missing ? 'before fees' : `fees $${fmt(t.fees)}`}</small></li>)}</ul>
       {x.list.length > show.length && <button className="btn ghost small" onClick={() => setAll(true)}>Show all {x.list.length}</button>}
     </>
   );

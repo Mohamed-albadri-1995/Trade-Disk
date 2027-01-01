@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram, slippage, booksIn } from './lib.js';
+import { fmt, money, pct, fmtDate, dateISO, ASSETS, stats, advanced, filtered, hbars, histogram, slippage, booksIn, kindsIn } from './lib.js';
 import { Tradovate } from './tradovate.jsx';
 import { parseCsvTrades } from './csv.js';
 import { Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
 
-const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} books={booksIn(ctx.data.trades)} />;
+const Filters = ({ ctx }) => <FilterBar filters={ctx.filters} accounts={ctx.data.accounts} setups={ctx.data.setups} onChange={ctx.setFilters} books={booksIn(ctx.data.trades)} kinds={kindsIn(ctx.data.trades)} />;
 
 // Export the currently-shown trades as a CSV the user can keep or re-import.
 const CSV_COLS = ['id', 'date', 'symbol', 'side', 'assetType', 'setup', 'qty', 'entry', 'exit', 'stop', 'target', 'fees', 'gross', 'net', 'r', 'status', 'account', 'duration', 'notes', 'tags', 'entryTime', 'exitDate', 'exitTime', 'exitReason'];
@@ -227,7 +227,7 @@ export function Time({ ctx }) {
   const list = filtered(ctx.data.trades, ctx.filters), closed = list.filter(t => t.status === 'Closed');
   const wk = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => ({ label: d, value: 0 }));
   closed.forEach(t => { wk[new Date(t.date + 'T12:00:00').getDay()].value += t.net; });
-  const priceBuckets = [['<$50', 0, 50], ['$50–150', 50, 150], ['$150–400', 150, 400], ['≥$400', 400, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.entry >= lo && t.entry < hi).reduce((a, t) => a + t.net, 0) }));
+  const priceBuckets = [['<$50', 0, 50], ['$50–150', 50, 150], ['$150–400', 150, 400], ['≥$400', 400, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.assetType !== 'future' && t.entry >= lo && t.entry < hi).reduce((a, t) => a + t.net, 0) }));
   const sizeBuckets = [['1–10', 1, 10], ['10–50', 10, 50], ['50–150', 50, 150], ['150+', 150, 1e9]].map(([label, lo, hi]) => ({ label, value: closed.filter(t => t.qty >= lo && t.qty < hi).reduce((a, t) => a + t.net, 0) }));
   const timed = closed.filter(t => t.entryTime), hours = [...new Set(timed.map(t => t.entryTime.slice(0, 2)))].sort().map(h => ({ label: `${h}:00`, value: timed.filter(t => t.entryTime.startsWith(h)).reduce((a, t) => a + t.net, 0), fmt: v => money(v) }));
   const held = closed.filter(t => t.duration != null), winners = held.filter(t => t.net > 0), losers = held.filter(t => t.net < 0), mins = x => (x == null || !Number.isFinite(x) ? '—' : `${fmt(x, 0)} min`);
@@ -241,7 +241,7 @@ export function Time({ ctx }) {
         <Panel title="Net P&L by entry hour" desc="New York time · trades with an entry time"><div className="panelbody">{hours.length ? <Html html={hbars(hours)} /> : <div className="empty"><b>No entry times yet</b>Write the entry time when you record a trade, and this fills in.</div>}</div></Panel>
       </div>
       <div className="grid twocol">
-        <Panel title="Net P&L by entry price" desc="Closed trades"><div className="panelbody"><Html html={hbars(priceBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
+        <Panel title="Net P&L by entry price" desc={closed.some(t => t.assetType === 'future') ? 'Closed trades, without futures: their prices are points' : 'Closed trades'}><div className="panelbody"><Html html={hbars(priceBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
         <Panel title="Net P&L by position size" desc="Closed trades"><div className="panelbody"><Html html={hbars(sizeBuckets.map(b => ({ ...b, fmt: v => money(v) })))} /></div></Panel>
       </div>
       <div className="grid twocol">

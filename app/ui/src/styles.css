@@ -279,6 +279,12 @@ a{color:inherit;text-decoration:none}
 .field{display:grid;gap:6px}
 .field label{font-size:var(--fs-xs);color:var(--muted);font-weight:500}
 .field input,.field select,.field textarea{width:100%;min-width:0}
+.kindpick{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;margin-bottom:16px}
+.kindpick button{border:0;border-radius:6px;background:none;color:var(--muted);font-weight:600;min-height:40px;cursor:pointer}
+.kindpick button[aria-pressed=true]{background:var(--brand);color:var(--brand-ink)}
+.kindpick .future[aria-pressed=true]{background:#b45309;color:#fff}   /* futures wear amber everywhere in the tool */
+.fieldhint{grid-column:1/-1;margin:-4px 0 0;color:var(--muted);font-size:var(--fs-sm);line-height:1.5}
+.fieldhint.sum{margin:0;padding:10px 12px;border-radius:var(--r-sm);background:var(--panel-2);color:var(--text)}
 .field textarea{min-height:90px;resize:vertical;font-family:inherit}
 .field.full{grid-column:1/-1}
 .modalback{position:fixed;inset:0;background:#070b12cc;backdrop-filter:blur(4px);z-index:50;display:grid;place-items:center;padding:18px;animation:fade var(--dur) var(--ease)}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { stats, advanced, money, pct, fmt, lineChart, ring, filtered, dateISO, DEFAULT_FILTERS, booksIn } from './lib.js';
+import { stats, advanced, money, pct, fmt, lineChart, ring, filtered, dateISO, DEFAULT_FILTERS, booksIn, kindsIn } from './lib.js';
 import { Shell, Head, Btn, Panel, StatBand, FilterBar, demoBanner, TradesTable, AccountsPanel, Html } from './components.jsx';
 import { Trades, Stats, Setups, Calendar, Time, Risk, Import, Notes, Settings } from './screens.jsx';
 import { NewTradeModal, TradeDetailModal } from './modals.jsx';
@@ -42,7 +42,7 @@ function Overview({ ctx }) {
     <>
       <Head title="See the full picture." desc="A clear view of your decisions, results and risk — every number computed in one place."
         actions={<Btn cls="ghost" onClick={() => onNav('trades')}>View all trades</Btn>} />
-      <FilterBar filters={filters} accounts={data.accounts} setups={data.setups} onChange={setFilters} books={booksIn(data.trades)} />
+      <FilterBar filters={filters} accounts={data.accounts} setups={data.setups} onChange={setFilters} books={booksIn(data.trades)} kinds={kindsIn(data.trades)} />
       {data.trades.length === 0 && (
         <div className="notice info"><b>Your journal is empty.</b> Add a trade by hand or import a CSV — everything you add saves to your account. (Settings → Load sample trades if you just want to see the interface with example data.)</div>
       )}

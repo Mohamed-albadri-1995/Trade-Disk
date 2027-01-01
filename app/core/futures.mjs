@@ -15,4 +15,9 @@ export function productOf(contract) {
   return /^([A-Z0-9]{1,4}?)[FGHJKMNQUVXZ]\d{1,4}$/.exec(s)?.[1] || null;
 }
 export const pointValue = (contract) => POINT[productOf(contract)] ?? null;
+// The small (micro) contracts, and about what one contract costs one way with all fees together (Tradovate's free plan). Used only
+// where the real fee is not known
+export const isMicro = (contract) => /^(M|SIL$)/.test(productOf(contract) || '');
+export const FEES = { micro: 0.95, standard: 2.9 };
+export const usualFees = (contract, qty) => Math.round(2 * qty * FEES[isMicro(contract) ? 'micro' : 'standard'] * 100) / 100;   // bought and sold again
 export const isCrypto = (contract) => ['BTC', 'MBT', 'ETH', 'MET'].includes(productOf(contract));

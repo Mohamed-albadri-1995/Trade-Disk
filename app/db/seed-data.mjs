@@ -3,7 +3,7 @@
 // seed script and the /api/journal/reset endpoint can rebuild the demo workspace.
 // Every figure is synthetic demo data, never real performance.
 
-import { pointValue } from '../core/futures.mjs';
+import { pointValue, usualFees } from '../core/futures.mjs';
 
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -18,7 +18,7 @@ export function deriveTrade(t) {
   const dir = t.side === 'Long' ? 1 : -1;
   const open = t.status === 'Open' || t.exit == null;
   const gross = open ? null : round((t.exit - t.entry) * t.qty * mult * dir);
-  const fees = t.fees != null ? t.fees : (open ? 0 : Math.max(0.3, t.qty * (t.assetType === 'stock' ? 0.01 : 0.6)));
+  const fees = t.fees != null ? t.fees : (open ? 0 : t.assetType === 'future' ? usualFees(t.symbol, t.qty) : Math.max(0.3, t.qty * (t.assetType === 'stock' ? 0.01 : 0.6)));
   const net = open ? null : round(gross - fees);
   const risk = t.risk != null ? t.risk : (t.stop != null ? Math.abs(t.entry - t.stop) : null);
   const initialRisk = risk != null ? round(risk * t.qty * mult) : null;
