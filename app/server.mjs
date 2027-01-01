@@ -10,6 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep } from 'node:path';
 import * as journal from './api/journal.mjs';
 import * as radar from './api/radar.mjs';
+import * as futures from './api/futures.mjs';
 import * as books from './api/playbooks.mjs';
 import * as lab from './api/lab.mjs';
 import * as qpc from './api/qpcompute.mjs';
@@ -120,6 +121,7 @@ async function api(req, res, url) {
         if (sub === 'scan' && seg[3]) return json(res, await radar.scan(sb, uid, decodeURIComponent(seg[3]), url.searchParams.get('limit'), { page: true }));
         if (sub === 'register' && seg[3]) return json(res, await radar.register(sb, decodeURIComponent(seg[3]), uid));
         if (sub === 'bars' && seg[3]) return json(res, await radar.bars(sb, decodeURIComponent(seg[3])));
+        if (sub === 'futures') return packed(res, seg[3] ? await futures.market(sb, decodeURIComponent(seg[3])) : await futures.board(sb));
         if (sub === 'register-screens') return json(res, await registers.screens(sb));
         if (sub === 'register-days') return json(res, await registers.days(sb, url.searchParams.get('screen')));
         if (sub === 'register-day') return json(res, await registers.day(sb, url.searchParams.get('screen'), url.searchParams.get('day')));
