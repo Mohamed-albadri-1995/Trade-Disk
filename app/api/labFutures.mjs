@@ -3,6 +3,7 @@
 import * as yahoo from '../providers/yahoo.mjs';
 import { contracts } from './futures.mjs';
 import { GROUPS, MARKETS, marketOf } from '../core/futuresMarkets.mjs';
+import { FEES } from '../core/futures.mjs';
 import { dayOf, newYork } from '../core/futuresDay.mjs';
 import { joinContracts, levelSeries, testMarket, turnAround } from '../core/lab/futures.mjs';
 import { checkStrategy } from '../core/lab/validate.mjs';
@@ -12,7 +13,7 @@ import { summaryOf } from '../core/lab/summary.mjs';
 import { FUTURES_TEMPLATES } from '../core/lab/templates.mjs';
 
 const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; }, DAY = 86400, BACK = 58;
-export const FEES = { micro: 0.95, standard: 2.9 };      // one contract, one way, all fees together; about what Tradovate's free plan costs. The user can change it
+export { FEES };      // one contract, one way, all fees together. The user can change it
 // crypto has no day of its own and its free candles are a patchwork, so it is not offered here
 const TESTED = MARKETS.filter((m) => m.group !== 'crypto');
 export const futuresMeta = () => ({
