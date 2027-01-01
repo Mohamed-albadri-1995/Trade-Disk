@@ -11,6 +11,7 @@
 // different days. A row dated otherwise is stale and left out; a list older than maxAge sessions is
 // not used. Today's list would leave out companies that have since disappeared, so it is refused.
 import { METHOD } from './method.mjs';
+import { reaches } from './stats.mjs';
 import { isSession, nextSession } from './time.mjs';
 
 const KNOWN = [...Object.keys(METHOD.controls.calipers), 'sector'];
@@ -72,9 +73,9 @@ export function matchControls({ symbol, session }, snapshot, { picked, tests, me
 // gap = the average difference in standard deviations of the finds (0 is perfect); within one
 // find its controls share one vote.
 export function matchReport(pairs, tests, { method = METHOD } = {}) {
-  const { calipers, wanted, fewest, sameSector, balance, contrast, minCoverage, maxAge } = method.controls, { features, drop } = checkTests(tests), some = pairs.filter((p) => p.controls.length >= fewest), counts = Array.from({ length: wanted + 1 }, () => 0), used = new Map();
+  const { calipers, wanted, fewest, sameSector, balance, contrast, minKnown, maxAge } = method.controls, { features, drop } = checkTests(tests), some = pairs.filter((p) => p.controls.length >= fewest), counts = Array.from({ length: wanted + 1 }, () => 0), used = new Map();
   for (const p of pairs) counts[Math.min(wanted, p.controls.length)]++;
-  for (const p of some) for (const c of p.controls) used.set(c.symbol, (used.get(c.symbol) || 0) + 1);
+  for (const p of some) for (const c of p.controls) { const who = c.stock ?? c.symbol; used.set(who, (used.get(who) || 0) + 1); }
   const uses = [...used.values()], total = uses.reduce((a, b) => a + b, 0), avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null), sector = some.filter((p) => p.event.sector), ages = some.map((p) => p.event.age).filter(Number.isFinite);
   const gap = (k) => {
     const log = (o) => (o?.[k] > 0 ? Math.log(o[k]) : NaN), d = some.map((p) => { const x = log(p.event), ys = p.controls.map((c) => log(c.measures)).filter(Number.isFinite); return Number.isFinite(x) && ys.length ? [x, avg(ys)] : null; }).filter(Boolean), known = d.length / (some.length || 1); if (d.length < 2) return { known, gap: null };
@@ -84,9 +85,9 @@ export function matchReport(pairs, tests, { method = METHOD } = {}) {
   // a tested feature: how often is the find above its own controls? 0.5 = no different. Needs no units.
   const feature = (f) => {
     const of = (o) => o.features?.[f.key], beats = some.map((p) => { const x = of(p.event), ys = p.controls.map(of).filter(Number.isFinite); return Number.isFinite(x) && ys.length ? avg(ys.map((y) => (x > y ? 1 : x === y ? 0.5 : 0))) : null; }).filter((x) => x != null), known = beats.length / (some.length || 1), above = avg(beats);
-    return { key: f.key, name: f.name, main: !!f.main, known, above, state: above == null || known < minCoverage ? 'unknown' : Math.abs(above - 0.5) >= contrast ? 'differs' : 'matched-away' };
+    return { key: f.key, name: f.name, main: !!f.main, known, above, state: above == null || known < minKnown ? 'unknown' : reaches(Math.abs(above - 0.5), contrast) ? 'differs' : 'matched-away' };
   };
-  const measures = Object.fromEntries(Object.keys(calipers).map((k) => [k, { ...gap(k), matched: !drop.includes(k) }])), gaps = Object.values(measures).filter((x) => x.matched && x.gap != null).map((x) => Math.abs(x.gap)), told = method.controls.required.filter((k) => !drop.includes(k)).every((k) => measures[k].known >= minCoverage), worst = gaps.length ? Math.max(...gaps) : null;
+  const measures = Object.fromEntries(Object.keys(calipers).map((k) => [k, { ...gap(k), matched: !drop.includes(k) }])), gaps = Object.values(measures).filter((x) => x.matched && x.gap != null).map((x) => Math.abs(x.gap)), told = method.controls.required.filter((k) => !drop.includes(k)).every((k) => measures[k].known >= minKnown), worst = gaps.length ? Math.max(...gaps) : null;
   return { events: pairs.length, perEvent: counts, matched: some.length, averagePerEvent: some.length ? total / some.length : null, controlStocks: used.size, mostUsed: total ? Math.max(...uses) / total : null, worthControls: total ? total ** 2 / uses.reduce((a, b) => a + b * b, 0) : 0,
     listAge: { oldest: ages.length ? Math.max(...ages) : null, allowed: maxAge }, measures, sameSector: sameSector && !drop.includes('sector') && some.length ? sector.filter((p) => p.controls.every((c) => c.measures?.sector === p.event.sector)).length / some.length : null,
     worst, balance: worst == null ? 'unknown' : worst > balance.worst ? 'poor' : !told ? 'unknown' : worst <= balance.good ? 'good' : 'fair', features: features.map(feature) };

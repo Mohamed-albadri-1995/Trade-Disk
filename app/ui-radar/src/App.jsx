@@ -9,11 +9,12 @@ import { Settings } from './settings.jsx';
 import { Analysis } from './analysis.jsx';
 import { DataView } from './data.jsx';
 import { History } from './history.jsx';
+import { Evaluation } from './evaluation.jsx';
 import { Futures, KindBar } from './futures.jsx';
 import { keepKind, readKind } from '../../ui-shared/kind.js';
 
 // an address from the home page: /radar/?page=history, or /radar/?screen=trend-leaders&day=2026-12-31; /radar/?kind=futures, or one market: /radar/?market=ES
-const START = (() => { const q = new URLSearchParams(window.location.search), page = q.get('page'), screen = q.get('screen'), day = q.get('day'); if (window.location.search) window.history.replaceState(null, '', window.location.pathname); return { page: day ? 'history' : ['shortlist', 'market', 'history', 'settings'].includes(page) ? page : 'screener', screen, day, kind: q.get('kind'), market: q.get('market'), asked: !!(page || screen || day) }; })();
+const START = (() => { const q = new URLSearchParams(window.location.search), page = q.get('page'), screen = q.get('screen'), day = q.get('day'); if (window.location.search) window.history.replaceState(null, '', window.location.pathname); return { page: day ? 'history' : ['shortlist', 'market', 'evaluation', 'history', 'settings'].includes(page) ? page : 'screener', screen, day, kind: q.get('kind'), market: q.get('market'), asked: !!(page || screen || day) }; })();
 
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 700;
 
@@ -37,6 +38,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
+  const [evaluation, setEvaluation] = useState(false);     // is there an evaluation for this user? (the owner only)
   const [shortCards, setShortCards] = useState([]);       // the shortlist as freshly quoted cards
   const appliedRef = useRef(false);                        // are the sidebar filters applied to the list?
   const liveRef = useRef({});                              // what the once-a-minute refresh needs, always current
@@ -59,6 +61,7 @@ export default function App() {
       }
     }).catch(() => setLoaded(true));
     api.market().then(setMarket).catch(() => {});
+    api.evaluation('current').then(() => setEvaluation(true)).catch(() => {});
     // Keep the Market tab (and the cards' market context) current while the page is
     // open: re-read the snapshot every minute when the tab is visible. The server
     // rebuilds it at most every two minutes during the session, so this is cheap.
@@ -177,7 +180,7 @@ export default function App() {
   // back to DEMO in Commercial mode before a licensed engine is wired.
   const badge = useMemo(() => {
     if (kind === 'futures') return { hide: true };            // the futures side says itself how old its prices are
-    if (screen === 'analysis' || screen === 'data' || screen === 'history') return { hide: true };   // these own their own header / need no live badge
+    if (screen === 'analysis' || screen === 'data' || screen === 'history' || screen === 'evaluation') return { hide: true };   // these own their own header / need no live badge
     // the scanner says how far behind the market its data is (15 minutes without a paid TradingView feed)
     const delay = screen !== 'market' && scanInfo?.delayMin ? ` · ${scanInfo.delayMin}-MIN DELAYED` : '';
     // outside trading hours nothing is moving: say so instead of "LIVE"
@@ -199,9 +202,9 @@ export default function App() {
 
   return (
     <>
-      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} kind={kind} />
+      <Appbar theme={theme} onToggleTheme={onToggleTheme} onSearch={onSearch} onToast={toast} badge={badge} screen={screen} onNav={nav} evaluation={evaluation} kind={kind} />
       <KindBar kind={kind} onKind={(k) => { setKind(k); window.scrollTo(0, 0); }} />
-      {kind === 'stocks' && <BottomNav screen={screen} onNav={nav} />}
+      {kind === 'stocks' && <BottomNav screen={screen} onNav={nav} evaluation={evaluation} />}
       {kind === 'futures' ? <main><Futures start={START.market} /><Footer /></main> : <main>
         {screen === 'screener' && (
           <Screener
@@ -219,7 +222,8 @@ export default function App() {
         {screen === 'market' && <Market snapshot={market} onNav={nav} onToast={toast} />}
         {screen === 'settings' && <Settings onToast={toast} onNav={nav} />}
         {screen === 'data' && <DataView onToast={toast} onBack={() => nav('settings')} />}
-        {screen === 'history' && <History start={START} />}
+        {screen === 'history' && <History start={START} evaluation={evaluation} />}
+        {screen === 'evaluation' && <Evaluation theme={theme} />}
         {screen === 'analysis' && (
           <Analysis stock={selectedStock} saved={!!selectedStock && shortlist.has(selectedStock.t)} onToggleStar={onToggleStar} onNav={nav} onToast={toast} />
         )}

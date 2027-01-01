@@ -56,12 +56,15 @@ export const rank = (past, r) => (past.length ? (past.filter((x) => x < r).lengt
 // complete = false → unfinished or with holes, and never a zero return.
 // Two different facts, kept apart: `closing` is where the price ENDED; `excursion` is how far it
 // went at any moment on the way, up and down. A stock can touch both levels and end in the middle.
+// `above` = the space above the entry: of the whole way between the lowest and the highest point, the share that lies above
+// it. One half = as far up as down. U is not in it: it would cancel out. For one find it is only known afterwards, so it
+// says something about a direction only as an average of many finds, next to the same average of similar stocks.
 export function outcome({ entry, steps, complete, missing = null, base, bands = METHOD.bands }) {
   if (!complete || !steps?.length || !(entry > 0)) return { status: missing || (steps?.length ? 'horizon-incomplete' : 'no-prices') };
-  const end = steps.at(-1).c, r = Math.log(end / entry), hi = Math.max(...steps.map((s) => s.h)), lo = Math.min(...steps.map((s) => s.l)), U = base?.U ?? null, size = (x) => (U > 0 ? Math.log(x) / U : null);
+  const end = steps.at(-1).c, r = Math.log(end / entry), hi = Math.max(...steps.map((s) => s.h)), lo = Math.min(...steps.map((s) => s.l)), U = base?.U ?? null, size = (x) => (U > 0 ? Math.log(x) / U : null), rise = Math.max(0, Math.log(hi / entry)), fall = Math.max(0, Math.log(entry / lo));
   const first = (test) => { const s = steps.find(test); return s ? s.at : null; }, up = entry * Math.exp(bands.strong * U), down = entry * Math.exp(-bands.strong * U), z = r / U, known = U > 0;
   return { status: known ? 'ok' : base?.status || 'baseline-insufficient', entry, U,
     closing: { price: end, ret: end / entry - 1, log: r, ...(known ? { z, percentile: rank(base.returns, r), sizePercentile: rank(base.returns.map(Math.abs), Math.abs(r)), band: z >= bands.strong ? 'up' : z <= -bands.strong ? 'down' : 'inside', exceptional: z >= bands.exceptional ? 'up' : z <= -bands.exceptional ? 'down' : null, meaningful: Math.abs(z) >= bands.meaningful } : {}) },
-    excursion: { longMfe: hi / entry - 1, longMae: lo / entry - 1, shortMfe: (entry - lo) / entry, shortMae: (entry - hi) / entry, highU: size(hi / entry), lowU: size(lo / entry), ...(known ? { reachedUp: first((s) => s.h >= up), reachedDown: first((s) => s.l <= down) } : {}) } };
+    excursion: { longMfe: hi / entry - 1, longMae: lo / entry - 1, shortMfe: (entry - lo) / entry, shortMae: (entry - hi) / entry, highU: size(hi / entry), lowU: size(lo / entry), above: rise + fall > 0 ? rise / (rise + fall) : 0.5, ...(known ? { reachedUp: first((s) => s.h >= up), reachedDown: first((s) => s.l <= down) } : {}) } };
 }
 export const average = mean;

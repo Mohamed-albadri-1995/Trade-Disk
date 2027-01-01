@@ -24,13 +24,17 @@ export async function callerProfile(sb) {
   return rows[0];
 }
 
+const stored = async (adminClient) => (chk(await adminClient.from('app_secret').select('value').eq('key', NAME).limit(1))[0]?.value || '').trim();
 export async function getPolygonKey(sb, { adminClient = admin, env = process.env } = {}) {
   const fromEnv = (env.POLYGON_API_KEY || '').trim();
   if (fromEnv) return fromEnv;
   if (!adminClient) return '';
   await callerProfile(sb);
-  return (chk(await adminClient.from('app_secret').select('value').eq('key', NAME).limit(1))[0]?.value || '').trim();
+  return stored(adminClient);
 }
+// The same key for the server itself, with nobody signed in. The caller must have proved who it is
+// (api/evaluation.mjs checks a signature first) and must never send the key out unlocked.
+export const serverPolygonKey = async ({ adminClient = admin, env = process.env } = {}) => (env.POLYGON_API_KEY || '').trim() || (adminClient ? stored(adminClient) : '');
 
 export async function polygonKeyStatus(sb, opts) {
   const k = await getPolygonKey(sb, opts);

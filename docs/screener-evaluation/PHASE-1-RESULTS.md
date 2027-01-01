@@ -2,6 +2,8 @@
 
 Protection tests and the calculation engine. No screen, no live data and no database change. No live screener has been evaluated yet.
 
+*This is the record of phase 1 (revision 6). Phase 2 changed what Promising needs: a side must also win the space around the entry, and the test trade with a stop and a target no longer decides. See "Number 4" in [PHASE-2-PRICES.md](PHASE-2-PRICES.md).*
+
 ## 1. In short
 
 **Revision 6, after the owner's fifth review. Draft: nothing here is frozen or validated on the market.**
@@ -168,7 +170,7 @@ I built made-up markets where the screeners know nothing, and ran the complete p
 | 8.5 points | 43.5% |
 | 17.3 points | 99% |
 
-So a small real advantage will often stay "not enough proof yet". That is the price of not being fooled.
+So a small real advantage will often stay "not enough proof yet". That is the price of not being fooled. Since draft 7 the direction must be proven too, so a middle-sized advantage is seen later: the newer numbers are in [PHASE-2-PRICES.md](PHASE-2-PRICES.md).
 
 **Reading the report every day until something turns up** is another way to be fooled. Since revision 3 the engine enforces one final look for Good. A preliminary answer can still be seen early, so it must never be read as proof.
 
@@ -198,7 +200,7 @@ So a small real advantage will often stay "not enough proof yet". That is the pr
 | `method.mjs` | Every number of the method, its version and its draft status |
 | `time.mjs` | Entry, never before 09:35; repeated finds become one; unknown rules labelled; accounts never mixed |
 | `movement.mjs` | U, percentiles, where the price ended, how far it went |
-| `trade.mjs` | Reference trade: target 1.5 U, stop 1 U, after stated costs |
+| `trade.mjs` | What a find gave when held to the end, after stated costs. The reference trade (target 1.5 U, stop 1 U) is described and decides nothing since draft 6 |
 | `controls.mjs` | Similar stocks from one dated market list, and the matching report |
 | `tests.mjs` | What each built-in screener tests, rule by rule |
 | `borrow.mjs` | Whether a short could really have been borrowed |

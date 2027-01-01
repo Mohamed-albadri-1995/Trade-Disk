@@ -68,6 +68,7 @@ test('versions: kept, listed with what changed, compared; the run knows which on
 });
 
 test('a screener the user built: its finds can be tested at once, daily and in minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-23T16:00:00Z') });       // a market day: on a weekend no stock is found, and this test would fail
   // its scan finds two stocks today, through the same code the scheduler runs
   const db = fakeDb({ radar_screener: [{ id: 'mine', kind: 'custom', name: 'My screener' }] });
   const f = stubFetch((url, body) => (url.includes('scan') ? { json: { data: ['AAA', 'BBB'].map((s) => tvRow('NYSE:' + s, body.columns, { name: s, close: 110, change: 5, volume: 1e6 })) } } : { status: 404, json: {} })); t.after(f.restore);

@@ -14,6 +14,8 @@ export const api = {
   // The screener universe + the saved shortlist in one read.
   bundle: () => j('/api/radar/bundle'),
   stocks: () => j('/api/radar/stocks'),
+  // one part of the screener evaluation; 'current' says which report is the newest. Fails for everybody but the owner
+  evaluation: (part) => j(`/api/evaluation/${part}`),
   playbooks: () => j('/api/lab/playbooks'),
   playbookMatch: (ticker) => j(`/api/lab/match?ticker=${encodeURIComponent(ticker)}`),
   shortlist: () => j('/api/radar/shortlist'),
