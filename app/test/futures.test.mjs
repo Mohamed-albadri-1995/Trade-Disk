@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COLUMNS, GROUPS, MARKETS, SCREENERS, card, findsOf, marketOf } from '../core/futuresMarkets.mjs';
-import { contractOf, dayOf, hoursOf, levelsOf, newYork, openAt, opensNext } from '../core/futuresDay.mjs';
+import { contractOf, dayOf, hoursOf, levelsOf, marketOpen, newYork, openAt, opensNext, shareAt, volumeBy } from '../core/futuresDay.mjs';
 import { averageLine, clockText, digits, dollars, ladder, longer, ofLastDay, percent, priceText, sized, tagsOf, times } from '../ui-radar/src/futview.js';
 import * as futures from '../api/futures.mjs';
 import { fakeDb, stubFetch } from './helpers.mjs';
@@ -42,6 +42,25 @@ test('the futures day runs from 18:00 to 17:00 New York time, over weekends, hol
 test('open or closed, and when it opens again', () => {
   for (const [t, open] of [['2026-12-30T21:59:00Z', true], ['2026-12-30T22:00:00Z', false], ['2026-12-30T22:59:00Z', false], ['2026-12-30T23:00:00Z', true], ['2026-12-11T21:59:00Z', true], ['2026-12-11T23:00:00Z', false], ['2026-12-12T15:00:00Z', false], ['2026-12-13T22:59:00Z', false], ['2026-12-13T23:00:00Z', true], ['2026-12-31T23:30:00Z', false], ['2027-01-01T15:00:00Z', false], ['2026-12-24T23:30:00Z', false], ['2026-12-25T15:00:00Z', false], ['2027-03-26T14:00:00Z', false], ['2027-01-18T15:00:00Z', true]]) assert.equal(openAt(at(t)), open, t);
   assert.equal(opensNext(at('2027-01-01T07:40:00Z')), at('2027-01-03T23:00:00Z')); assert.equal(opensNext(at('2026-12-30T22:10:00Z')), at('2026-12-30T23:00:00Z')); assert.equal(opensNext(at('2026-07-10T21:05:00Z')), at('2026-07-12T22:00:00Z'));
+});
+
+test('one market’s own hours: grains pause, cattle has no night, crypto never closes, holidays stop early', () => {
+  const m = (k) => marketOf(k), says = (k, t) => marketOpen(m(k), at(t));
+  for (const [k, t, open] of [['ZC', '2026-12-30T13:44:00Z', true], ['ZC', '2026-12-30T13:45:00Z', false], ['ZC', '2026-12-30T14:30:00Z', true], ['ZC', '2026-12-30T19:19:00Z', true], ['ZC', '2026-12-30T19:20:00Z', false], ['ZC', '2026-12-31T00:59:00Z', false], ['ZC', '2026-12-31T01:00:00Z', true], ['LE', '2026-12-30T19:04:00Z', true], ['LE', '2026-12-30T19:05:00Z', false], ['LE', '2026-12-31T02:00:00Z', false], ['BTC', '2027-01-01T12:00:00Z', true], ['ES', '2027-01-01T12:00:00Z', false],
+    // Martin Luther King Day, Monday 18 January 2027
+    ['ES', '2027-01-18T17:59:00Z', true], ['ES', '2027-01-18T18:00:00Z', false], ['ZN', '2027-01-18T18:00:00Z', false], ['CL', '2027-01-18T19:29:00Z', true], ['GC', '2027-01-18T19:30:00Z', false], ['6E', '2027-01-18T21:59:00Z', true], ['ZC', '2027-01-18T02:00:00Z', false], ['ZC', '2027-01-18T15:00:00Z', false], ['ZC', '2027-01-19T01:00:00Z', true], ['ES', '2027-01-18T23:00:00Z', true],
+    // a holiday that is a Friday, and the day after Thanksgiving
+    ['6E', '2027-06-18T16:59:00Z', true], ['6E', '2027-06-18T17:00:00Z', false], ['ES', '2027-11-26T18:14:00Z', true], ['ES', '2027-11-26T18:15:00Z', false], ['6E', '2027-11-26T19:44:00Z', true], ['6E', '2027-11-26T19:45:00Z', false], ['LE', '2027-11-26T18:05:00Z', false],
+    // grains after Independence Day and Thanksgiving
+    ['ZC', '2027-07-06T01:00:00Z', false], ['ZC', '2027-07-06T13:30:00Z', true], ['ZC', '2027-11-26T02:00:00Z', false], ['ZC', '2027-11-26T14:30:00Z', true], ['ES', '2027-11-26T02:00:00Z', true]]) assert.equal(says(k, t), open, `${k} ${t}`);
+  for (const [k, t, then] of [['ES', '2027-01-18T18:10:00Z', '2027-01-18T23:00:00Z'], ['ZC', '2027-01-16T12:00:00Z', '2027-01-19T01:00:00Z'], ['LE', '2027-01-15T20:00:00Z', '2027-01-19T14:30:00Z'], ['ZC', '2026-12-30T13:50:00Z', '2026-12-30T14:30:00Z'], ['6E', '2027-06-18T17:10:00Z', '2027-06-20T22:00:00Z']]) assert.equal(opensNext(at(t), m(k)), at(then), `${k} ${t}`);
+});
+
+test('busy: measured against the volume a market usually has by then, and nothing is said too early', () => {
+  // 12 whole days with half of the volume in the half hour of 9:30, and one short day that is left out
+  const bars = []; for (let d = 1; d <= 18; d++) { const day = `2026-12-${String(d).padStart(2, '0')}`; if ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) continue; for (let h = 0; h < (d === 18 ? 8 : 46); h++) { const t = Date.parse(`${day}T05:00:00Z`) / 1000 - 6 * 3600 + h * 1800; bars.push({ t, h: 2, l: 1, v: h === 31 ? 450 : 10 }); } }
+  const by = volumeBy(bars), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`); near(by[0], 0); near(by[31], 310 / 900); near(by[32], 760 / 900); near(by[46], 1); near(shareAt(by, at('2026-12-21T14:30:00Z')), 310 / 900); near(shareAt(by, at('2026-12-21T14:45:00Z')), 535 / 900); near(shareAt(by, at('2026-12-21T22:30:00Z')), 1); assert.equal(shareAt(null, 1), null); assert.equal(volumeBy(bars.slice(0, 46 * 8)), null);
+  assert.equal(card(ES, row(), 0.5).busy, 3); assert.equal(card(ES, row(), 1).busy, 1.5); assert.equal(card(ES, row(), 0.04).busy, null); assert.equal(card(ES, row({ volume: null }), 0.5).busy, null);
 });
 
 const rows = [{ s: 'CME_MINI:ESM2027', root: 'CME_MINI:ES', close: 5060, volume: 900, expiration: 20270617 }, { s: 'CME_MINI:ESH2027', root: 'CME_MINI:ES', close: 5010, volume: 150, expiration: 20270319 }, { s: 'COMEX:GCG2027', root: 'COMEX:GC', close: 5010, volume: 150, expiration: 20270224 }, { s: 'CME_MINI:ES1!', root: 'CME_MINI:ES', close: 5010, volume: 150, expiration: null }];

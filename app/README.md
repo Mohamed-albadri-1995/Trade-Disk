@@ -37,6 +37,9 @@ Free prices for personal use, so only in Personal mode.
 - **Radar:** the market table, ready-made futures screeners and a page for each market with its price levels.
   `api/futures.mjs`, `core/futuresMarkets.mjs` (markets, dollars per point, screeners), `core/futuresDay.mjs` (the futures day runs
   from 18:00 to 17:00 New York time; the contract that is traded now; levels). The table is 10 minutes late, candles about 30.
+  "Busy" compares the volume so far with what the market usually has done by that time of its day (the average of two months of
+  half-hour candles), and says nothing in the first minutes. Each market has its own hours: grains pause, cattle has no night,
+  crypto never closes; US holidays and half days follow CME's calendar of 2027.
 - **Lab:** tests a strategy on each market by itself, in dollars for one contract after fees: `api/labFutures.mjs`,
   `core/lab/futures.mjs`, the same engine as for stocks. Free 5-minute candles go back about two months. Where one contract
   replaces the next, the older prices are moved onto the price of the contract traded now, so the jump is never a gain or a loss; a
