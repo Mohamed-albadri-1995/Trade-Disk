@@ -60,7 +60,7 @@ function Board({ size, setSize, onOpen }) {
     {!d ? !err && <p className="muted">Loading the markets…</p> : <>
       <Status d={d} late={d.late} />
       <div className="ftchips" role="group" aria-label="Screeners"><button type="button" aria-pressed={pick === 'all'} onClick={() => setPick('all')}>All <b>{d.markets.length}</b></button>{d.screeners.map((s) => <button key={s.key} type="button" aria-pressed={pick === s.key} onClick={() => setPick(s.key)}>{s.name} <b>{d.finds[s.key].length}</b></button>)}</div>
-      <div className="ftbar"><p>{scr ? scr.about : 'The bar shows today’s move. Its two marks are one normal day down and one up.'}</p><select className="select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Kind of market"><option value="all">All kinds</option>{Object.entries(d.groups).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></div>
+      <div className="ftbar"><p>{scr ? scr.about : `The bar shows ${d.open ? 'today’s' : 'the last day’s'} move. Its two marks are one normal day down and one up.`}</p><select className="select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Kind of market"><option value="all">All kinds</option>{Object.entries(d.groups).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></div>
       {list.length ? <div className="ftlist">{list.map((c) => <Card key={c.key} c={c} size={size} onOpen={onOpen} />)}</div> : <p className="ftnone">No market fits right now.</p>}
       <p className="muted small">A normal day is the average distance between the highest and the lowest price of a day, over the last 14 days.</p></>}
   </>);
@@ -108,7 +108,7 @@ function Market({ symbol, size, setSize, onBack }) {
     <div className="fttiles">
       <div className="panel"><small>A normal day</small><b>{$(c.normal)}</b><span>{priceText(c.normal, c)} points, high to low</span></div>
       <div className="panel"><small>{d.open ? 'So far today' : 'That day'}</small><b>{times(c.used)}</b><span>a normal day: {priceText(c.high - c.low, c)} points, {$(c.high - c.low)}</span></div>
-      <div className="panel"><small>Volume</small><b>{times(c.busy)}</b><span>its usual volume</span></div>
+      <div className="panel"><small>Volume</small><b>{times(c.busy)}</b><span>{c.busy == null ? 'not known yet for this day' : d.open ? 'its usual volume by this time' : 'its usual volume'}</span></div>
       <div className="panel"><small>Trend</small><b className={c.trend === 'up' ? 'positive' : c.trend === 'down' ? 'negative' : ''}>{trend}</b><span>above {above} of 3 lines (20, 50, 200 days)</span></div></div>
     <div className="ftgrid"><div><Chart d={d} /><Hours d={d} k={k} /></div><div><Levels d={d} k={k} />
       <section className="panel ftbox"><div className="fthead"><h2>The contract</h2></div><dl className="ftfacts">
