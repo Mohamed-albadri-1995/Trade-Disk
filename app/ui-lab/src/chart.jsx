@@ -6,7 +6,7 @@ import QpChart from './qpchart.jsx';
 import { OVERLAY_COLORS } from './lib.js';
 import { nameOf } from '../../ui-shared/say.js';
 
-export default function CandleChart({ bars = [], overlays = {}, trades = [], levels = [], height = 420, intraday = false, focus = null, initialCount = 0 }) {
+export default function CandleChart({ bars = [], overlays = {}, trades = [], levels = [], height = 420, intraday = false, focus = null, initialCount = 0, open, say }) {
   const last = bars.map((b) => b.c).filter((x) => x > 0), lo = Math.min(...last) / 3, hi = Math.max(...last) * 3, price = [], osc = [], skipped = [], legend = [];
   Object.entries(overlays).forEach(([k, s], i) => {
     const color = OVERLAY_COLORS[i % OVERLAY_COLORS.length], name = k.split(/[_{]/)[0], label = k === 'sl' ? 'Stop line' : nameOf(k.replace(/_\{.*$/, '').split('.')[0]) + (Object.values(JSON.parse(/\{.*\}$/.exec(k)?.[0] || '{}')).length ? ' ' + Object.values(JSON.parse(/\{.*\}$/.exec(k)[0])).join(',') : ''), v = (s || []).filter((x) => x != null);
@@ -19,6 +19,6 @@ export default function CandleChart({ bars = [], overlays = {}, trades = [], lev
     if (t.entry_ts) markers.push({ t: t.entry_ts, dir: t.side === 'short' ? 'down' : 'up', color: '--blue' });
     if (t.exit_ts) markers.push({ t: t.exit_ts, dir: t.side === 'short' ? 'up' : 'down', color: t.ret > 0 ? '--green' : '--red' });
   }
-  return <><QpChart bars={bars} priceOverlays={price} oscOverlays={osc} markers={markers} height={height} intraday={intraday} focus={focus} initialCount={initialCount} />
+  return <><QpChart bars={bars} priceOverlays={price} oscOverlays={osc} markers={markers} height={height} intraday={intraday} focus={focus} initialCount={initialCount} {...(open ? { open } : {})} {...(say ? { say } : {})} />
     {(legend.length > 0 || skipped.length > 0) && <div className="legend">{legend.map(([l, c], i) => <span key={i}><i style={{ background: c.startsWith('--') ? `var(${c})` : c }} />{l}</span>)}{skipped.length > 0 && <span className="muted">Not drawn (different scale): {skipped.join(', ')}</span>}</div>}</>;
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { fmt, money, signed, fmtDate, price, ASSETS, slippage } from './lib.js';
 import { pointValue, productOf, usualFees } from '../../core/futures.mjs';
+import { marketOf } from '../../core/futuresMarkets.mjs';
 
 const nyTime = sec => new Date(sec * 1000).toLocaleString('en-GB', { timeZone: 'America/New_York', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const px = (v, lt = 2) => '$' + fmt(v, v < 10 ? 4 : lt);
@@ -21,7 +22,7 @@ function PlanCompare({ t }) {
 export function TradeDetailModal({ trade: t, setups, books = [], onClose, onSave }) {
   const [tab, setTab] = useState('Overview');
   const [f, setF] = useState({ setup: t.setup, adherence: t.adherence || 'Unknown', emotions: t.emotions || 'Focused', stop: t.stop ?? '', target: t.target ?? '', fees: t.fees ?? 0, notes: t.notes || '', exit: t.exit ?? '', entryTime: t.entryTime || '', exitDate: t.exitDate || '', exitTime: t.exitTime || '', exitReason: t.exitReason || '', links: t.links });
-  const open = t.status === 'Open', future = t.assetType === 'future', p = v => price(t.assetType, v);
+  const open = t.status === 'Open', future = t.assetType === 'future', market = future ? marketOf(productOf(t.symbol)) : null, p = v => price(t.assetType, v);
   const set = (k, v) => setF(s => ({ ...s, [k]: v }));
 
   return (
@@ -63,6 +64,7 @@ export function TradeDetailModal({ trade: t, setups, books = [], onClose, onSave
               <div><small>Planned reward:risk</small><b className="n">{t.plannedRR ? t.plannedRR.toFixed(1) + ':1' : '—'}</b></div>
               <div><small>Fees</small><b className="n">{t.tags.includes('fees missing') ? 'Not known' : money(t.fees)}</b></div>
             </div>
+            {market && <p style={{ marginTop: 16 }}><a className="btn ghost small" href={`/radar/?market=${market.key}`} target="_blank" rel="noreferrer">📈 Open {market.name} in Radar</a></p>}
             {!future && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}><a className="btn ghost small" href={`/lab/?symbol=${encodeURIComponent(t.symbol)}`} target="_blank" rel="noreferrer">📈 Open {t.symbol} in the Lab</a><span className="roflag">qp chart</span></div>}
             <div className="notice" style={{ marginTop: 14 }}><b>Provenance:</b> source — {t.source || 'manual'}. An entry-time snapshot and MAE/MFE need verified intraday bars and aren't captured yet — they show as unknown, never inferred.</div>
           </>)}

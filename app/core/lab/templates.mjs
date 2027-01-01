@@ -51,3 +51,19 @@ export const TEMPLATES = [
     },
   },
 ];
+
+// Examples for futures: the levels day traders watch. Built for buying; the test can turn them around and trade both ways.
+const at = (name, sub, params) => ({ kind: 'primitive', name, ...(sub ? { sub } : {}), ...(params ? { params } : {}) }), close = { kind: 'price', source: 'close' };
+const one = (id, name, about, doc) => ({ id, name, side: 'long', market: 'futures', about, doc: { name, side: 'long', market: 'futures', stage: 'development', fill: 'next_open', ...doc } });
+export const FUTURES_TEMPLATES = [
+  one('fut-first30', 'Break of the first 30 minutes', 'Buy when the price closes above the high of the first 30 minutes of the day session. Stop at the low of these 30 minutes, target 1.5 times the risk, once a day.',
+    { entry: { logic: 'AND', rules: [{ left: close, op: 'cross_above', right: at('first_range', 'high', { minutes: 30 }) }] }, risk: { sl: { type: 'prim', anchor: 'first_range', sub: 'low', params: { minutes: 30 }, freeze: true }, targets: [{ fraction: 1, r_multiple: 1.5 }], max_entries_per_day: 1 } }),
+  one('fut-night', 'Break of the night', 'Buy when the price closes above the high of the night before. Stop 3 average candles away, target twice the risk, once a day.',
+    { entry: { logic: 'AND', rules: [{ left: close, op: 'cross_above', right: at('night_range', 'high') }] }, risk: { sl: { type: 'atr', value: 3 }, targets: [{ fraction: 1, r_multiple: 2 }], max_entries_per_day: 1 } }),
+  one('fut-yesterday', 'Break of yesterday', 'Buy when the price closes above yesterday’s high. Stop 3 average candles away, target twice the risk, once a day.',
+    { entry: { logic: 'AND', rules: [{ left: close, op: 'cross_above', right: at('yesterday', 'high') }] }, risk: { sl: { type: 'atr', value: 3 }, targets: [{ fraction: 1, r_multiple: 2 }], max_entries_per_day: 1 } }),
+  one('fut-average', 'Back to the average price', 'Buy when the price is 4 average candles below the average price of the day, sell when it is back. Stop 3 average candles away.',
+    { entry: { logic: 'AND', rules: [{ left: close, op: 'lt', right: { kind: 'expr', operator: 'sub', left: at('vwap'), right: { kind: 'expr', operator: 'mul', left: { kind: 'const', value: 4 }, right: at('atr', null, { length: 14 }) } } }] }, exit: { logic: 'OR', rules: [{ left: close, op: 'ge', right: at('vwap') }] }, risk: { sl: { type: 'atr', value: 3 }, max_entries_per_day: 2 } }),
+  one('fut-pullback', 'Pullback in a trend', 'The 20-candle average is above the 50-candle one and the price above the average price of the day: buy when a candle bounces up off the 20-candle average. Stop 2 average candles away, target twice the risk.',
+    { entry: { logic: 'AND', rules: [{ left: at('ema', null, { length: 20 }), op: 'gt', right: at('ema', null, { length: 50 }) }, { left: close, op: 'gt', right: at('vwap') }, { left: close, op: 'bounce_up', right: at('ema', null, { length: 20 }) }] }, risk: { sl: { type: 'atr', value: 2 }, targets: [{ fraction: 1, r_multiple: 2 }], max_entries_per_day: 2 } }),
+];

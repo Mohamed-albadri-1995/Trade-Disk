@@ -7,7 +7,7 @@ import { useLoad, State, Verdict, RunLine, day, plural } from './bits.jsx';
 import { TF } from '../../ui-shared/say.js';
 
 export default function Overview({ flash }) {
-  const s = useLoad(api.backtests), [pick, setPick] = useState([]), [n, setN] = useState(20), list = (s.data || []).filter((r) => r.kind !== 'screener-replay');
+  const s = useLoad(api.backtests), [pick, setPick] = useState([]), [n, setN] = useState(20), list = (s.data || []).filter((r) => !['screener-replay', 'futures'].includes(r.kind));
   const toggle = (id) => setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 6 ? [...p, id] : p));
   const remove = async (r) => { if (!window.confirm(`Delete the test “${r.name}”? This cannot be undone.`)) return; try { await api.deleteBacktest(r.id); flash('Deleted'); s.load(); } catch (e) { flash(String(e.message || e)); } };
   return (<>

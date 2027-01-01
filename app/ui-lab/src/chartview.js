@@ -24,10 +24,11 @@ export function registerFocus(bars, pick, tf) {
 
 // The window a chart opens on: `count` bars (all when 0), placed so `focusIndex` sits a
 // little right of centre (there is more to read after a stock shows up than before).
-export function initialView(len, focusIndex = null, count = 0) {
+// share: how much of the window lies before the focus, for a chart that must show a known stretch.
+export function initialView(len, focusIndex = null, count = 0, share = 0.6) {
   const n = count > 0 ? Math.min(count, len) : len;
   if (focusIndex == null || focusIndex < 0) return { start: Math.max(0, len - n), count: n };
-  return { start: clamp(focusIndex - Math.floor(n * 0.6), 0, Math.max(0, len - n)), count: n };
+  return { start: clamp(focusIndex - Math.floor(n * share), 0, Math.max(0, len - n)), count: n };
 }
 
 // What the candles themselves say: the date and hours they cover and the regular-hours

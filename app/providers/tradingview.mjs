@@ -100,3 +100,13 @@ export async function quote(symbols, columns) {
   });
   return { rows };
 }
+
+// The futures table (10 minutes late): the rows of these symbols, or of a filter such as "every contract of these markets".
+export async function futures({ tickers = null, filter = [], columns, range = [0, 100], sort }) {
+  const body = { columns, filter, ...(sort ? { sort } : {}), ...(tickers ? { symbols: { tickers } } : {}), options: { lang: 'en' }, range, ignore_unknown_fields: true };
+  const res = await fetch('https://scanner.tradingview.com/futures/scan', { method: 'POST', headers: HEADERS, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`TradingView futures HTTP ${res.status}`);
+  const raw = (await res.json()).data || [];
+  if (raw[0] && raw[0].d.length !== columns.length) throw new Error(`TradingView futures returned ${raw[0].d.length} values for ${columns.length} columns`);
+  return raw.map((r) => ({ s: r.s, ...Object.fromEntries(columns.map((c, i) => [c, r.d[i]])) }));
+}

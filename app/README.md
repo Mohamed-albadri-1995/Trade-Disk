@@ -32,6 +32,24 @@ Then open **http://localhost:8787** — the Station launcher.
   it came from is in `test/RADAR-REVIEW.md`.
 - Re-run `npm run setup` any time to rebuild after code changes.
 
+## Futures
+Radar and the Lab have two sides, **Stocks | Futures**, switched at the top (`ui-shared/kind.js`). The two never share a list.
+Free prices for personal use, so only in Personal mode.
+- **Radar:** the market table, ready-made futures screeners and a page for each market with its price levels.
+  `api/futures.mjs`, `core/futuresMarkets.mjs` (markets, dollars per point, screeners), `core/futuresDay.mjs` (the futures day runs
+  from 18:00 to 17:00 New York time; the contract that is traded now; levels). The table is 10 minutes late, candles about 30.
+  "Busy" compares the volume so far with what the market usually has done by that time of its day (the average of two months of
+  half-hour candles), and says nothing in the first minutes. Each market has its own hours: grains pause, cattle has no night,
+  crypto never closes; US holidays and half days follow CME's calendar of 2027.
+- **Lab:** tests a strategy on each market by itself, in dollars for one contract after fees: `api/labFutures.mjs`,
+  `core/lab/futures.mjs`, the same engine as for stocks. Free 5-minute candles go back about two months. Where one contract
+  replaces the next, the older prices are moved onto the price of the contract traded now, so the jump is never a gain or a loss; a
+  market whose prices are too patchy for that is refused. Prices and stops lie on the contract's steps, a target counts only when the
+  price went one step past it, and a signal of one day never opens a trade on the next.
+- **Journal:** futures trades come from Tradovate's files, see above.
+- Tests: `test/futures.test.mjs`, `test/lab-futures.test.mjs`, `test/tradovate.test.mjs`, `test/journal-futures.test.mjs`; in a browser:
+  `test/e2e/futures.e2e.mjs`, `test/e2e/tradovate.e2e.mjs`.
+
 ## What's where
 - `server.mjs` — the front door: serves `web/` + routes `/api/...`.
 - `db/` — schema + seed (SQLite at `data/journal.db`).
